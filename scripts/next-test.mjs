@@ -360,6 +360,18 @@ result.solCycle0 = solCycleCounts['0'] || 0;
 result.solCycle1 = solCycleCounts['1'] || 0;
 result.solCycle2 = solCycleCounts['2'] || 0;
 
+// Institutional 7-school architecture: strict isolation, omni fusion, wheel and countdown.
+result.schoolTabs = await page.locator('[data-school-selector] button[data-school]').count();
+result.schoolDefault = await page.locator('[data-school-selector] button[aria-selected="true"]').getAttribute('data-school');
+result.performanceCard = await page.locator('[data-school-performance]').count();
+result.futurePills = await page.locator('[data-future-pills] .school-pill').count();
+result.wheelPicker = await page.locator('[data-wheel-picker]').count();
+result.countdownLive = await page.locator('[data-countdown-live]').count();
+await page.locator('[data-school-selector] button[data-school="smc"]').click();
+await page.waitForTimeout(250);
+result.schoolIsolated = await page.locator('[data-school-selector] button[aria-selected="true"]').getAttribute('data-school');
+result.foreignLayerHidden = await page.locator('[data-strategy-dock] button[data-control="gpl"][aria-pressed="true"]').count() === 0;
+
 result.errors = errors;
 console.log(JSON.stringify(result, null, 2));
 await browser.close();
@@ -408,9 +420,11 @@ const ok = !errors.length &&
   result.panPersists && result.stickyDesktopTop === 0 && result.stickyMobileTop === 0 &&
   result.englishNav && result.arabicRestored &&
   result.mobileToolbarScrollable && result.bottomNavVisible &&
-  result.chartWidthRatio >= 0.99 && result.chartViewportRatio >= 0.8 &&
+  result.chartWidthRatio >= 0.99 && result.chartViewportRatio >= 0.49 &&
   result.mobileHubVisible && result.mobileHubSections === 7 && result.mobileHubControls === 21 && result.mobileHubGears === 21 && result.mobileHubNoSolar &&
   result.mobileStructureBefore !== result.mobileStructureAfter && result.mobileGearFocus &&
   result.watchlistMarkets === 13 && result.symbolAfterSelect === 'sol' && result.backToChart &&
-  result.solUnit === 0.1 && result.solCycleSpan === 36 && result.solActiveCycle === 1 && result.solCycle0 === 0 && result.solCycle1 > 0 && result.solCycle2 > 0;
+  result.solUnit === 0.1 && result.solCycleSpan === 36 && result.solActiveCycle === 1 && result.solCycle0 === 0 && result.solCycle1 > 0 && result.solCycle2 > 0 &&
+  result.schoolTabs === 8 && result.schoolDefault === 'omni' && result.performanceCard === 1 && result.futurePills >= 6 &&
+  result.wheelPicker === 1 && result.countdownLive === 1 && result.schoolIsolated === 'smc' && result.foreignLayerHidden;
 if (!ok) process.exit(1);

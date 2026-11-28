@@ -2,7 +2,15 @@
 
 import { useEffect, useState } from 'react';
 
-export type SchoolKey = 'Gann/Astro' | 'Elliott' | 'Harmonics' | 'SMC';
+export type SchoolKey =
+  | 'Gann/Astro'
+  | 'SMC'
+  | 'Elliott'
+  | 'Harmonics'
+  | 'Price Action'
+  | 'Quant / Algo'
+  | 'Volume Profile'
+  | 'Omni Fusion';
 
 export interface InspectionRecord {
   probability: number;
@@ -29,7 +37,9 @@ export interface AnalyticsState {
   alerts: AlertPrefs;
 }
 
-export const SCHOOL_KEYS: SchoolKey[] = ['Gann/Astro', 'Elliott', 'Harmonics', 'SMC'];
+export const SCHOOL_KEYS: SchoolKey[] = [
+  'Gann/Astro', 'SMC', 'Elliott', 'Harmonics', 'Price Action', 'Quant / Algo', 'Volume Profile', 'Omni Fusion',
+];
 
 const APP_LABEL = 'AZ Chart.ai';
 const LEGACY_APP_LABELS = new Set(['AZ Strategy', 'AZ استراتيجي', 'AZ STRATEGY', 'GHANNAMO PRO', 'غانامو برو']);
@@ -39,7 +49,10 @@ const AUTH_CHANGED = 'ghannamo-auth-changed';
 const EXCLUDED_STORAGE_KEYS = new Set(['ghannamo-auth-users-v1', 'ghannamo-auth-session-v1']);
 
 function emptySchools(): Record<SchoolKey, number> {
-  return { 'Gann/Astro': 0, Elliott: 0, Harmonics: 0, SMC: 0 };
+  return {
+    'Gann/Astro': 0, SMC: 0, Elliott: 0, Harmonics: 0,
+    'Price Action': 0, 'Quant / Algo': 0, 'Volume Profile': 0, 'Omni Fusion': 0,
+  };
 }
 
 function freshState(): AnalyticsState {

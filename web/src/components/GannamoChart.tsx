@@ -19,6 +19,7 @@ import { buildFusionSetups, mergeAiSetups, scoreConfluence, type AiSetup } from 
 import type { MarketContextResult } from '@/lib/marketContext';
 import type { InstitutionalSignal } from '@/lib/institutional';
 import type { AutoScanResult } from '@/lib/autoScan';
+import type { SchoolPlan } from '@/lib/schoolEngine';
 import type { AdvancedConfig } from '@/components/AdvancedSettingsDrawer';
 import type { StrategyKind, StrategyLayers } from './StrategyPills';
 
@@ -129,6 +130,8 @@ interface Props {
   market: MarketContextResult | null;
   onAiUpdate?: (update: AiChartUpdate) => void;
   autoScan?: AutoScanResult | null;
+  /** Per-school full-history audit used for past TP3 markers + future setup pills. */
+  schoolPlan?: SchoolPlan | null;
   /** Institutional engine hits (SMT / AMD / Unicorn) supplied by the terminal page. */
   institutional?: InstitutionalSignal[];
   /** Jump target published by AI drawers: scroll + gold projection marker. */
@@ -140,7 +143,7 @@ export default function GannamoChart({
   symbol, frame, mode, cfg, smcCfg, gannCfg, layers, manualPivot, pivotPicker,
   gannPicker, orderFlow, onReplayExit, onAddSq9Pivot, onAddFanPivot, autoAnchorKind, autoAnchorSeq,
   meta, daily, ephemeris, onToggleLayer, onOpenSettings, onManualPivot, onStatus, onNetworkError, onPrice, retryKey = 0,
-  advanced, market, onAiUpdate, autoScan, institutional = [], target, t,
+  advanced, market, onAiUpdate, autoScan, schoolPlan = null, institutional = [], target, t,
 }: Props) {
   const boxRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -1677,6 +1680,85 @@ export default function GannamoChart({
       root?.setAttribute('data-macd-bars', '0');
     }
 
+    // Per-school dual trade plotting: historical ✅ HIT TP3 markers + future projection.
+    let schoolPastHits = 0;
+    let schoolFuturePills = 0;
+    if (schoolPlan) {
+      const chartRight = Math.max(40, w - axisWidth);
+      const lastIndex = bars.length - 1;
+      const lastX = xOf(lastIndex);
+      const prevX = xOf(Math.max(0, lastIndex - 1));
+      const barWidth = lastX != null && prevX != null && lastX > prevX ? Math.max(6, lastX - prevX) : 8;
+      const originX = lastX ?? chartRight - 40;
+
+      const pastBadges: BadgeItem[] = [];
+      for (const setup of (schoolPlan.pastSetups || []).slice(-6)) {
+        if (!setup.hitTp3) continue;
+        const x = xOf(setup.anchorIndex);
+        const y = yOf(setup.entry);
+        if (x == null || y == null || !inView(x)) continue;
+        ctx.save();
+        ctx.setLineDash([3, 3]);
+        ctx.strokeStyle = 'rgba(52,211,153,.6)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.lineTo(x + barWidth * 2, yOf(setup.tp3) ?? y);
+        ctx.stroke();
+        ctx.restore();
+        pastBadges.push({
+          id: `school-hit-${setup.id}`,
+          text: '✅ HIT TP3',
+          color: '#34d399',
+          y,
+          x,
+          anchor: 'center',
+          priority: 6,
+        });
+        schoolPastHits++;
+      }
+      placeBadges(ctx, pastBadges, { width: w, height: h, axisWidth, minGapPx: 18, maxVisible: 4 });
+
+      const future = schoolPlan.futureSetup;
+      if (future) {
+        const rows: { label: string; value: number; color: string; text: string }[] = [
+          { label: 'Entry', value: future.entry, color: '#3b82f6', text: 'Entry' },
+          { label: 'SL', value: future.sl, color: '#fb7185', text: 'SL' },
+          { label: 'R / S', value: future.rLevels[0] || future.entry, color: '#cbd5e1', text: 'R / S' },
+          { label: 'TP1', value: future.tp1, color: '#34d399', text: 'TP1' },
+          { label: 'TP2', value: future.tp2, color: '#34d399', text: 'TP2' },
+          { label: 'TP3', value: future.tp3, color: '#34d399', text: 'TP3' },
+        ];
+        const futureBadges: BadgeItem[] = [];
+        rows.forEach((row, index) => {
+          const y = yOf(row.value);
+          if (y == null) return;
+          const x = Math.min(chartRight - 8, originX + barWidth * (2 + index * 3));
+          ctx.save();
+          ctx.setLineDash([6, 4]);
+          ctx.strokeStyle = row.color;
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(originX, y);
+          ctx.lineTo(x, y);
+          ctx.stroke();
+          ctx.restore();
+          futureBadges.push({
+            id: `school-future-${row.label}`,
+            text: `${row.text} ${fmt(row.value, unit)}`,
+            color: row.color,
+            y,
+            x,
+            anchor: 'center',
+            priority: 12 - index,
+          });
+        });
+        schoolFuturePills = placeBadges(ctx, futureBadges, {
+          width: w, height: h, axisWidth, minGapPx: 18, maxVisible: 6,
+        }).length;
+      }
+    }
+
     const signalSources = new Set<string | undefined>([
       'BOS', 'CHoCH', 'Supply OB', 'Demand OB', 'FVG', 'EQH', 'EQL', 'Strong High', 'Strong Low',
     ]);
@@ -1760,6 +1842,11 @@ export default function GannamoChart({
     root?.setAttribute('data-ai-setups', String(mergedSetups.length));
     root?.setAttribute('data-ai-probabilities', JSON.stringify(mergedSetups.map((s) => s.probability)));
     root?.setAttribute('data-ai-top', String(mergedSetups[0]?.probability || 0));
+    root?.setAttribute('data-school', schoolPlan?.school || '');
+    root?.setAttribute('data-school-past-hits', String(schoolPastHits));
+    root?.setAttribute('data-school-future-pills', String(schoolFuturePills));
+    root?.setAttribute('data-school-total-setups', String(schoolPlan?.totalSetups || 0));
+    root?.setAttribute('data-school-winrate', String(schoolPlan?.winRate || 0));
     root?.setAttribute('data-autoscan-signals', String(autoScan?.signals.length || 0));
     root?.setAttribute('data-autoscan-top', String(autoScan?.topProbability || 0));
     root?.setAttribute('data-autoscan-rings', String(ringsDrawn));
@@ -1769,7 +1856,7 @@ export default function GannamoChart({
     root?.setAttribute('data-unicorn-count', String(institutionalCounts.unicorn));
 
     ctx.restore();
-  }, [bars, frame, mode, cfg, smcCfg, gannCfg, layers, ephemeris, aspectLines, smc, pivot, fanRays, renderSq9Pivots, unit, visibleRange, olderLoads, tick, macd, gannCfg.showMacd, inspector, orderFlow, profiles, deltaData, sweeps, replayIndex, flowAlert, displayBars, elliott, harmonics, liquidityData, mergedSetups, advanced, market, autoScan, institutionalCounts, target]);
+  }, [bars, frame, mode, cfg, smcCfg, gannCfg, layers, ephemeris, aspectLines, smc, pivot, fanRays, renderSq9Pivots, unit, visibleRange, olderLoads, tick, macd, gannCfg.showMacd, inspector, orderFlow, profiles, deltaData, sweeps, replayIndex, flowAlert, displayBars, elliott, harmonics, liquidityData, mergedSetups, advanced, market, autoScan, schoolPlan, institutionalCounts, target]);
 
   drawRef.current = draw;
   useEffect(() => { requestAnimationFrame(draw); }, [draw, ready]);

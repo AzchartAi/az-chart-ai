@@ -13,7 +13,7 @@ const MAX_RATIO = 0.8;
 
 /** Draggable horizontal divider that keeps the chart and analysis deck resizable. */
 export default function SplitScreen({ top, bottom, className = '' }: Props) {
-  const [ratio, setRatio] = useState(0.58);
+  const [ratio, setRatio] = useState(0.72);
   const rootRef = useRef<HTMLDivElement>(null);
   const draggingRef = useRef(false);
 

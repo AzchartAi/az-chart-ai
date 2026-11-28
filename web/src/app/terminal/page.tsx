@@ -9,6 +9,10 @@ import AnalysisDashboardDrawer from '@/components/AnalysisDashboardDrawer';
 import AuthModal from '@/components/AuthModal';
 import BottomNav from '@/components/BottomNav';
 import OrderFlowSettingsDrawer from '@/components/OrderFlowSettingsDrawer';
+import SchoolPerformanceCard from '@/components/SchoolPerformanceCard';
+import SchoolSelector from '@/components/SchoolSelector';
+import WheelPicker from '@/components/WheelPicker';
+import YAxisCountdown from '@/components/YAxisCountdown';
 import GannamoChart, { type AiChartUpdate } from '@/components/GannamoChart';
 import GannSettingsDrawer, { type GannSection } from '@/components/GannSettingsDrawer';
 import GplDrawer from '@/components/GplDrawer';
@@ -35,6 +39,8 @@ import { loadMarketContext, type MarketContextResult } from '@/lib/marketContext
 import { DEFAULT_ORDER_FLOW, migrateOrderFlowConfig, type FlowSettingsSection, type FlowToolId, type OrderFlowConfig } from '@/lib/orderFlow';
 import { DEFAULT_SMC, type SmcConfig } from '@/lib/smc';
 import { recordInspection, recordReplaySession, recordSchoolActivation, type SchoolKey } from '@/lib/analytics';
+import { auditSchool, type SchoolSetup } from '@/lib/schoolEngine';
+import { isolationFlow, isolationInstitutional, isolationLayers, toAnalyticsKey, type SchoolId } from '@/lib/schools';
 
 type Tab = 'chart' | 'strategies' | 'watchlists' | 'analysis';
 type Lang = 'ar' | 'en';
@@ -124,6 +130,7 @@ export default function Page() {
   const [orderFlow, setOrderFlow] = useState<OrderFlowConfig>(DEFAULT_ORDER_FLOW);
   const [flowSection, setFlowSection] = useState<FlowSettingsSection>('profile');
   const [layers, setLayers] = useState<StrategyLayers>(ALL_LAYERS);
+  const [activeSchool, setActiveSchool] = useState<SchoolId>('omni');
   const [manualPivot, setManualPivot] = useState<ManualPivot | null>(null);
   const [pivotPicker, setPivotPicker] = useState(false);
   const [gannPicker, setGannPicker] = useState<'sq9' | 'fan' | null>(null);
@@ -249,6 +256,12 @@ export default function Page() {
   const effectiveAutoScan = useMemo(
     () => autoScan ?? runAutoScan(market, undefined, undefined, institutional),
     [autoScan, market, institutional],
+  );
+
+  /** Full-history audit for the selected school only; Omni runs all seven engines. */
+  const schoolPlan = useMemo(
+    () => auditSchool(activeSchool, market, effectiveAutoScan, symbol, frame),
+    [activeSchool, market, effectiveAutoScan, symbol, frame],
   );
 
   const toolsActive: Record<ToolId, boolean> & Partial<Record<AdvancedToggleId | 'ai' | 'smt' | 'powerOfThree' | 'unicorn', boolean>> = {
@@ -632,6 +645,47 @@ export default function Page() {
     });
   }, [meta, livePrice, currentMeta]);
 
+  /** One tap = one school. Every foreign overlay is hidden; Omni re-enables all seven. */
+  const applySchool = useCallback((id: SchoolId) => {
+    setActiveSchool(id);
+    setLayers(isolationLayers(id));
+    const flow = isolationFlow(id);
+    setOrderFlow((current) => ({
+      ...current,
+      sniper: flow.sniper,
+      profile: { ...current.profile, enabled: flow.profile },
+      delta: { ...current.delta, enabled: flow.delta },
+      replay: { ...current.replay, enabled: false },
+    }));
+    setInstitutional((current) => ({
+      ...current,
+      enabled: isolationInstitutional(id),
+    }));
+    if (id === 'omni') {
+      setAdvanced((current) => ({
+        ...current,
+        elliott: { ...current.elliott, aiAutoComplete: true, showAiPath: true },
+      }));
+    }
+    recordSchoolActivation(toAnalyticsKey(id));
+    setActiveTab('chart');
+  }, []);
+
+  const onJumpSchoolSetup = useCallback((setup: SchoolSetup) => {
+    const price = setup.entry > 0 ? setup.entry : (livePrice || currentMeta?.last || 1);
+    targetSeqRef.current += 1;
+    setChartTarget({
+      id: `${setup.id}-${targetSeqRef.current}`,
+      symbol: currentMeta?.code || symbol,
+      frame,
+      price,
+      token: targetSeqRef.current,
+    });
+    window.requestAnimationFrame(() => {
+      document.getElementById('chart-canvas')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    });
+  }, [livePrice, currentMeta, symbol, frame]);
+
   const onTrackPivot = useCallback(() => {
     beginGannPicker('sq9');
     setModal('gann');
@@ -835,6 +889,7 @@ export default function Page() {
             />
 
             <main className="four-d-chart-stage flex min-h-0 flex-col gap-0 p-0 md:p-3">
+              <SchoolSelector active={activeSchool} onSelect={applySchool} t={t} />
               <aside className="hidden" data-sidebar="left">
                 <div className="sticky top-14 rounded-xl border border-line bg-panel p-2">
                   <h2 className="mb-2 px-1 text-[10px] font-bold text-gold">{t('nav.strategiesPanel')}</h2>
@@ -863,11 +918,13 @@ export default function Page() {
                     meta={meta} daily={daily} ephemeris={ephemeris}
                     onToggleLayer={toggleLayer} onOpenSettings={openChartSettings}
                     advanced={advanced} market={market} onAiUpdate={onAiUpdate} autoScan={autoScan}
+                    schoolPlan={schoolPlan}
                     institutional={institutionalHits}
                     target={chartTarget}
                     onManualPivot={handleManualPivot} onStatus={setStatus} onPrice={setLastPrice}
                     onNetworkError={setNetworkError} retryKey={retryKey} t={t}
                   />
+                  <YAxisCountdown frame={frame} />
                 </div>
 
                 <div className="flex items-center justify-between border-t border-line px-4 py-2 text-[10px] text-slate-500" dir="ltr">
@@ -895,6 +952,9 @@ export default function Page() {
         )}
         bottom={(
           <>
+            <div className="px-1 pb-1 md:px-3" data-school-performance-dock="true">
+              <SchoolPerformanceCard plan={schoolPlan} onJump={onJumpSchoolSetup} />
+            </div>
             <StrategyDock
               layers={layers}
               onToggle={toggleLayer}
@@ -938,6 +998,12 @@ export default function Page() {
         onFrame={onAnalysisFrame}
         t={t}
       />
+
+      {activeTab === 'chart' && (
+        <div className="fixed bottom-14 left-0 right-0 z-40 md:hidden" data-wheel-dock="true">
+          <WheelPicker symbol={symbol} frame={frame} meta={meta} onSymbol={setSymbol} onFrame={setFrame} />
+        </div>
+      )}
 
       <BottomNav
         active={activeTab} onNavigate={navigate}

@@ -57,12 +57,12 @@ result.initialVisibleFrom = Number(await root.getAttribute('data-visible-from') 
 
 const box = await page.locator('#chart-canvas').boundingBox();
 await page.mouse.move(box.x + box.width * 0.62, box.y + box.height * 0.5);
-for (let i = 0; i < 4; i += 1) {
-  await page.mouse.move(box.x + box.width * 0.18, box.y + box.height * 0.5);
+for (let i = 0; i < 8; i += 1) {
+  await page.mouse.move(box.x + box.width * 0.12, box.y + box.height * 0.5);
   await page.mouse.down();
-  await page.mouse.move(box.x + box.width * 0.82, box.y + box.height * 0.5, { steps: 12 });
+  await page.mouse.move(box.x + box.width * 0.9, box.y + box.height * 0.5, { steps: 18 });
   await page.mouse.up();
-  await page.waitForTimeout(600);
+  await page.waitForTimeout(700);
 }
 await page.waitForTimeout(1800);
 

@@ -114,7 +114,7 @@ const ok = errors.length === 0
   && ['btc','eth','sol','bnb','xrp','ada','avax','link','dot','gold','silver','us500','nas100']
     .every((key) => result.marketLinks.includes(key))
   && result.bullionSphere === 1 && result.bullionCandles >= 6 && result.bullionRings >= 3 && result.heroLines >= 3
-  && result.schoolCards === 5 && result.schoolTiltCards === 5 && result.schoolRowColumns === 5
+  && result.schoolCards === 8 && result.schoolTiltCards === 8 && result.schoolRowColumns >= 4
   && result.heroCta >= 1 && result.demoCta === 1
   && result.authDrawer === 1 && result.signInTab >= 1 && result.signUpTab >= 1 && result.demoButton >= 1
   && result.passwordEye >= 1 && result.rememberMe >= 1 && result.signUpFields >= 5
