@@ -1,0 +1,10 @@
+{
+  "version": 2,
+  "framework": null,
+  "installCommand": "npm ci && cd web && npm ci",
+  "buildCommand": "cd web && npm run export && cd .. && rm -rf .vercel_output && mkdir -p .vercel_output && cp -R app-next .vercel_output/",
+  "outputDirectory": ".vercel_output",
+  "redirects": [
+    { "source": "/", "destination": "/app-next/", "permanent": false }
+  ]
+}

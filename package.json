@@ -1,0 +1,42 @@
+{
+  "name": "ghannamo-strategy-lab",
+  "version": "1.2.0",
+  "description": "AZ Chart.ai — multi-school AI market chart with Gann, Elliott, harmonics, order flow and Binance live data",
+  "scripts": {
+    "data": "node scripts/generate-data.mjs && node scripts/generate-timeframes.mjs",
+    "data:daily": "node scripts/generate-data.mjs",
+    "data:binance": "node scripts/generate-binance-daily.mjs",
+    "data:tf": "node scripts/generate-timeframes.mjs",
+    "test": "node scripts/smoke.mjs",
+    "test:visual": "node scripts/visual-test.mjs",
+    "test:pixels": "node scripts/pixel-check.mjs",
+    "test:settings": "node scripts/settings-test.mjs",
+    "test:router": "node scripts/router-test.mjs",
+    "test:next": "node scripts/next-test.mjs",
+    "test:infinite": "node scripts/infinite-test.mjs",
+    "test:flow": "node scripts/flow-test.mjs",
+    "test:portal": "node scripts/portal-test.mjs",
+    "test:account": "node scripts/account-test.mjs",
+    "verify": "npm test && npm run test:visual && npm run test:pixels && npm run test:settings && npm run test:router && npm run test:next && npm run test:infinite && npm run test:flow && node scripts/ai-test.mjs && node scripts/az-upgrade-test.mjs && npm run test:portal && npm run test:account",
+    "shot:4d": "node scripts/screenshot-4d.mjs",
+    "snapshot": "python3 scripts/snapshot.py",
+    "snapshot:fast": "python3 scripts/snapshot.py --skip-build --skip-verify",
+    "serve": "python3 -m http.server 8080"
+  },
+  "keywords": [
+    "az-chart-ai",
+    "trading",
+    "chart",
+    "astronomy"
+  ],
+  "license": "ISC",
+  "dependencies": {
+    "astronomy-engine": "^2.1.19",
+    "lightweight-charts": "^5.3.0"
+  },
+  "devDependencies": {
+    "jsdom": "^31.0.1",
+    "playwright": "^1.65.1",
+    "pngjs": "^7.0.0"
+  }
+}

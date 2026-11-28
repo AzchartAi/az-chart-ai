@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#070a16">
+  <title>AZ استراتيجي — AZ Strategy</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="logo">G</div>
+      <div class="brand-copy">
+        <h1>AZ <span>استراتيجي</span></h1>
+        <p>أدوات AZ الاحترافية — اضغط الزر يرسم، واضغطه تاني يلغي</p>
+      </div>
+    </div>
+    <nav class="main-nav" aria-label="التنقل">
+      <a class="active" href="#chart-section">الشارت</a>
+      <a href="../gannchart-clone/pages/index.html">الأكاديمية</a>
+      <a href="../gannchart-clone/pages/analysis/index.html">التحليل</a>
+    </nav>
+    <div class="top-stats">
+      <span class="pill" id="price-pill">—</span>
+      <span class="pill" id="unit-pill">—</span>
+      <span class="stat-source" id="source-pill">محلي</span>
+    </div>
+  </header>
+
+  <section class="mode-bar" aria-label="وضع الشارت">
+    <div class="mode-pills" id="mode-switch" role="group" aria-label="اختيار محرك الشارت">
+      <button type="button" data-mode="ghannamo" class="active" aria-pressed="true">
+        <b>🧠 AZ</b><small>تحليل فلكي/زمني + AI</small>
+      </button>
+      <button type="button" data-mode="tv-widget" aria-pressed="false">
+        <b>📈 تريدفيو</b><small>أدوات رسم أصلية</small>
+      </button>
+      <button type="button" data-mode="tv-pro" aria-pressed="false">
+        <b>🔒 برو</b><small>Datafeed وترخيص</small>
+      </button>
+    </div>
+    <button class="auto-mode-btn" id="auto-mode" type="button" title="يختار المحرك الأنسب حسب الرسوم والطبقات الحالية">✨ اختر تلقائيًا</button>
+    <span class="mode-hint" id="mode-hint">وضع AZ: كل طبقاتنا + الرسم الذكي + لايف Binance</span>
+  </section>
+
+  <section class="workspace-bar">
+    <div class="market-select">
+      <label for="symbol">السوق</label>
+      <select id="symbol"></select>
+    </div>
+
+    <div class="tf-wrap">
+      <label>الإطار الزمني</label>
+      <div class="tf-group" id="timeframes" role="group" aria-label="الإطار الزمني">
+        <button type="button" data-frame="1m">1d</button>
+        <button type="button" data-frame="5m">5d</button>
+        <button type="button" data-frame="15m">15d</button>
+        <button type="button" data-frame="30m">30d</button>
+        <button type="button" data-frame="1h">1s</button>
+        <button type="button" data-frame="4h">4s</button>
+        <button type="button" data-frame="1D" class="active">1D</button>
+        <button type="button" data-frame="1W">1W</button>
+      </div>
+    </div>
+
+    <div class="workspace-actions">
+      <div class="control compact">
+        <label for="frame-mode">مرجع الكواكب</label>
+        <select id="frame-mode">
+          <option value="geo">جيوسنتري</option>
+          <option value="helio">هليوسنتري</option>
+        </select>
+      </div>
+      <div class="control compact unit-control">
+        <label for="unit">$/°</label>
+        <input id="unit" type="number" min="0.0001" step="0.0001" value="10">
+      </div>
+      <button class="ghost-btn" id="reset-unit" type="button" title="وحدة تلقائية">↺ تلقائي</button>
+      <button class="ai-btn" id="ai-draw" type="button" aria-pressed="false" title="يحلل السوق ويختار ويرسم أنسب الأدوات تلقائيًا">🤖 رسم ذكي تلقائي</button>
+      <button class="ghost-btn" id="open-tv" type="button" title="يفتح نفس العملة والإطار في TradingView">↗ تريدفيو</button>
+      <button class="ghost-btn danger" id="clear-all" type="button">مسح الطبقات</button>
+    </div>
+  </section>
+
+  <section class="tool-dock" aria-label="أدوات الاستراتيجية">
+    <div class="tool-card" data-tool-card="gpl">
+      <button class="tool-toggle" data-tool="gpl" type="button" aria-pressed="false">
+        <span class="tool-icon">✦</span><span class="tool-name">خطوط الكواكب</span><span class="tool-sub">GPL</span>
+      </button>
+      <button class="tool-gear" data-gear="gpl" type="button" title="إعدادات خطوط الكواكب">⚙</button>
+    </div>
+    <div class="tool-card" data-tool-card="sq9">
+      <button class="tool-toggle" data-tool="sq9" type="button" aria-pressed="false">
+        <span class="tool-icon">◇</span><span class="tool-name">مربع التسعة</span><span class="tool-sub">SQ9</span>
+      </button>
+      <button class="tool-gear" data-gear="sq9" type="button" title="إعدادات مربع التسعة">⚙</button>
+    </div>
+    <div class="tool-card" data-tool-card="squaring">
+      <button class="tool-toggle" data-tool="squaring" type="button" aria-pressed="false">
+        <span class="tool-icon">⌖</span><span class="tool-name">التربيع والزمن</span><span class="tool-sub">TIME</span>
+      </button>
+      <button class="tool-gear" data-gear="squaring" type="button" title="إعدادات التربيع والزمن">⚙</button>
+    </div>
+    <div class="tool-card" data-tool-card="smc">
+      <button class="tool-toggle" data-tool="smc" type="button" aria-pressed="false">
+        <span class="tool-icon">▣</span><span class="tool-name">هيكل السوق</span><span class="tool-sub">SMC</span>
+      </button>
+      <button class="tool-gear" data-gear="smc" type="button" title="إعدادات هيكل السوق">⚙</button>
+    </div>
+    <div class="tool-card" data-tool-card="fan">
+      <button class="tool-toggle" data-tool="fan" type="button" aria-pressed="false">
+        <span class="tool-icon">⌁</span><span class="tool-name">مروحة AZ</span><span class="tool-sub">FAN</span>
+      </button>
+      <button class="tool-gear" data-gear="fan" type="button" title="إعدادات مروحة AZ">⚙</button>
+    </div>
+    <div class="tool-card" data-tool-card="harmonic">
+      <button class="tool-toggle" data-tool="harmonic" type="button" aria-pressed="false">
+        <span class="tool-icon">⬡</span><span class="tool-name">الأنماط الهارمونية</span><span class="tool-sub">HARMONIC</span>
+      </button>
+      <button class="tool-gear" data-gear="harmonic" type="button" title="إعدادات الأنماط الهارمونية">⚙</button>
+    </div>
+  </section>
+
+  <section class="template-strip" aria-label="قوالب AZ الجاهزة">
+    <span class="template-title">قوالب جان الجاهزة</span>
+    <div class="template-pills" id="template-pills"></div>
+    <span class="template-hint">Fwd = +الزاوية · Rev = −الزاوية · R: Lines لتسميات Rita</span>
+  </section>
+
+  <main class="layout" id="chart-section">
+    <section class="chart-card">
+      <div class="chart-head">
+        <div class="chart-head-main">
+          <div class="chart-title-row">
+            <span class="live-dot"></span>
+            <strong id="chart-title">—</strong>
+            <span class="badge" id="frame-pill">يومي</span>
+            <span class="live-badge" id="live-badge" hidden>لايف</span>
+          </div>
+          <span id="anchor-label" class="anchor-label">انقر على الشارت لتحديد نقطة المحور</span>
+        </div>
+        <div class="chart-head-meta">
+          <div class="legend" id="legend"></div>
+          <span class="status" id="status">جاهز</span>
+          <div class="drawing-tools" id="drawing-tools" role="toolbar" aria-label="أدوات الرسم اليدوي">
+            <button type="button" data-draw="cursor" class="active" aria-pressed="true" title="مؤشر / تحديد محور">↖</button>
+            <button type="button" data-draw="trendline" aria-pressed="false" title="خط اتجاه (اسحب من نقطة لنقطة)">╱</button>
+            <button type="button" data-draw="horizontal" aria-pressed="false" title="خط أفقي (اسحب)">━</button>
+            <button type="button" data-draw="vertical" aria-pressed="false" title="خط رأسي (اسحب)">┃</button>
+            <button type="button" data-draw="fib" aria-pressed="false" title="فيبوناتشي (اسحب من القمة للقاع)">≡</button>
+            <button type="button" data-draw="measure" aria-pressed="false" title="قياس الزاوية: اضغط على أي خط كوكب">∠</button>
+            <button type="button" data-draw="eraser" aria-pressed="false" title="ممحاة: اضغط على الرسم لمسحه">🧽</button>
+          </div>
+        </div>
+      </div>
+      <div id="chart-wrap" dir="ltr">
+        <div id="chart"></div>
+        <canvas id="overlay"></canvas>
+        <div class="mode-host" id="tv-widget-host" hidden></div>
+        <div class="mode-host pro-host" id="tv-pro-host" hidden></div>
+        <div class="angle-info" id="angle-info" hidden></div>
+        <div class="chart-loading" id="chart-loading" hidden>جاري تحميل الشموع…</div>
+      </div>
+      <div class="chart-foot">
+        <span id="debug-info">—</span>
+        <span>العملات الرقمية من Binance فقط · بيانات محلية للتحليل</span>
+      </div>
+      <div class="widget-bridge" id="widget-bridge" hidden>
+        <div class="bridge-head">
+          <strong>🔗 ربط AZ ↔ تريدفيو</strong>
+          <span id="bridge-context">—</span>
+        </div>
+        <div class="bridge-drawings" id="bridge-drawings"></div>
+        <div class="bridge-actions">
+          <button class="ghost-btn" id="bridge-apply" type="button">🧠 طبّق تحليل AZ</button>
+          <button class="ghost-btn" id="bridge-open-tv" type="button">↗ افتح نفس الإطار في TradingView</button>
+        </div>
+      </div>
+    </section>
+
+    <aside class="panel">
+      <div class="panel-section">
+        <h2>الطبقات المفعّلة</h2>
+        <div id="active-list" class="active-list"><span class="muted">لا توجد طبقات — اختر أداة من الأعلى</span></div>
+      </div>
+
+      <div class="panel-section drawings-section">
+        <div class="section-head">
+          <h2>✏️ رسومي اليدوية</h2>
+          <button class="mini-btn" id="clear-drawings" type="button">مسح الرسوم</button>
+        </div>
+        <div id="drawings-list" class="drawings-list"><span class="muted">لا توجد رسوم يدوية — اختر أداة من شريط الرسم فوق الشارت</span></div>
+      </div>
+
+      <div class="panel-section ai-section">
+        <h2>🤖 تحليل النموذج الذكي</h2>
+        <div id="ai-insight" class="ai-insight">اضغط <b>«رسم ذكي تلقائي»</b> ليحلل النموذج السوق ويختار أنسب المدارس (فلكية، زمنية، سعرية، موجية) ويرسمها فورًا.</div>
+      </div>
+
+      <div class="panel-section settings-section">
+        <div class="section-head">
+          <h2>إعدادات الأداة</h2>
+          <span class="muted" id="settings-tool-name">—</span>
+          <button class="mini-btn" id="reset-settings" type="button" title="إعادة كل الإعدادات للوضع الافتراضي">استعادة</button>
+        </div>
+        <div id="settings-tabs" class="settings-tabs"></div>
+        <div id="tool-settings" class="tool-settings"><span class="muted">فعّل أداة أو اضغط ⚙ لضبطها يدويًا</span></div>
+      </div>
+
+      <div class="panel-section">
+        <h2>القيم المحسوبة</h2>
+        <div id="values" class="values"></div>
+      </div>
+
+      <div class="panel-section rules">
+        <h2>قواعد المنصة</h2>
+        <ul>
+          <li>وحدة السعر = أقرب قوة 10 لـ <code>السعر ÷ 360</code></li>
+          <li>خط الكوكب = <code>خط الطول × الوحدة</code>، بتدخل ساعي على الإطارات السريعة</li>
+          <li>الالتقاء فقط بين خطّين يبعدان أقل من <code>0.1 × ATR</code></li>
+          <li>مربع التسعة: <code>(√المحور + n × الزاوية/360)²</code></li>
+          <li>الزوايا 90/180/270/360 أقوى من غيرها</li>
+        </ul>
+        <p class="disclaimer">للدراسة فقط — مش نصيحة تداول.</p>
+      </div>
+    </aside>
+  </main>
+
+  <script src="vendor/lightweight-charts.standalone.production.js"></script>
+  <script src="data/prices.js"></script>
+  <script src="data/binance.js"></script>
+  <script src="data/planets.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

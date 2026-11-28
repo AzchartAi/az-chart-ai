@@ -1,0 +1,416 @@
+import { chromium } from 'playwright';
+
+const url = 'http://127.0.0.1:8080/app-next/terminal/';
+const browser = await chromium.launch({ headless: true });
+const page = await browser.newPage({ viewport: { width: 1440, height: 950 } });
+await page.addInitScript(() => { window.GHANNAMO_LIVE = false; });
+const errors = [];
+page.on('pageerror', (e) => errors.push('PAGE: ' + e.message));
+page.on('console', (m) => { if (m.type() === 'error') errors.push('CONSOLE: ' + m.text()); });
+page.on('requestfailed', (r) => { if (!r.url().includes('binance')) errors.push('REQ: ' + r.url()); });
+
+await page.goto(url, { waitUntil: 'load' });
+await page.waitForTimeout(3500);
+await page.waitForFunction(() => Number(document.querySelector('#chart-canvas > div')?.getAttribute('data-ai-setups') || 0) > 0, null, { timeout: 15000 });
+
+const result = {};
+result.title = await page.title();
+result.notranslate = await page.locator('html').getAttribute('translate');
+const bodyText = await page.locator('body').innerText();
+result.hasArabicNav = bodyText.includes('الشارت');
+result.forbiddenText = ['Institutional rules', 'OFF = visible', '60fps', 'اضغط رسم ذكي', 'Charting Library requires', 'native drawing tools'].filter((s) => bodyText.includes(s));
+result.tvProGone = !bodyText.includes('📈') && !bodyText.includes('🔒');
+
+// Single toolbar + single chart container
+result.headerCount = await page.locator('header').count();
+result.chartContainers = await page.locator('#chart-canvas').count();
+result.symbolValue = await page.locator('select[aria-label="symbol"]').inputValue();
+result.symbolText = await page.locator('select[aria-label="symbol"] option:checked').innerText();
+result.timeframeValue = await page.locator('select[aria-label="timeframe"]').inputValue();
+result.timeframeOptions = await page.locator('select[aria-label="timeframe"] option').allTextContents();
+result.timeframeSegments = await page.locator('header button[data-tf-button]').count();
+result.presetValue = await page.locator('select[aria-label="preset"]').inputValue();
+result.toolLabels = await Promise.all(['خطوط الكواكب', 'هيكل السوق', 'مربع التسعة ومروحة جان', 'التوقيت الشمسي'].map(async (label) => page.locator(`header button[aria-label="${label}"]`).count()));
+result.toolCount = result.toolLabels.reduce((a, b) => a + b, 0);
+
+const chartRoot = page.locator('#chart-canvas > div').first();
+result.priceLines = Number(await chartRoot.getAttribute('data-price-lines') || 0);
+result.badges = Number(await chartRoot.getAttribute('data-badges') || 0);
+result.badgeCandidates = Number(await chartRoot.getAttribute('data-badge-candidates') || 0);
+result.axisSample = (await chartRoot.getAttribute('data-axis-sample') || '').trim();
+result.axisNumericOnly = /^[\d,.]+$/.test(result.axisSample);
+result.smcEvents = Number(await chartRoot.getAttribute('data-smc-events') || 0);
+result.smcObs = Number(await chartRoot.getAttribute('data-smc-obs') || 0);
+result.smcFvgs = Number(await chartRoot.getAttribute('data-smc-fvgs') || 0);
+result.gannPivot = (await chartRoot.getAttribute('data-gann-pivot') || '').trim();
+result.cycleSpan = Number(await chartRoot.getAttribute('data-cycle-span') || 0);
+result.activeCycle = Number(await chartRoot.getAttribute('data-active-cycle') || 0);
+result.unit = Number(await chartRoot.getAttribute('data-unit') || 0);
+result.duplicateBadges = Number(await chartRoot.getAttribute('data-duplicate-badges') || 0);
+result.showSq9 = await chartRoot.getAttribute('data-show-sq9');
+result.activePairs = Number(await chartRoot.getAttribute('data-active-pairs') || 0);
+result.barCount = Number(await chartRoot.getAttribute('data-bar-count') || 0);
+result.olderLoads = Number(await chartRoot.getAttribute('data-older-loads') || 0);
+result.elliottSequences = Number(await chartRoot.getAttribute('data-elliott-sequences') || 0);
+result.elliottStructures = JSON.parse(await chartRoot.getAttribute('data-elliott-structures') || '[]');
+result.elliottAiPathInitial = (await chartRoot.getAttribute('data-elliott-ai-path') || '') === 'true';
+result.harmonicPatterns = Number(await chartRoot.getAttribute('data-harmonic-patterns') || 0);
+result.harmonicNames = JSON.parse(await chartRoot.getAttribute('data-harmonic-names') || '[]');
+result.liquidityPools = Number(await chartRoot.getAttribute('data-liquidity-pools') || 0);
+result.ironcladLevels = Number(await chartRoot.getAttribute('data-ironclad-levels') || 0);
+result.manipulations = Number(await chartRoot.getAttribute('data-manipulations') || 0);
+result.aiSetups = Number(await chartRoot.getAttribute('data-ai-setups') || 0);
+result.aiProbabilities = JSON.parse(await chartRoot.getAttribute('data-ai-probabilities') || '[]');
+result.institutionalHits = Number(await chartRoot.getAttribute('data-institutional-hits') || 0);
+result.smtCount = Number(await chartRoot.getAttribute('data-smt-count') || 0);
+result.amdCount = Number(await chartRoot.getAttribute('data-amd-count') || 0);
+result.unicornCount = Number(await chartRoot.getAttribute('data-unicorn-count') || 0);
+result.institutionStrip = await page.locator('[data-institution-strip]').count();
+result.topPrice = Number(await page.locator('header [data-top-price]').getAttribute('data-top-price') || 0);
+result.topChange = Number(await page.locator('header [data-top-change]').getAttribute('data-top-change') || 0);
+result.headerHeight = Math.round(await page.locator('header > div').first().evaluate((el) => el.getBoundingClientRect().height));
+result.zoomButtons = await page.locator('#chart-canvas button[data-zoom]').count();
+result.coreGears = await page.locator('header button[data-settings]').count();
+result.activeModes = (await chartRoot.getAttribute('data-active-modes') || '').trim();
+result.cycleZeroCount = Number(await chartRoot.getAttribute('data-cycle-zero-count') || 0);
+result.autoscaleNull = (await chartRoot.getAttribute('data-autoscale-null') || '') === 'true';
+result.fanRaysDefault = Number(await chartRoot.getAttribute('data-gann-fan-rays') || 0);
+result.smcZoneLimits = JSON.parse(await chartRoot.getAttribute('data-smc-zones') || '{}');
+const badgeTexts = JSON.parse(await chartRoot.getAttribute('data-badge-texts') || '[]');
+result.cleanBootBadges = result.badges === 0 && badgeTexts.length === 0;
+result.badgeExactPrices = badgeTexts.every((text) => /\$[\d,]+\.\d{2}$/.test(text));
+
+// Activating one SMC layer must surface only the latest 3 signal badges on exact candles.
+await page.locator('[data-strategy-dock] button[data-control="structure"]').click();
+await page.waitForTimeout(350);
+const activeBadgeTexts = JSON.parse(await chartRoot.getAttribute('data-badge-texts') || '[]');
+result.badgesAfterActivation = Number(await chartRoot.getAttribute('data-badges') || 0);
+result.signalBadgesVisible = Number(await chartRoot.getAttribute('data-signal-badges-visible') || 0);
+result.signalBadgeCap = result.signalBadgesVisible <= 3;
+result.activeBadgeExactPrices = activeBadgeTexts.length > 0 && activeBadgeTexts.every((text) => /\$[\d,]+\.\d{2}$/.test(text));
+await page.locator('[data-strategy-dock] button[data-control="structure"]').click();
+await page.waitForTimeout(250);
+
+// Line Inspector: click a planetary price line
+const inspectorY = Number(await chartRoot.getAttribute('data-inspector-target-y') || 0);
+if (inspectorY > 0) {
+  const chartBoxForInspector = await page.locator('#chart-canvas').boundingBox();
+  await page.mouse.click(chartBoxForInspector.x + chartBoxForInspector.width * 0.5, chartBoxForInspector.y + inspectorY);
+  await page.waitForTimeout(350);
+  const inspectorCard = page.locator('#chart-canvas div.absolute[data-inspector="true"]');
+  result.lineInspectorOpens = (await chartRoot.getAttribute('data-inspector')) === 'true' && await inspectorCard.count() === 1;
+  result.lineInspectorText = (await inspectorCard.innerText()).includes('°');
+  await inspectorCard.locator('button[aria-label="إغلاق"]').click();
+} else {
+  result.lineInspectorOpens = false;
+  result.lineInspectorText = false;
+}
+
+// Floating zoom buttons
+const zoomBefore = Number(await chartRoot.getAttribute('data-visible-from') || 0);
+await page.locator('#chart-canvas button[data-zoom="out"]').click();
+await page.waitForTimeout(350);
+const zoomAfter = Number(await chartRoot.getAttribute('data-visible-from') || 0);
+result.zoomButtonWorks = Math.abs(zoomAfter - zoomBefore) > 1;
+
+// Pill body toggles the layer in place; gear opens the exact settings section
+result.strategyPills = await page.locator('[data-strategy-dock] button[data-control]').count();
+result.pillGears = await page.locator('[data-strategy-dock] button[data-settings]').count();
+result.pillCloseButtons = await page.locator('#chart-canvas button[aria-label^="إغلاق ·"]').count();
+const gplPill = page.locator('[data-strategy-dock] button[data-control="gpl"]');
+result.pillInitial = await gplPill.getAttribute('aria-pressed');
+await gplPill.click();
+await page.waitForTimeout(250);
+result.pillToggleOn = await gplPill.getAttribute('aria-pressed') === 'true';
+await gplPill.click();
+await page.waitForTimeout(250);
+result.pillToggleOff = await gplPill.getAttribute('aria-pressed') === 'false';
+result.pillStaysVisible = await gplPill.count() === 1 && await page.locator('[role="dialog"]').count() === 0;
+await page.locator('[data-strategy-dock] button[data-settings="gpl"]').click();
+await page.waitForSelector('[role="dialog"]');
+result.pillOpensDrawer = await page.locator('[role="dialog"]').count() === 1
+  && await page.locator('[role="dialog"] [data-section="gpl-modes"]').count() === 1;
+result.pillFocusHighlight = await page.locator('[role="dialog"] [data-section="gpl-modes"].ring-2').count() >= 1;
+await page.locator('[role="dialog"] button:has-text("إغلاق ✕")').click();
+result.pillAfterClose = await gplPill.getAttribute('aria-pressed');
+await gplPill.click();
+result.pillRestored = await gplPill.getAttribute('aria-pressed');
+
+// Tool button toggles layer; gear opens settings + GPL modes are independent
+const headerGpl = page.locator('header button[aria-label="خطوط الكواكب"]').first();
+await headerGpl.click();
+await page.waitForTimeout(250);
+result.headerToggleWorks = await headerGpl.getAttribute('aria-pressed') === 'false';
+await page.locator('header button[data-settings="gplLines"]').click();
+await page.waitForSelector('[role="dialog"]');
+result.toolOpenGlow = (await headerGpl.getAttribute('class') || '').includes('purple');
+result.modeToggles = await page.locator('[role="dialog"] [data-section="gpl-modes"] button[aria-pressed]').count();
+result.modeInitial = await page.locator('[role="dialog"] [data-section="gpl-modes"] button[aria-pressed]').evaluateAll((els) => els.map((el) => el.getAttribute('aria-pressed')));
+await page.locator('[role="dialog"] [data-section="gpl-modes"] button[aria-pressed]').nth(2).click();
+await page.waitForFunction(() => (document.querySelector('#chart-canvas > div')?.getAttribute('data-active-modes') || '').includes('helioForward'), null, { timeout: 5000 });
+result.multiModeModes = (await chartRoot.getAttribute('data-active-modes') || '').trim();
+await page.locator('[role="dialog"] [data-section="gpl-modes"] button[aria-pressed]').nth(2).click();
+await page.waitForTimeout(250);
+result.drawerPlanetRows = await page.locator('[role="dialog"] tbody tr').count();
+result.drawerAspectColumns = await page.locator('[role="dialog"] thead th').count() - 1;
+result.unitPresets = await page.locator('[role="dialog"] [data-group="unit"] button[aria-pressed]').filter({ hasText: /^(0\.10|1|10|100|1000|Auto)$/ }).count();
+result.cyclePills = await page.locator('[role="dialog"] [data-group="cycles"] button[aria-pressed]').filter({ hasText: /^[1-5]$/ }).count();
+result.historyToggle = await page.locator('[role="dialog"] button:has-text("ارسم على كل التاريخ المحمّل")').getAttribute('aria-pressed');
+result.smartNearbyToggle = await page.locator('[role="dialog"] [data-group="smart-nearby"] button[aria-pressed]').count();
+const smartBefore = Number(await chartRoot.getAttribute('data-price-lines') || 0);
+await page.locator('[role="dialog"] [data-group="smart-nearby"] button[aria-pressed]').click();
+await page.waitForTimeout(350);
+result.smartNearbyOn = await page.locator('[role="dialog"] [data-group="smart-nearby"] button[aria-pressed]').getAttribute('aria-pressed');
+result.smartNearbyPriceLines = Number(await chartRoot.getAttribute('data-price-lines') || 0);
+result.smartNearbyReduces = result.smartNearbyPriceLines <= smartBefore;
+await page.locator('[role="dialog"] [data-group="smart-nearby"] button[aria-pressed]').click();
+await page.waitForTimeout(250);
+const sunCell = page.locator('[role="dialog"] tbody tr').first().locator('td button').nth(1);
+result.sunCellInitial = await sunCell.getAttribute('aria-pressed');
+await sunCell.click();
+await page.waitForFunction(() => document.querySelector('#chart-canvas > div')?.getAttribute('data-active-pairs') === '5', null, { timeout: 5000 });
+result.sunCellAfter = await sunCell.getAttribute('aria-pressed');
+result.activePairsAfterOff = Number(await chartRoot.getAttribute('data-active-pairs') || 0);
+await sunCell.click();
+await page.waitForFunction(() => document.querySelector('#chart-canvas > div')?.getAttribute('data-active-pairs') === '6', null, { timeout: 5000 });
+result.sunCellRestored = await sunCell.getAttribute('aria-pressed');
+result.activePairsRestored = Number(await chartRoot.getAttribute('data-active-pairs') || 0);
+await page.locator('[role="dialog"] button:has-text("إغلاق ✕")').click();
+
+// SMC modal via gear (body click toggles the layer)
+await page.locator('header button[aria-label="هيكل السوق"]').first().click();
+await page.waitForTimeout(250);
+result.smcHeaderToggle = await page.locator('header button[aria-label="هيكل السوق"]').first().getAttribute('aria-pressed') === 'true';
+await page.locator('header button[data-settings="smc"]').click();
+await page.waitForSelector('[role="dialog"]');
+result.smcFocus = await page.locator('[role="dialog"] [data-section="smc-structure"]').count() === 1;
+result.swingDefault = await page.locator('[role="dialog"] input[type="number"]').first().inputValue();
+result.maxObsPills = await page.locator('[role="dialog"] button[aria-pressed]').filter({ hasText: /^(10|[1-9])$/ }).count();
+result.colorPickers = await page.locator('[role="dialog"] input[type="color"]').count();
+result.mitigationToggle = (await page.locator('[role="dialog"]').innerText()).includes('طريقة التعويض') ? 1 : 0;
+await page.locator('[role="dialog"] button:has-text("إغلاق ✕")').click();
+
+// Unified SQ9 & Planetary Fan drawer
+const headerGann = page.locator('header button[aria-label="مربع التسعة ومروحة جان"]').first();
+await headerGann.click();
+await page.waitForTimeout(300);
+result.gannHeaderToggle = await chartRoot.getAttribute('data-show-sq9') === 'true';
+await page.locator('header button[data-settings="gann"]').click();
+await page.waitForSelector('[role="dialog"]');
+result.toolOpenGlowGann = ((await headerGann.getAttribute('class')) || '').includes('purple');
+result.gannFocus = await page.locator('[role="dialog"] [data-section="gann-sq9"]').count() === 1;
+result.gannTabCount = await page.locator('[role="dialog"] [data-group="gann-tabs"] button').count();
+result.sq9TabPressed = await page.locator('[role="dialog"] [data-group="sq9-tab"]').getAttribute('aria-pressed');
+result.sq9TabText = (await page.locator('[role="dialog"] [data-group="sq9-tab"]').innerText()).trim();
+result.sq9AngleButtons = await page.locator('[role="dialog"] [data-group="sq9-angles"] button[aria-pressed]').count();
+result.sq9UnitPresets = await page.locator('[role="dialog"] [data-group="sq9-unit"] button[aria-pressed]').count();
+result.sq9RotationPills = await page.locator('[role="dialog"] [data-group="sq9-rotations"] button[aria-pressed]').count();
+result.sq9SolarPills = await page.locator('[role="dialog"] [data-group="sq9-solar"] button[aria-pressed]').count();
+result.sq9Hint = (await page.locator('[role="dialog"]').innerText()).includes('الخطوط الأساسية صلبة');
+result.sq9TableButton = await page.locator('[role="dialog"] [data-group="sq9-table"] button[aria-expanded]').count();
+result.showSq9AfterOpen = await chartRoot.getAttribute('data-show-sq9');
+result.macdToggle = await page.locator('[role="dialog"] [data-group="macd"] button[aria-pressed]').count();
+await page.locator('[role="dialog"] [data-group="macd"] button[aria-pressed]').click();
+await page.waitForFunction(() => Number(document.querySelector('#chart-canvas > div')?.getAttribute('data-macd-bars') || 0) > 0, null, { timeout: 5000 });
+result.macdBars = Number(await chartRoot.getAttribute('data-macd-bars') || 0);
+await page.locator('[role="dialog"] [data-group="macd"] button[aria-pressed]').click();
+await page.waitForTimeout(250);
+
+// Auto-anchor major swing high + low on the visible chart
+await page.locator('[role="dialog"] [data-group="sq9-actions"] button:has-text("تحديد القمم والقيعان تلقائياً")').click();
+await page.waitForFunction(() => Number(document.querySelector('#chart-canvas > div')?.getAttribute('data-sq9-pivots') || 0) >= 2, null, { timeout: 5000 });
+result.sq9PivotsAfterAuto = Number(await chartRoot.getAttribute('data-sq9-pivots') || 0);
+result.sq9ColorPickers = await page.locator('[role="dialog"] [data-group="sq9-pivots"] input[type="color"]').count();
+result.sq9LevelsWithPivots = Number(await chartRoot.getAttribute('data-sq9-levels') || 0);
+await page.locator('[role="dialog"] [data-group="sq9-pivots"] button[aria-label="إظهار / إخفاء"]').first().click();
+await page.waitForFunction(() => document.querySelector('#chart-canvas > div')?.getAttribute('data-sq9-pivots') === '1', null, { timeout: 5000 });
+result.sq9EyeHides = Number(await chartRoot.getAttribute('data-sq9-pivots') || 0) === 1;
+await page.locator('[role="dialog"] [data-group="sq9-pivots"] button:has-text("مرئي")').click();
+await page.waitForFunction(() => document.querySelector('#chart-canvas > div')?.getAttribute('data-sq9-pivots') === '2', null, { timeout: 5000 });
+result.sq9ShowAll = Number(await chartRoot.getAttribute('data-sq9-pivots') || 0) === 2;
+await page.locator('[role="dialog"] [data-group="sq9-table"] button[aria-expanded]').click();
+result.levelTableRows = await page.locator('[role="dialog"] [data-group="sq9-table"] tbody tr').count();
+result.levelTableDistance = (await page.locator('[role="dialog"] [data-group="sq9-table"]').innerText()).includes('%');
+
+// Fan tab controls + auto-anchor
+await page.locator('[role="dialog"] [data-group="fan-tab"]').click();
+result.fanTabPressed = await page.locator('[role="dialog"] [data-group="fan-tab"]').getAttribute('aria-pressed');
+result.fanPlanetPills = await page.locator('[role="dialog"] [data-group="fan-planet"] button[aria-pressed]').count();
+result.fanAngleChecks = await page.locator('[role="dialog"] [data-group="fan"] input[type="checkbox"]').count();
+result.fanPaletteSwatches = await page.locator('[role="dialog"] [data-group="fan-palette"] button[aria-label^="color-"]').count();
+result.fanUnitPresets = await page.locator('[role="dialog"] [data-group="fan-unit"] button[aria-pressed]').filter({ hasText: /^(0\.001|0\.01|0\.1|1|10|100)$/ }).count();
+result.fanCoordPills = await page.locator('[role="dialog"] [data-group="fan-coord"] button[aria-pressed]').count();
+result.fanHint = (await page.locator('[role="dialog"]').innerText()).includes('ATR');
+await page.locator('[role="dialog"] [data-group="fan-actions"] button:has-text("تحديد القمم والقيعان تلقائياً")').click();
+await page.waitForFunction(() => document.querySelectorAll('[role="dialog"] [data-group="fan-list"] button[aria-label="إظهار / إخفاء"]').length >= 2, null, { timeout: 5000 });
+result.fanPivotsAfterAuto = await page.locator('[role="dialog"] [data-group="fan-list"] button[aria-label="إظهار / إخفاء"]').count();
+result.gannFanRays = Number(await chartRoot.getAttribute('data-gann-fan-rays') || 0);
+await page.locator('[role="dialog"] button:has-text("إغلاق ✕")').click();
+result.sq9Levels = Number(await chartRoot.getAttribute('data-sq9-levels') || 0);
+result.confluence = Number(await chartRoot.getAttribute('data-confluence') || 0);
+result.countdown = (await chartRoot.getAttribute('data-countdown') || '').trim();
+
+// Toolbar customizer
+await page.locator('header button[aria-label="المزيد"]').click();
+await page.locator('header button:has-text("تخصيص الأزرار")').click();
+await page.waitForSelector('[role="dialog"]');
+result.customizeToggles = await page.locator('[role="dialog"] button[aria-label^="إظهار/إخفاء"]').count();
+await page.locator('[role="dialog"] button:has-text("إيقاف الكل")').click();
+result.toolsAfterDisable = await Promise.all(['خطوط الكواكب', 'هيكل السوق', 'مربع التسعة ومروحة جان', 'التوقيت الشمسي'].map(async (label) => page.locator(`header button[aria-label="${label}"]`).count())).then((a) => a.reduce((x, y) => x + y, 0));
+await page.locator('[role="dialog"] button:has-text("تفعيل الكل")').click();
+result.toolsAfterEnable = await Promise.all(['خطوط الكواكب', 'هيكل السوق', 'مربع التسعة ومروحة جان', 'التوقيت الشمسي'].map(async (label) => page.locator(`header button[aria-label="${label}"]`).count())).then((a) => a.reduce((x, y) => x + y, 0));
+result.toolbarStored = await page.evaluate(() => Boolean(localStorage.getItem('ghannamo-toolbar-v1')));
+await page.locator('[role="dialog"] button:has-text("إغلاق ✕")').click();
+
+// Multi-school AI analyzer + Elliott AI auto-completer
+await page.locator('header button[data-control="ai"]').click();
+await page.waitForSelector('[role="dialog"] [data-key="ai-drawer"]');
+result.aiDrawerOpens = await page.locator('[role="dialog"] [data-key="ai-drawer"]').count() === 1;
+result.aiDrawerCards = await page.locator('[role="dialog"] [data-ai-setup]').count();
+result.aiDrawerCardsInRange = await page.locator('[role="dialog"] [data-ai-setup]').evaluateAll((cards) => cards.every((card) => {
+  const value = Number(card.getAttribute('data-probability'));
+  return value >= 75 && value <= 99;
+}));
+result.aiScanned = Number(await page.locator('[data-ai-scanned]').getAttribute('data-ai-scanned') || 0);
+result.aiAnalogs = Number(await page.locator('[data-ai-analogs]').getAttribute('data-ai-analogs') || 0);
+await page.locator('[role="dialog"] button:has-text("إغلاق ✕")').click();
+await page.waitForTimeout(250);
+
+const aiComplete = page.locator('header button[data-control="aiComplete"]');
+result.aiCompleteInitial = await aiComplete.getAttribute('aria-pressed');
+await aiComplete.click();
+await page.waitForFunction(() => document.querySelector('#chart-canvas > div')?.getAttribute('data-elliott-ai-path') === 'true', null, { timeout: 5000 });
+result.aiCompletePressed = await aiComplete.getAttribute('aria-pressed');
+result.elliottAiPathOn = (await chartRoot.getAttribute('data-elliott-ai-path')) === 'true';
+result.elliottPathPoints = Number(await chartRoot.getAttribute('data-elliott-path-points') || 0);
+result.elliottInvalidation = Number(await chartRoot.getAttribute('data-elliott-invalidation') || 0);
+result.elliottScenario = (await chartRoot.getAttribute('data-elliott-scenario') || '').trim();
+result.aiTopAfterPath = Number(await chartRoot.getAttribute('data-ai-top') || 0);
+
+// Pan persistence
+const panBox = await page.locator('#chart-canvas').boundingBox();
+result.panFromBefore = Number(await chartRoot.getAttribute('data-visible-from') || 0);
+await page.mouse.move(panBox.x + panBox.width * 0.6, panBox.y + panBox.height * 0.5);
+await page.mouse.down();
+await page.mouse.move(panBox.x + panBox.width * 0.18, panBox.y + panBox.height * 0.5, { steps: 12 });
+await page.mouse.up();
+await page.waitForTimeout(400);
+result.panFromAfter = Number(await chartRoot.getAttribute('data-visible-from') || 0);
+await page.waitForTimeout(1200);
+result.panFromSettled = Number(await chartRoot.getAttribute('data-visible-from') || 0);
+result.panPersists = result.panFromAfter !== 0 && Math.abs(result.panFromSettled - result.panFromAfter) < 0.5;
+
+await page.evaluate(() => window.scrollTo(0, 400));
+await page.waitForTimeout(200);
+result.stickyDesktopTop = Math.round(await page.locator('header').evaluate((el) => el.getBoundingClientRect().top));
+await page.evaluate(() => window.scrollTo(0, 0));
+
+// Language + mobile
+await page.locator('header button[aria-label="المزيد"]').click();
+await page.locator('header button:has-text("تغيير اللغة")').click();
+result.englishNav = (await page.locator('body').innerText()).includes('Chart');
+await page.locator('header button[aria-label="More"]').click();
+await page.locator('header button:has-text("Switch language")').click();
+result.arabicRestored = (await page.locator('body').innerText()).includes('الشارت');
+
+await page.setViewportSize({ width: 390, height: 844 });
+await page.waitForTimeout(1200);
+const canvas = page.locator('#chart-canvas');
+result.mobileToolbarScrollable = await page.locator('header .no-scrollbar').evaluate((el) => el.scrollWidth > el.clientWidth);
+result.bottomNavVisible = await page.locator('nav.fixed').isVisible();
+result.chartWidth = Math.round(await canvas.evaluate((el) => el.getBoundingClientRect().width));
+result.chartHeight = Math.round(await canvas.evaluate((el) => el.getBoundingClientRect().height));
+result.chartWidthRatio = +(result.chartWidth / 390).toFixed(3);
+result.chartViewportRatio = +(result.chartHeight / 844).toFixed(3);
+await page.evaluate(() => window.scrollTo(0, 400));
+await page.waitForTimeout(200);
+result.stickyMobileTop = Math.round(await page.locator('header').evaluate((el) => el.getBoundingClientRect().top));
+await page.evaluate(() => window.scrollTo(0, 0));
+
+// Mobile Strategies Hub shares the same state and settings dispatch
+await page.locator('nav.fixed button').filter({ hasText: 'الاستراتيجيات' }).click();
+await page.waitForTimeout(250);
+const mobileHub = page.locator('[data-strategy-hub="mobile"]');
+result.mobileHubVisible = await mobileHub.isVisible();
+result.mobileHubSections = await mobileHub.locator('[data-section]').count();
+result.mobileHubControls = await mobileHub.locator('button[data-control]').count();
+result.mobileHubGears = await mobileHub.locator('button[data-settings]').count();
+result.mobileHubNoSolar = await mobileHub.locator('button[data-control="solarTiming"]').count() === 0;
+const mobileStructure = mobileHub.locator('button[data-control="structure"]');
+result.mobileStructureBefore = await mobileStructure.getAttribute('aria-pressed');
+await mobileStructure.click();
+result.mobileStructureAfter = await mobileStructure.getAttribute('aria-pressed');
+await mobileHub.locator('button[data-settings="fvg"]').click();
+await page.waitForSelector('[role="dialog"]');
+result.mobileGearFocus = await page.locator('[role="dialog"] [data-section="smc-fvg"]').count() === 1;
+await page.locator('[role="dialog"] button:has-text("إغلاق ✕")').click();
+
+// Watchlist coins and auto switch back to chart
+await page.locator('nav.fixed button').filter({ hasText: 'قوائم المراقبة' }).click();
+result.watchlistMarkets = await page.locator('.fixed.bottom-14 .grid button').count();
+await page.locator('.fixed.bottom-14 .grid button').filter({ hasText: 'SOLUSDT' }).click();
+await page.waitForTimeout(1200);
+result.symbolAfterSelect = await page.locator('select[aria-label="symbol"]').inputValue();
+result.backToChart = (await page.locator('nav.fixed button[aria-current="page"]').innerText()).includes('الشارت');
+result.solUnit = Number(await chartRoot.getAttribute('data-unit') || 0);
+result.solCycleSpan = Number(await chartRoot.getAttribute('data-cycle-span') || 0);
+result.solActiveCycle = Number(await chartRoot.getAttribute('data-active-cycle') || 0);
+const solCycleCounts = JSON.parse(await chartRoot.getAttribute('data-cycle-counts') || '{}');
+result.solCycle0 = solCycleCounts['0'] || 0;
+result.solCycle1 = solCycleCounts['1'] || 0;
+result.solCycle2 = solCycleCounts['2'] || 0;
+
+result.errors = errors;
+console.log(JSON.stringify(result, null, 2));
+await browser.close();
+
+const ok = !errors.length &&
+  result.title === 'AZ Chart.ai' && result.notranslate === 'no' && result.hasArabicNav && result.forbiddenText.length === 0 && result.tvProGone &&
+  result.headerCount === 1 && result.chartContainers === 1 &&
+  result.symbolValue === 'btc' && result.symbolText.includes('BTCUSDT') && result.timeframeValue === '4h' &&
+  result.timeframeOptions.includes('1m') && result.timeframeOptions.includes('1W') && result.timeframeSegments === 5 && result.toolCount === 4 &&
+  result.toolLabels.every((n) => n === 1) && result.barCount > 0 && result.olderLoads === 0 &&
+  result.topPrice > 0 && Number.isFinite(result.topChange) && result.headerHeight === 44 &&
+  result.elliottSequences > 0 && result.elliottStructures.length > 0 && result.elliottAiPathInitial === false &&
+  result.harmonicPatterns > 0 && result.harmonicNames.length > 0 &&
+  result.liquidityPools > 0 && result.ironcladLevels >= 0 && result.manipulations > 0 &&
+  result.aiSetups > 0 && result.aiProbabilities.length > 0 && result.aiProbabilities.every((p) => p >= 75 && p <= 99) &&
+  result.institutionalHits > 0 && result.smtCount > 0 && result.amdCount > 0 && result.unicornCount > 0 && result.institutionStrip === 1 &&
+  result.zoomButtons === 2 && result.zoomButtonWorks && result.lineInspectorOpens && result.lineInspectorText &&
+  result.priceLines > 0 && result.cleanBootBadges && result.badgesAfterActivation > 0 && result.activeBadgeExactPrices && result.signalBadgeCap && result.axisNumericOnly &&
+  result.smcEvents > 0 && result.smcFvgs > 0 && result.gannPivot.length > 0 &&
+  result.activePairs === 6 && result.duplicateBadges === 0 && result.showSq9 === 'false' &&
+  result.coreGears === 8 && result.activeModes === 'geoForward' && result.cycleZeroCount === 0 && result.autoscaleNull && result.fanRaysDefault === 0 &&
+  result.badgeExactPrices && result.smcZoneLimits.obs <= 2 && result.smcZoneLimits.fvgs <= 2 &&
+  result.strategyPills === 13 && result.pillGears === 13 && result.pillCloseButtons === 0 && result.pillInitial === 'false' && result.pillToggleOn && result.pillToggleOff && result.pillStaysVisible &&
+  result.pillOpensDrawer && result.pillFocusHighlight && result.pillAfterClose === 'false' && result.pillRestored === 'true' &&
+  result.headerToggleWorks && result.modeToggles === 4 && result.modeInitial.join(',') === 'true,false,false,false' && result.multiModeModes === 'geoForward,helioForward' &&
+  result.toolOpenGlow && result.drawerPlanetRows === 11 && result.drawerAspectColumns === 5 && result.unitPresets === 6 &&
+  result.cyclePills === 5 && result.historyToggle === 'false' && result.smartNearbyToggle === 1 &&
+  result.smartNearbyOn === 'true' && result.smartNearbyReduces &&
+  result.sunCellInitial === 'true' && result.sunCellAfter === 'false' && result.sunCellRestored === 'true' &&
+  result.activePairsAfterOff === 5 && result.activePairsRestored === 6 &&
+  result.smcHeaderToggle && result.smcFocus &&
+  result.swingDefault === '5' && result.maxObsPills === 10 && result.colorPickers === 6 && result.mitigationToggle === 1 &&
+  result.gannHeaderToggle && result.toolOpenGlowGann && result.gannFocus && result.gannTabCount === 2 && result.sq9TabPressed === 'true' && result.sq9TabText.includes('مربع من 9') &&
+  result.showSq9AfterOpen === 'true' && result.sq9AngleButtons === 8 && result.sq9UnitPresets === 6 && result.sq9RotationPills === 5 &&
+  result.sq9SolarPills === 2 && result.sq9Hint && result.sq9TableButton === 1 &&
+  result.macdToggle === 1 && result.macdBars > 0 &&
+  result.sq9PivotsAfterAuto === 2 && result.sq9ColorPickers === 2 && result.sq9LevelsWithPivots > 0 &&
+  result.sq9EyeHides && result.sq9ShowAll && result.levelTableRows > 0 && result.levelTableDistance &&
+  result.fanTabPressed === 'true' && result.fanPlanetPills === 6 && result.fanAngleChecks === 7 && result.fanPaletteSwatches === 10 &&
+  result.fanUnitPresets === 6 && result.fanCoordPills === 2 && result.fanHint && result.fanPivotsAfterAuto === 2 &&
+  result.gannFanRays > 0 && result.sq9Levels > 0 && result.confluence >= 0 && /^\d{2}:\d{2}:\d{2}$/.test(result.countdown) &&
+  result.customizeToggles === 17 && result.toolsAfterDisable === 0 && result.toolsAfterEnable === 4 && result.toolbarStored &&
+  result.aiDrawerOpens && result.aiDrawerCards === result.aiSetups && result.aiDrawerCardsInRange && result.aiScanned > 0 && result.aiAnalogs > 0 &&
+  result.aiCompleteInitial === 'false' && result.aiCompletePressed === 'true' && result.elliottAiPathOn &&
+  result.elliottPathPoints >= 4 && result.elliottInvalidation > 0 && result.elliottScenario.includes('Wave') && result.aiTopAfterPath >= 75 &&
+  result.panPersists && result.stickyDesktopTop === 0 && result.stickyMobileTop === 0 &&
+  result.englishNav && result.arabicRestored &&
+  result.mobileToolbarScrollable && result.bottomNavVisible &&
+  result.chartWidthRatio >= 0.99 && result.chartViewportRatio >= 0.8 &&
+  result.mobileHubVisible && result.mobileHubSections === 7 && result.mobileHubControls === 21 && result.mobileHubGears === 21 && result.mobileHubNoSolar &&
+  result.mobileStructureBefore !== result.mobileStructureAfter && result.mobileGearFocus &&
+  result.watchlistMarkets === 13 && result.symbolAfterSelect === 'sol' && result.backToChart &&
+  result.solUnit === 0.1 && result.solCycleSpan === 36 && result.solActiveCycle === 1 && result.solCycle0 === 0 && result.solCycle1 > 0 && result.solCycle2 > 0;
+if (!ok) process.exit(1);

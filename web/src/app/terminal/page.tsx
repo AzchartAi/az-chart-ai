@@ -1,0 +1,1046 @@
+'use client';
+
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import ar from '@/i18n/ar.json';
+import en from '@/i18n/en.json';
+import AdvancedSettingsDrawer, { DEFAULT_ADVANCED, type AdvancedConfig } from '@/components/AdvancedSettingsDrawer';
+import AiAnalysisDrawer from '@/components/AiAnalysisDrawer';
+import AnalysisDashboardDrawer from '@/components/AnalysisDashboardDrawer';
+import AuthModal from '@/components/AuthModal';
+import BottomNav from '@/components/BottomNav';
+import OrderFlowSettingsDrawer from '@/components/OrderFlowSettingsDrawer';
+import GannamoChart, { type AiChartUpdate } from '@/components/GannamoChart';
+import GannSettingsDrawer, { type GannSection } from '@/components/GannSettingsDrawer';
+import GplDrawer from '@/components/GplDrawer';
+import InstitutionalSettingsDrawer, { DEFAULT_INSTITUTIONAL, migrateInstitutionalConfig, type InstitutionalConfig } from '@/components/InstitutionalSettingsDrawer';
+import SmcSettingsDrawer from '@/components/SmcSettingsDrawer';
+import SplitScreen from '@/components/SplitScreen';
+import StrategyControls from '@/components/StrategyControls';
+import StrategyDock from '@/components/StrategyDock';
+import TopBar, { type AdvancedToggleId, type ToolId } from '@/components/TopBar';
+import ToolbarCustomizer, { DEFAULT_VISIBILITY, type ToolbarVisibility } from '@/components/ToolbarCustomizer';
+import type { StrategyKind, StrategyLayers } from '@/components/StrategyPills';
+import { buildFusionSetups, chartFrameFor, DEFAULT_AI_CONFIG, mergeAiSetups, migrateAiConfig, type AiSetup } from '@/lib/aiConfluence';
+import { runAutoScan, scanInstitutional, type AutoScanResult } from '@/lib/autoScan';
+import { signInDemo, signOut, useAuth, type AuthMode, type AuthUser } from '@/lib/auth';
+import { CONTROL_SETTINGS, type ControlId, type SettingsModal } from '@/lib/controls';
+import type { DailyMap, MarketMeta, MetaMap } from '@/lib/data';
+import { loadDaily, loadMeta, loadPlanets } from '@/lib/data';
+import { DEFAULT_ELLIOTT, migrateElliottConfig } from '@/lib/elliott';
+import { DEFAULT_GPL, effectiveUnit, migrateGplConfig, pairKey, PLANETS, TEMPLATES, type Ephemeris, type GplConfig, type PlanetName } from '@/lib/gann';
+import { DEFAULT_GANN, migrateGannConfig, type GannConfig, type ManualPivot, type Sq9Mark } from '@/lib/gannTools';
+import { DEFAULT_HARMONIC, migrateHarmonicConfig } from '@/lib/harmonics';
+import { DEFAULT_LIQUIDITY, migrateLiquidityConfig } from '@/lib/liquidity';
+import { loadMarketContext, type MarketContextResult } from '@/lib/marketContext';
+import { DEFAULT_ORDER_FLOW, migrateOrderFlowConfig, type FlowSettingsSection, type FlowToolId, type OrderFlowConfig } from '@/lib/orderFlow';
+import { DEFAULT_SMC, type SmcConfig } from '@/lib/smc';
+import { recordInspection, recordReplaySession, recordSchoolActivation, type SchoolKey } from '@/lib/analytics';
+
+type Tab = 'chart' | 'strategies' | 'watchlists' | 'analysis';
+type Lang = 'ar' | 'en';
+
+const ALL_LAYERS: StrategyLayers = {
+  gpl: false, structure: false, orderBlocks: false, fvg: false, equal: false, strength: false,
+  elliott: false, harmonic: false, liquidity: false, manipulation: false,
+  smt: true, powerOfThree: true, unicorn: true,
+};
+
+const ALL_LAYERS_ON: StrategyLayers = {
+  gpl: true, structure: true, orderBlocks: true, fvg: true, equal: true, strength: true,
+  elliott: true, harmonic: true, liquidity: true, manipulation: true,
+  smt: true, powerOfThree: true, unicorn: true,
+};
+
+const SMC_LAYERS: (keyof StrategyLayers)[] = ['structure', 'orderBlocks', 'fvg', 'equal', 'strength'];
+
+const LAYER_SCHOOL: Record<keyof StrategyLayers, SchoolKey> = {
+  gpl: 'Gann/Astro',
+  structure: 'SMC', orderBlocks: 'SMC', fvg: 'SMC', equal: 'SMC', strength: 'SMC',
+  elliott: 'Elliott', harmonic: 'Harmonics', liquidity: 'SMC', manipulation: 'SMC',
+  smt: 'SMC', powerOfThree: 'SMC', unicorn: 'SMC',
+};
+
+const CONTROL_SCHOOL: Partial<Record<ControlId, SchoolKey>> = {
+  gplLines: 'Gann/Astro', gann: 'Gann/Astro', solarTiming: 'Gann/Astro',
+  smc: 'SMC', liquidity: 'SMC', manipulation: 'SMC',
+  elliott: 'Elliott', harmonic: 'Harmonics',
+  smt: 'SMC', powerOfThree: 'SMC', unicorn: 'SMC',
+};
+
+function setupSchool(school: string | undefined): SchoolKey {
+  if (school === 'gann') return 'Gann/Astro';
+  if (school === 'elliott') return 'Elliott';
+  if (school === 'harmonic') return 'Harmonics';
+  return 'SMC';
+}
+
+function controlIsOn(id: ControlId, layers: StrategyLayers, gannCfg: GannConfig, advanced: AdvancedConfig, orderFlow: OrderFlowConfig, institutional?: InstitutionalConfig): boolean {
+  if (id === 'gplLines') return layers.gpl;
+  if (id === 'smc') return SMC_LAYERS.some((key) => layers[key]);
+  if (id === 'gann') return gannCfg.showSq9 || gannCfg.sq9Pivots.length > 0 || gannCfg.fanPivots.length > 0 || gannCfg.showFan;
+  if (id === 'solarTiming') return gannCfg.sq9SolarEnabled;
+  if (id === 'sniper') return orderFlow.sniper;
+  if (id === 'profile') return orderFlow.profile.enabled;
+  if (id === 'delta') return orderFlow.delta.enabled;
+  if (id === 'sweep') return orderFlow.sweep.enabled;
+  if (id === 'replay') return orderFlow.replay.enabled;
+  if (id === 'aiComplete') return Boolean(advanced.elliott.aiAutoComplete);
+  if (id === 'ai') return false;
+  if (id === 'smt' || id === 'powerOfThree' || id === 'unicorn') {
+    return Boolean(layers[id] && institutional?.modules[id]);
+  }
+  return Boolean(layers[id]);
+}
+
+function fmtBriefPrice(value: number): string {
+  return Number.isFinite(value) && value > 0
+    ? `$${value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+    : '—';
+}
+
+function readStored<T>(key: string, fallback: T): T {
+  if (typeof window === 'undefined') return fallback;
+  try {
+    const raw = window.localStorage.getItem(key);
+    return raw ? { ...fallback, ...JSON.parse(raw) } as T : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+export default function Page() {
+  const [meta, setMeta] = useState<MetaMap>({});
+  const [daily, setDaily] = useState<DailyMap>({});
+  const [ephemeris, setEphemeris] = useState<Ephemeris>({});
+  const [symbol, setSymbol] = useState('btc');
+  const [frame, setFrame] = useState('4h');
+  const [mode] = useState('ghannamo');
+  const [lang, setLang] = useState<Lang>('ar');
+  const [cfg, setCfg] = useState<GplConfig>(DEFAULT_GPL);
+  const [smcCfg, setSmcCfg] = useState<SmcConfig>(DEFAULT_SMC);
+  const [gannCfg, setGannCfg] = useState<GannConfig>(DEFAULT_GANN);
+  const [advanced, setAdvanced] = useState<AdvancedConfig>(DEFAULT_ADVANCED);
+  const [institutional, setInstitutional] = useState<InstitutionalConfig>(DEFAULT_INSTITUTIONAL);
+  const [orderFlow, setOrderFlow] = useState<OrderFlowConfig>(DEFAULT_ORDER_FLOW);
+  const [flowSection, setFlowSection] = useState<FlowSettingsSection>('profile');
+  const [layers, setLayers] = useState<StrategyLayers>(ALL_LAYERS);
+  const [manualPivot, setManualPivot] = useState<ManualPivot | null>(null);
+  const [pivotPicker, setPivotPicker] = useState(false);
+  const [gannPicker, setGannPicker] = useState<'sq9' | 'fan' | null>(null);
+  const [autoAnchorKind, setAutoAnchorKind] = useState<'sq9' | 'fan' | null>(null);
+  const [autoAnchorSeq, setAutoAnchorSeq] = useState(0);
+  const [gannSection, setGannSection] = useState<GannSection>('sq9');
+  const [status, setStatus] = useState('');
+  const [lastPrice, setLastPrice] = useState(0);
+  const [modal, setModal] = useState<SettingsModal | null>(null);
+  const [solarOpen, setSolarOpen] = useState(false);
+  const [toolbar, setToolbar] = useState<ToolbarVisibility>(DEFAULT_VISIBILITY);
+  const [customizeOpen, setCustomizeOpen] = useState(false);
+  const [watchlistOpen, setWatchlistOpen] = useState(false);
+  const [aiOpen, setAiOpen] = useState(false);
+  const [aiData, setAiData] = useState<AiChartUpdate>({ setups: [] as AiSetup[], status: '', generatedAt: 0 });
+  const [market, setMarket] = useState<MarketContextResult | null>(null);
+  const [activeTab, setActiveTab] = useState<Tab>('chart');
+  const [focus, setFocus] = useState<{ modal: SettingsModal; section: string; seq: number } | null>(null);
+  const [insight, setInsight] = useState('—');
+  const [networkError, setNetworkError] = useState('');
+  const [retryKey, setRetryKey] = useState(0);
+  const [authOpen, setAuthOpen] = useState(false);
+  const [authMode, setAuthMode] = useState<AuthMode>('signin');
+  const [autoScan, setAutoScan] = useState<AutoScanResult | null>(null);
+  const [analysisBoardOpen, setAnalysisBoardOpen] = useState(false);
+  const [chartTarget, setChartTarget] = useState<{ id: string; symbol: string; frame: string; price: number; index?: number; token: number } | null>(null);
+  const [alertsEnabled, setAlertsEnabled] = useState(false);
+  const [islamicMode, setIslamicMode] = useState(false);
+  const [morningBrief, setMorningBrief] = useState<{ generatedAt: number; lines: string[]; symbol: string; frame: string } | null>(null);
+  const [alertToast, setAlertToast] = useState('');
+  const targetSeqRef = useRef(0);
+  const alertThrottleRef = useRef(0);
+  const replayStartPrice = useRef<number | null>(null);
+  const { user, refresh: refreshAuth } = useAuth();
+
+  const dict = useMemo(() => (lang === 'ar' ? ar : en) as Record<string, string>, [lang]);
+  const t = useCallback((key: string) => dict[key] ?? key, [dict]);
+  const onAiUpdate = useCallback((update: AiChartUpdate) => setAiData(update), []);
+
+  useEffect(() => {
+    Promise.all([loadMeta(), loadDaily(), loadPlanets()])
+      .then(([m, d, p]) => { setMeta(m); setDaily(d); setEphemeris(p); })
+      .catch((e) => setStatus(String(e.message || e)));
+  }, []);
+
+  useEffect(() => {
+    void loadMarketContext()
+      .then((result) => { setMarket(result); document.documentElement.setAttribute('data-market-scanned', String(result.scanned)); })
+      .catch((error) => { setMarket(null); document.documentElement.setAttribute('data-market-scanned', `error:${String(error)}`); });
+  }, []);
+
+  useEffect(() => {
+    setCfg(migrateGplConfig(readStored<GplConfig>('ghannamo-cfg-v1', DEFAULT_GPL)));
+    setSmcCfg(readStored<SmcConfig>('ghannamo-smc-v1', DEFAULT_SMC));
+    setGannCfg(migrateGannConfig(readStored<Partial<GannConfig>>('ghannamo-gann-v2', {})));
+    const storedAdvanced = readStored<Partial<AdvancedConfig>>('ghannamo-advanced-v1', {});
+    setAdvanced({
+      elliott: {
+        ...DEFAULT_ADVANCED.elliott,
+        ...migrateElliottConfig(storedAdvanced.elliott ?? DEFAULT_ELLIOTT),
+        aiAutoComplete: storedAdvanced.elliott?.aiAutoComplete === true,
+        showAiPath: true,
+      },
+      harmonic: migrateHarmonicConfig(storedAdvanced.harmonic ?? DEFAULT_HARMONIC),
+      liquidity: migrateLiquidityConfig(storedAdvanced.liquidity ?? DEFAULT_LIQUIDITY),
+      ai: migrateAiConfig(storedAdvanced.ai ?? DEFAULT_AI_CONFIG),
+    });
+    setOrderFlow(migrateOrderFlowConfig(readStored<OrderFlowConfig>('ghannamo-orderflow-v1', DEFAULT_ORDER_FLOW)));
+    setInstitutional(migrateInstitutionalConfig(readStored<InstitutionalConfig>('az-institutional-v1', DEFAULT_INSTITUTIONAL)));
+    setLang((window.localStorage.getItem('ghannamo-lang-v1') as Lang) || 'ar');
+    setToolbar(readStored<ToolbarVisibility>('ghannamo-toolbar-v1', DEFAULT_VISIBILITY));
+    setAlertsEnabled(window.localStorage.getItem('az-alerts-v1') === '1');
+    setIslamicMode(window.localStorage.getItem('az-islamic-v1') === '1');
+  }, []);
+
+  useEffect(() => {
+    window.localStorage.setItem('ghannamo-cfg-v1', JSON.stringify(cfg));
+    window.localStorage.setItem('ghannamo-smc-v1', JSON.stringify(smcCfg));
+    window.localStorage.setItem('ghannamo-gann-v2', JSON.stringify(gannCfg));
+    window.localStorage.setItem('ghannamo-advanced-v1', JSON.stringify(advanced));
+    window.localStorage.setItem('ghannamo-orderflow-v1', JSON.stringify(orderFlow));
+    window.localStorage.setItem('az-institutional-v1', JSON.stringify(institutional));
+    window.localStorage.setItem('ghannamo-lang-v1', lang);
+    window.localStorage.setItem('ghannamo-toolbar-v1', JSON.stringify(toolbar));
+  }, [cfg, smcCfg, gannCfg, advanced, institutional, orderFlow, lang, toolbar]);
+
+  useEffect(() => { setManualPivot(null); setPivotPicker(false); setGannPicker(null); }, [symbol, frame]);
+
+  const currentMeta: MarketMeta | undefined = meta[symbol];
+  const livePrice = lastPrice > 0 ? lastPrice : currentMeta?.last || 0;
+
+  useEffect(() => {
+    const active = orderFlow.replay.enabled;
+    if (active) {
+      if (replayStartPrice.current !== null) return;
+      const price = lastPrice || livePrice;
+      if (Number.isFinite(price) && price > 0) replayStartPrice.current = price;
+      return;
+    }
+    const start = replayStartPrice.current;
+    replayStartPrice.current = null;
+    if (start === null) return;
+    const price = lastPrice || livePrice;
+    if (Number.isFinite(price) && price > 0) recordReplaySession(price >= start);
+  }, [orderFlow.replay.enabled, lastPrice, livePrice]);
+
+  const dailyBars = daily[symbol] || [];
+  const prevClose = dailyBars.length > 1 ? dailyBars[dailyBars.length - 2].c : livePrice;
+  const rawChange24h = prevClose > 0 ? ((livePrice - prevClose) / prevClose) * 100 : 0;
+  const change24h = Number.isFinite(rawChange24h) ? rawChange24h : 0;
+  const unit = effectiveUnit(cfg, currentMeta?.unit || 10, currentMeta?.last);
+  const pivot = manualPivot || gannCfg.manualPivot;
+  const fusionSetups = useMemo(
+    () => buildFusionSetups({ market, scan: autoScan, config: advanced.ai }),
+    [market, autoScan, advanced.ai],
+  );
+  const mergedSetups = useMemo(() => mergeAiSetups(aiData.setups, fusionSetups), [aiData.setups, fusionSetups]);
+  const institutionalHits = useMemo(
+    () => scanInstitutional(market, institutional),
+    [market, institutional],
+  );
+  /** Drawers still show a complete scan before the user presses Auto-Scan Pro. */
+  const effectiveAutoScan = useMemo(
+    () => autoScan ?? runAutoScan(market, undefined, undefined, institutional),
+    [autoScan, market, institutional],
+  );
+
+  const toolsActive: Record<ToolId, boolean> & Partial<Record<AdvancedToggleId | 'ai' | 'smt' | 'powerOfThree' | 'unicorn', boolean>> = {
+    gplLines: layers.gpl,
+    smc: SMC_LAYERS.some((key) => layers[key]),
+    gann: layers.gpl && (gannCfg.showSq9 || gannCfg.sq9Pivots.length > 0 || gannCfg.fanPivots.length > 0),
+    solarTiming: layers.gpl && gannCfg.sq9SolarEnabled,
+    sniper: orderFlow.sniper,
+    profile: orderFlow.profile.enabled,
+    delta: orderFlow.delta.enabled,
+    sweep: orderFlow.sweep.enabled,
+    replay: orderFlow.replay.enabled,
+    elliott: layers.elliott,
+    harmonic: layers.harmonic,
+    liquidity: layers.liquidity,
+    manipulation: layers.manipulation,
+    aiComplete: Boolean(advanced.elliott.aiAutoComplete),
+    ai: aiOpen || aiData.setups.length > 0,
+    smt: layers.smt && institutional.modules.smt,
+    powerOfThree: layers.powerOfThree && institutional.modules.powerOfThree,
+    unicorn: layers.unicorn && institutional.modules.unicorn,
+  };
+  const activeControls: Record<ControlId, boolean> = {
+    gplLines: layers.gpl,
+    smc: SMC_LAYERS.some((key) => layers[key]),
+    gann: gannCfg.showSq9 || gannCfg.sq9Pivots.length > 0 || gannCfg.fanPivots.length > 0 || gannCfg.showFan,
+    solarTiming: gannCfg.sq9SolarEnabled,
+    sniper: orderFlow.sniper,
+    profile: orderFlow.profile.enabled,
+    delta: orderFlow.delta.enabled,
+    sweep: orderFlow.sweep.enabled,
+    replay: orderFlow.replay.enabled,
+    structure: layers.structure,
+    orderBlocks: layers.orderBlocks,
+    fvg: layers.fvg,
+    equal: layers.equal,
+    strength: layers.strength,
+    elliott: layers.elliott,
+    harmonic: layers.harmonic,
+    liquidity: layers.liquidity,
+    manipulation: layers.manipulation,
+    aiComplete: Boolean(advanced.elliott.aiAutoComplete),
+    ai: aiOpen || aiData.setups.length > 0,
+    smt: layers.smt && institutional.modules.smt,
+    powerOfThree: layers.powerOfThree && institutional.modules.powerOfThree,
+    unicorn: layers.unicorn && institutional.modules.unicorn,
+  };
+  const activeTool = solarOpen ? 'solarTiming'
+    : modal === 'flow' ? flowSection
+      : modal === 'gpl' ? 'gplLines'
+        : modal === 'smc' ? 'smc'
+          : modal === 'gann' ? 'gann'
+            : orderFlow.replay.enabled ? 'replay'
+              : orderFlow.sniper ? 'sniper'
+                : orderFlow.profile.enabled ? 'profile'
+                  : orderFlow.delta.enabled ? 'delta'
+                    : orderFlow.sweep.enabled ? 'sweep'
+                      : null;
+
+  const applyTemplate = useCallback((id: string) => {
+    const template = TEMPLATES.find((x) => x.id === id);
+    if (!template) return;
+    setCfg((c) => {
+      const aspects = [...template.aspects] as GplConfig['aspects'];
+      const activePairs = c.planets.flatMap((planet) => aspects.map((aspect) => pairKey(planet, aspect)));
+      return { ...c, template: id, aspects, activePairs, direction: template.direction, coord: (template as { coord?: GplConfig['coord'] }).coord || c.coord };
+    });
+  }, []);
+
+  const toggleLang = useCallback(() => setLang((l) => l === 'ar' ? 'en' : 'ar'), []);
+
+  const toggleLayer = useCallback((layer: keyof StrategyLayers) => {
+    if (!layers[layer]) recordSchoolActivation(LAYER_SCHOOL[layer]);
+    setLayers((current) => ({ ...current, [layer]: !current[layer] }));
+  }, [layers]);
+
+  const beginGannPicker = useCallback((kind: 'sq9' | 'fan') => {
+    setGannPicker(kind);
+    setModal(null);
+    setSolarOpen(false);
+  }, []);
+
+  const addSq9Pivot = useCallback((pivot: ManualPivot, keepOpen = false) => {
+    const id = `sq9-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    setGannCfg((c) => {
+      const mark: Sq9Mark = (pivot as ManualPivot & { mark?: Sq9Mark }).mark || 'HIGH';
+      return {
+        ...c,
+        showSq9: true,
+        sq9Pivots: [...c.sq9Pivots, { ...pivot, id, mark, color: '#FACC15', visible: true }],
+        selectedSq9Id: id,
+      };
+    });
+    setGannPicker(null);
+    if (!keepOpen) { setGannSection('sq9'); setModal('gann'); }
+  }, []);
+
+  const addFanPivot = useCallback((pivot: ManualPivot, keepOpen = false) => {
+    const id = `fan-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    setGannCfg((c) => {
+      const mark: Sq9Mark = (pivot as ManualPivot & { mark?: Sq9Mark }).mark || 'HIGH';
+      return {
+        ...c,
+        fanPivots: [...c.fanPivots, {
+          ...pivot, id, mark, planet: 'Earth', coord: 'geo',
+          angles: c.angles.length ? [...c.angles] : ['1x1'],
+          color: '#FACC15', visible: true,
+        }],
+        selectedFanId: id,
+      };
+    });
+    setGannPicker(null);
+    if (!keepOpen) { setGannSection('fan'); setModal('gann'); }
+  }, []);
+
+  const autoAnchor = useCallback((kind: 'sq9' | 'fan') => {
+    setAutoAnchorKind(kind);
+    setAutoAnchorSeq((n) => n + 1);
+  }, []);
+
+  const handleManualPivot = useCallback((next: ManualPivot) => {
+    setManualPivot(next);
+    setGannCfg((c) => ({ ...c, manualPivot: next, pivotMode: 'manual' }));
+    setPivotPicker(false);
+    addSq9Pivot(next, true);
+  }, [addSq9Pivot]);
+
+  const openGann = useCallback((section: GannSection) => {
+    setSolarOpen(false);
+    setGannSection(section);
+    setModal('gann');
+  }, []);
+
+  const closeModal = useCallback(() => {
+    setModal(null);
+    setSolarOpen(false);
+  }, []);
+
+  const toggleFlow = useCallback((id: FlowToolId) => {
+    setOrderFlow((prev) => {
+      if (id === 'sniper') {
+        const on = !prev.sniper;
+        return {
+          ...prev,
+          sniper: on,
+          profile: { ...prev.profile, enabled: on },
+          delta: { ...prev.delta, enabled: on },
+          sweep: { ...prev.sweep, enabled: on },
+          replay: { enabled: on },
+        };
+      }
+      if (id === 'profile') return { ...prev, profile: { ...prev.profile, enabled: !prev.profile.enabled } };
+      if (id === 'delta') return { ...prev, delta: { ...prev.delta, enabled: !prev.delta.enabled } };
+      if (id === 'sweep') return { ...prev, sweep: { ...prev.sweep, enabled: !prev.sweep.enabled } };
+      return { ...prev, replay: { enabled: !prev.replay.enabled } };
+    });
+    setModal(null);
+    setSolarOpen(false);
+  }, []);
+
+  const toggleControl = useCallback((id: ControlId) => {
+    if (!controlIsOn(id, layers, gannCfg, advanced, orderFlow, institutional)) {
+      const school = CONTROL_SCHOOL[id];
+      if (school) recordSchoolActivation(school);
+    }
+    if (id === 'sniper' || id === 'profile' || id === 'delta' || id === 'sweep' || id === 'replay') {
+      if (id === 'replay') setActiveTab('chart');
+      toggleFlow(id);
+      return;
+    }
+    if (id === 'gplLines') { setLayers((c) => ({ ...c, gpl: !c.gpl })); return; }
+    if (id === 'smc') {
+      setLayers((c) => SMC_LAYERS.some((k) => c[k])
+        ? { ...c, ...Object.fromEntries(SMC_LAYERS.map((k) => [k, false])) } as StrategyLayers
+        : { ...c, ...Object.fromEntries(SMC_LAYERS.map((k) => [k, true])) } as StrategyLayers);
+      return;
+    }
+    if (id === 'gann') {
+      setGannCfg((c) => ({ ...c, showSq9: !c.showSq9 }));
+      setLayers((c) => ({ ...c, gpl: true }));
+      return;
+    }
+    if (id === 'solarTiming') {
+      setGannCfg((c) => ({ ...c, sq9SolarEnabled: !c.sq9SolarEnabled }));
+      setLayers((c) => ({ ...c, gpl: true }));
+      return;
+    }
+    if (id === 'elliott' || id === 'harmonic' || id === 'liquidity' || id === 'manipulation') {
+      setLayers((c) => ({ ...c, [id]: !c[id] }));
+      return;
+    }
+    if (id === 'aiComplete') {
+      setAdvanced((c) => ({
+        ...c,
+        elliott: { ...c.elliott, aiAutoComplete: !c.elliott.aiAutoComplete, showAiPath: true },
+      }));
+      setLayers((c) => ({ ...c, elliott: true }));
+      return;
+    }
+    if (id === 'ai') { setAiOpen(true); return; }
+    const layer = id as keyof StrategyLayers;
+    setLayers((c) => ({ ...c, [layer]: !c[layer] }));
+  }, [toggleFlow, layers, gannCfg, advanced, institutional, orderFlow]);
+
+  const openSettingsFor = useCallback((id: ControlId) => {
+    const target = CONTROL_SETTINGS[id];
+    setFocus({ modal: target.modal, section: target.section, seq: Date.now() });
+    setModal(target.modal);
+    setSolarOpen(false);
+    setActiveTab('chart');
+  }, []);
+
+  const openChartSettings = useCallback((kind: StrategyKind, section?: string) => {
+    if (kind === 'institutional') {
+      const id: ControlId = section === 'amd-sessions' ? 'powerOfThree'
+        : section === 'unicorn-zones' ? 'unicorn'
+          : 'smt';
+      openSettingsFor(id);
+      return;
+    }
+    if (kind === 'advanced') {
+      const id: ControlId = section === 'harmonic-patterns' ? 'harmonic'
+        : section === 'liquidity-pools' ? 'liquidity'
+          : section === 'liquidity-manipulation' ? 'manipulation'
+            : 'elliott';
+      setFocus({ modal: 'advanced', section: section || CONTROL_SETTINGS[id].section, seq: Date.now() });
+      setModal('advanced');
+      setSolarOpen(false);
+      setActiveTab('chart');
+      return;
+    }
+    const id: ControlId = kind === 'gpl' ? 'gplLines'
+      : kind === 'gann' ? 'gann'
+        : section === 'smc-order-blocks' ? 'orderBlocks'
+          : section === 'smc-fvg' ? 'fvg'
+            : section === 'smc-equal' ? 'equal'
+              : section === 'smc-swings' ? 'strength'
+                : 'structure';
+    openSettingsFor(id);
+  }, [openSettingsFor]);
+
+  const toggleAdvanced = useCallback((id: AdvancedToggleId) => toggleControl(id), [toggleControl]);
+  const openAdvancedSettings = useCallback((id: AdvancedToggleId) => openSettingsFor(id), [openSettingsFor]);
+  const openAi = useCallback(() => {
+    const setups = mergedSetups.slice(0, 3);
+    setups.forEach((item) => recordInspection(item.probability, setupSchool(item.schools[0]?.school)));
+    if (setups[0]) recordSchoolActivation(setupSchool(setups[0].schools[0]?.school));
+    setModal(null);
+    setSolarOpen(false);
+    setAiOpen(true);
+    setActiveTab('chart');
+  }, [mergedSetups]);
+
+  /** Analysis dashboard timeframe buttons jump the live chart without closing the drawer. */
+  const onAnalysisFrame = useCallback((nextFrame: string) => {
+    setFrame(chartFrameFor(nextFrame));
+  }, []);
+
+  const openFlowSettings = useCallback((section: FlowSettingsSection) => {
+    setFlowSection(section);
+    setSolarOpen(false);
+    setModal('flow');
+    setActiveTab('chart');
+  }, []);
+
+  const openTool = useCallback((tool: ToolId) => {
+    setActiveTab('chart');
+    setSolarOpen(false);
+    if (tool === 'gplLines') {
+      setLayers((c) => ({ ...c, gpl: true }));
+      setModal('gpl');
+    } else if (tool === 'smc') {
+      setLayers((c) => ({ ...c, structure: true }));
+      setModal('smc');
+    } else if (tool === 'gann') {
+      setLayers((c) => ({ ...c, gpl: true }));
+      setGannCfg((c) => ({ ...c, showSq9: true }));
+      setGannSection('sq9');
+      setModal('gann');
+    } else if (tool === 'solarTiming') {
+      setLayers((c) => ({ ...c, gpl: true }));
+      setGannCfg((c) => ({ ...c, showSq9: true, sq9SolarEnabled: true }));
+      setGannSection('sq9');
+      setSolarOpen(true);
+      setModal('gann');
+    } else if (tool === 'replay' || tool === 'sniper') {
+      toggleFlow(tool);
+    } else if (tool === 'profile' || tool === 'delta' || tool === 'sweep') {
+      openFlowSettings(tool);
+    }
+  }, [toggleFlow, openFlowSettings]);
+
+  const navigate = useCallback((tab: Tab) => {
+    setActiveTab(tab);
+    if (tab === 'strategies') { setActiveTab('strategies'); return; }
+    if (tab === 'watchlists') { setWatchlistOpen((v) => !v); return; }
+    if (tab === 'analysis') {
+      setAnalysisBoardOpen(true);
+      return;
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, [openTool]);
+
+  const selectSymbol = useCallback((key: string) => {
+    setSymbol(key);
+    setActiveTab('chart');
+    setWatchlistOpen(false);
+  }, []);
+
+  const retry = useCallback(() => {
+    setNetworkError('');
+    setRetryKey((k) => k + 1);
+  }, []);
+
+  const fullScreen = useCallback(() => {
+    if (document.fullscreenElement) { void document.exitFullscreen(); return; }
+    void document.documentElement.requestFullscreen?.();
+  }, []);
+
+  const runAutoScanPro = useCallback(() => {
+    const result = runAutoScan(market, undefined, undefined, institutional);
+    setAutoScan(result);
+    setInsight(`${result.scanned} · ${result.topProbability}% · ${result.signals.length}`);
+    setActiveTab('chart');
+  }, [market, institutional]);
+
+  useEffect(() => {
+    if (!market || autoScan) return;
+    if (new URLSearchParams(window.location.search).get('scan') === '1') runAutoScanPro();
+  }, [market, autoScan, runAutoScanPro]);
+
+  const openAuth = useCallback((mode: AuthMode = 'signin') => {
+    if ((mode as string) === 'demo') {
+      signInDemo();
+      refreshAuth();
+      window.location.reload();
+      return;
+    }
+    setAuthMode(mode);
+    setAuthOpen(true);
+  }, [refreshAuth]);
+
+  const handleSignOut = useCallback(() => {
+    signOut();
+    refreshAuth();
+    window.location.reload();
+  }, [refreshAuth]);
+
+  const onAuthComplete = useCallback((_next: AuthUser) => {
+    setAuthOpen(false);
+    refreshAuth();
+  }, [refreshAuth]);
+
+  /** Jump from an AI card into the chart: resolve key, frame, price and publish a target token. */
+  const onJumpSetup = useCallback((setup: AiSetup) => {
+    const requested = setup.symbolKey || setup.symbol || '';
+    const key = meta[requested] ? requested : Object.keys(meta).find((entry) =>
+      entry === requested.toLowerCase() || meta[entry]?.code === setup.symbol || meta[entry]?.code === requested);
+    if (key) setSymbol(key);
+    setFrame(chartFrameFor(setup.chartFrame || setup.frame || '1D'));
+    setAiOpen(false);
+    setModal(null);
+    setAnalysisBoardOpen(false);
+    setSolarOpen(false);
+    setActiveTab('chart');
+    const zonePrice = Number.isFinite(setup.entry?.low) && Number.isFinite(setup.entry?.high)
+      ? (setup.entry.low + setup.entry.high) / 2
+      : setup.tp1;
+    const price = Number.isFinite(zonePrice) && (zonePrice || 0) > 0 ? zonePrice : (livePrice || currentMeta?.last || 1);
+    targetSeqRef.current += 1;
+    setChartTarget({
+      id: `${setup.id || 'setup'}-${targetSeqRef.current}`,
+      symbol: setup.symbol || currentMeta?.code || key || '—',
+      frame: setup.chartFrame || setup.frame || '1D',
+      price,
+      index: setup.targetIndex,
+      token: targetSeqRef.current,
+    });
+    window.requestAnimationFrame(() => {
+      document.getElementById('chart-canvas')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    });
+  }, [meta, livePrice, currentMeta]);
+
+  const onTrackPivot = useCallback(() => {
+    beginGannPicker('sq9');
+    setModal('gann');
+    setGannSection('sq9');
+    setAiOpen(false);
+    setAnalysisBoardOpen(false);
+    setSolarOpen(false);
+  }, [beginGannPicker]);
+
+  const onMorningBrief = useCallback(() => {
+    const hour = new Date().getUTCHours();
+    const killzone = hour < 8
+      ? (lang === 'en' ? 'Asia session' : 'جلسة آسيا')
+      : hour < 13
+        ? (lang === 'en' ? 'London session' : 'جلسة لندن')
+        : hour < 17
+          ? (lang === 'en' ? 'New York session' : 'جلسة نيويورك')
+          : (lang === 'en' ? 'Asia session' : 'جلسة آسيا');
+    const planetValues = ephemeris[symbol]?.geo || Object.values(ephemeris)[0]?.geo || {};
+    const moon = Number(planetValues.Moon);
+    const lunarLine = Number.isFinite(moon)
+      ? (lang === 'en' ? `Moon ${moon.toFixed(1)}°` : `القمر ${moon.toFixed(1)}°`)
+      : (lang === 'en' ? 'Moon position unavailable' : 'موقع القمر غير متاح');
+    const trend = market?.trends.find((entry) => entry.symbol === symbol)?.direction || 'flat';
+    const top = aiData.setups[0]?.probability ?? mergedSetups[0]?.probability ?? 0;
+    const lines = lang === 'en'
+      ? [
+        `AZ Chart.ai morning brief · ${new Date().toISOString().slice(0, 10)} UTC`,
+        `${killzone} · ${currentMeta?.code || symbol} ${frame} · trend ${trend}`,
+        `${lunarLine} · ${market?.scanned || 0} scanned bars · ${market?.analogs.length || 0} analogs`,
+        `Top AI probability ${top}% · entry ${fmtBriefPrice(aiData.setups[0]?.entry?.low || mergedSetups[0]?.entry?.low || 0)}`,
+      ]
+      : [
+        `الملخص الصباحي AZ Chart.ai · ${new Date().toISOString().slice(0, 10)} UTC`,
+        `${killzone} · ${currentMeta?.code || symbol} ${frame} · الاتجاه ${trend}`,
+        `${lunarLine} · ${market?.scanned || 0} شمعة مفحوصة · ${market?.analogs.length || 0} نظير تاريخي`,
+        `أعلى احتمال AI ${top}% · الدخول ${fmtBriefPrice(aiData.setups[0]?.entry?.low || mergedSetups[0]?.entry?.low || 0)}`,
+      ];
+    const brief = { generatedAt: Date.now(), lines, symbol, frame };
+    try { window.localStorage.setItem('az-morning-brief-v1', JSON.stringify(brief)); } catch { /* storage optional */ }
+    setMorningBrief(brief);
+    setModal(null);
+    setAiOpen(false);
+    setAnalysisBoardOpen(false);
+    setSolarOpen(false);
+  }, [lang, ephemeris, symbol, frame, market, aiData.setups, mergedSetups, currentMeta]);
+
+  const onAlerts = useCallback(() => {
+    const next = !alertsEnabled;
+    setAlertsEnabled(next);
+    try { window.localStorage.setItem('az-alerts-v1', next ? '1' : '0'); } catch { /* storage optional */ }
+    if (!next) setAlertToast('');
+    else alertThrottleRef.current = 0;
+  }, [alertsEnabled]);
+
+  const onIslamic = useCallback(() => {
+    const next = !islamicMode;
+    setIslamicMode(next);
+    try { window.localStorage.setItem('az-islamic-v1', next ? '1' : '0'); } catch { /* storage optional */ }
+    if (next && meta[symbol]?.tradableSpot === false) setSymbol('btc');
+  }, [islamicMode, meta, symbol]);
+
+  const onExport = useCallback(() => {
+    const host = document.getElementById('chart-canvas');
+    if (!host) return;
+    const rect = host.getBoundingClientRect();
+    const scale = 2;
+    const header = 64;
+    const footer = 44;
+    const out = document.createElement('canvas');
+    out.width = Math.max(1, Math.round(rect.width * scale));
+    out.height = Math.max(1, Math.round((rect.height + header + footer) * scale));
+    const ctx = out.getContext('2d');
+    if (!ctx) return;
+    ctx.scale(scale, scale);
+    ctx.fillStyle = '#070a16';
+    ctx.fillRect(0, 0, rect.width, rect.height + header + footer);
+    ctx.fillStyle = '#FACC15';
+    ctx.font = 'bold 20px Tahoma, Arial';
+    ctx.fillText('AZ Chart.ai', 18, 28);
+    ctx.fillStyle = '#cbd5e1';
+    ctx.font = '12px Tahoma, Arial';
+    ctx.fillText(`${currentMeta?.code || symbol} · ${frame} · $${livePrice.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`, 18, 48);
+    for (const canvas of Array.from(host.querySelectorAll('canvas'))) {
+      const box = canvas.getBoundingClientRect();
+      if (!box.width || !box.height) continue;
+      try { ctx.drawImage(canvas, box.left - rect.left, box.top - rect.top + header, box.width, box.height); } catch { /* skip tainted canvas */ }
+    }
+    ctx.strokeStyle = '#FACC15';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(18, rect.height + header + 8);
+    ctx.lineTo(Math.max(18, rect.width - 18), rect.height + header + 8);
+    ctx.stroke();
+    ctx.fillStyle = '#8b95b8';
+    ctx.font = '10px Tahoma, Arial';
+    ctx.fillText('AZ Chart.ai · Gann + AI confluence', 18, rect.height + header + 28);
+    const link = document.createElement('a');
+    link.download = `AZ-Chart-ai-${symbol}-${frame}-${new Date().toISOString().slice(0, 10)}.png`;
+    link.href = out.toDataURL('image/png');
+    link.click();
+    const status = document.createElement('div');
+    status.setAttribute('data-chart-export', 'true');
+    status.textContent = lang === 'en' ? 'HD chart exported ✓' : 'تم تصدير الشارت بدقة عالية ✓';
+    status.className = 'fixed bottom-20 left-1/2 z-[70] -translate-x-1/2 rounded-lg border border-gold/60 bg-panel px-3 py-2 text-[11px] text-gold shadow-2xl';
+    document.body.appendChild(status);
+    window.setTimeout(() => status.remove(), 4000);
+  }, [symbol, frame, livePrice, currentMeta, lang]);
+
+  const onBackup = useCallback(() => {
+    window.location.assign('/app-next/account/');
+  }, []);
+
+  const trend = market?.trends.find((entry) => entry.symbol === symbol) || market?.trends[0];
+  const gaugeRotation = Math.max(-55, Math.min(55, (trend?.momentum || 0) * 12000));
+  const astroEvents = (cfg.activePairs || []).slice(0, 3).map((pair, index) => ({
+    pair,
+    window: ['15m', '4h', '1D'][index] || '1W',
+  }));
+  const astroWindowClose = useMemo(() => {
+    const values = ephemeris[symbol]?.geo || Object.values(ephemeris)[0]?.geo || {};
+    const moon = Number(values.Moon);
+    if (!Number.isFinite(moon) || !(cfg.activePairs || []).length) return false;
+    return cfg.activePairs.some((pair) => {
+      const planet = String(pair).split('|')[0];
+      const longitude = Number(values[planet]);
+      if (!Number.isFinite(longitude)) return false;
+      const separation = Math.abs(((longitude - moon + 540) % 360) - 180);
+      const orb = Math.min(separation, 180 - separation);
+      return orb <= 2;
+    });
+  }, [ephemeris, symbol, cfg.activePairs]);
+
+  useEffect(() => {
+    if (!alertsEnabled) return;
+    const top = mergedSetups[0]?.probability ?? autoScan?.topProbability ?? 0;
+    const probabilityHit = top >= 85;
+    if (!probabilityHit && !astroWindowClose) return;
+    const now = Date.now();
+    if (now - alertThrottleRef.current < 60_000) return;
+    alertThrottleRef.current = now;
+    setAlertToast(lang === 'en'
+      ? `AI/GPL alert · ${currentMeta?.code || symbol} ${frame} · ${top}%${astroWindowClose ? ' · aspect window' : ''}`
+      : `تنبيه AI/GPL · ${currentMeta?.code || symbol} ${frame} · ${top}%${astroWindowClose ? ' · نافذة أسبكت' : ''}`);
+  }, [alertsEnabled, mergedSetups, autoScan?.topProbability, astroWindowClose, lang, currentMeta, symbol, frame]);
+
+  useEffect(() => {
+    if (!alertToast) return;
+    const id = window.setTimeout(() => setAlertToast(''), 9000);
+    return () => window.clearTimeout(id);
+  }, [alertToast]);
+
+  const runAi = () => {
+    const allOn = Object.values(layers).every(Boolean);
+    setCfg((c) => ({
+      ...c,
+      planets: [...PLANETS] as PlanetName[],
+      aspects: ['Conjunction', 'Sextile', 'Square', 'Trine', 'Opposition'],
+      activePairs: PLANETS.flatMap((planet) => (['Conjunction', 'Sextile', 'Square', 'Trine', 'Opposition'] as const).map((aspect) => pairKey(planet, aspect))),
+      visibleCycles: 1,
+      template: 'full-map',
+    }));
+    setSmcCfg({ ...DEFAULT_SMC });
+    setGannCfg({ ...DEFAULT_GANN, manualPivot: gannCfg.manualPivot });
+    setLayers(allOn ? { ...ALL_LAYERS } : { ...ALL_LAYERS_ON });
+    if (!allOn) {
+      setAdvanced((c) => ({
+        ...c,
+        elliott: { ...c.elliott, aiAutoComplete: true, showAiPath: true },
+      }));
+    }
+    setInsight(allOn ? '—' : `${currentMeta?.code || '—'} · ${frame.toUpperCase()} · ${t('chart.live')}`);
+  };
+
+  return (
+    <div className="obsidian-terminal four-d-shell min-h-screen bg-ink pb-24 md:pb-20" data-islamic-mode={islamicMode ? 'true' : 'false'}>
+      <SplitScreen
+        className="four-d-terminal-split"
+        top={(
+          <>
+            <TopBar
+              symbol={symbol} price={livePrice} change24h={change24h} frame={frame} template={cfg.template} meta={meta}
+              layers={layers} toolsActive={toolsActive} activeTool={activeTool}
+              visibility={toolbar} orderFlow={orderFlow}
+              onToggleFlow={toggleFlow} onOpenFlowSettings={openFlowSettings}
+              lang={lang}
+              onSymbol={setSymbol} onFrame={setFrame} onTemplate={applyTemplate}
+              onOpenTool={openTool}
+              onToggleCore={(id) => toggleControl(id as ControlId)}
+              onOpenCoreSettings={(id) => openSettingsFor(id as ControlId)}
+              onToggleAdvanced={toggleAdvanced}
+              onOpenAdvancedSettings={openAdvancedSettings}
+              onOpenAi={openAi}
+              onCustomize={() => setCustomizeOpen(true)}
+              onToggleLang={toggleLang} onFullScreen={fullScreen}
+              user={user} onOpenAuth={openAuth} onSignOut={handleSignOut}
+              onAutoScan={runAutoScanPro} autoScanActive={Boolean(autoScan)}
+              onTrackPivot={onTrackPivot} onMorningBrief={onMorningBrief} onAlerts={onAlerts}
+              onIslamic={onIslamic} onExport={onExport} onBackup={onBackup}
+              alertsEnabled={alertsEnabled} islamicMode={islamicMode} t={t}
+            />
+
+            <main className="four-d-chart-stage flex min-h-0 flex-col gap-0 p-0 md:p-3">
+              <aside className="hidden" data-sidebar="left">
+                <div className="sticky top-14 rounded-xl border border-line bg-panel p-2">
+                  <h2 className="mb-2 px-1 text-[10px] font-bold text-gold">{t('nav.strategiesPanel')}</h2>
+                  <StrategyControls active={activeControls} onToggle={toggleControl} onSettings={openSettingsFor} onCustomize={() => setCustomizeOpen(true)} onAutoDraw={runAi} t={t} compact />
+                </div>
+              </aside>
+
+              <section className="flex min-h-0 flex-1 flex-col overflow-hidden bg-panel shadow-2xl md:rounded-xl md:border md:border-line">
+                <div className="hidden items-center justify-between border-b border-line px-4 py-2 md:flex" dir="rtl">
+                  <div className="flex items-center gap-2 text-xs">
+                    <strong className="text-slate-100">{currentMeta?.label || '—'}</strong>
+                    <span className="rounded border border-line px-1.5 py-0.5 text-[9px] text-gold" translate="no">{frame}</span>
+                    <span className="rounded border border-green-500/40 px-1.5 py-0.5 text-[9px] text-green-400">{t('chart.live')}</span>
+                  </div>
+                  <span className="text-[10px] text-slate-500" translate="no">{status}</span>
+                </div>
+
+                <div id="chart-canvas" className="relative h-full min-h-[420px] w-full bg-ink">
+                  <GannamoChart
+                    symbol={symbol} frame={frame} mode={mode}
+                    cfg={cfg} smcCfg={smcCfg} gannCfg={gannCfg}
+                    layers={layers} manualPivot={manualPivot} pivotPicker={pivotPicker}
+                    gannPicker={gannPicker} onAddSq9Pivot={addSq9Pivot} onAddFanPivot={addFanPivot}
+                    orderFlow={orderFlow} onReplayExit={() => toggleFlow('replay')}
+                    autoAnchorKind={autoAnchorKind} autoAnchorSeq={autoAnchorSeq}
+                    meta={meta} daily={daily} ephemeris={ephemeris}
+                    onToggleLayer={toggleLayer} onOpenSettings={openChartSettings}
+                    advanced={advanced} market={market} onAiUpdate={onAiUpdate} autoScan={autoScan}
+                    institutional={institutionalHits}
+                    target={chartTarget}
+                    onManualPivot={handleManualPivot} onStatus={setStatus} onPrice={setLastPrice}
+                    onNetworkError={setNetworkError} retryKey={retryKey} t={t}
+                  />
+                </div>
+
+                <div className="flex items-center justify-between border-t border-line px-4 py-2 text-[10px] text-slate-500" dir="ltr">
+                  <span translate="no">{status}</span>
+                  <span className="flex items-center gap-2">
+                    {networkError && (
+                      <button onClick={retry} className="min-h-9 rounded-lg border border-gold/60 bg-gold/10 px-3 text-gold">
+                        ⟳ {t('chart.retry')}
+                      </button>
+                    )}
+                    <span>Binance</span>
+                  </span>
+                </div>
+              </section>
+
+              <aside className="hidden" id="analysis-panel" data-sidebar="right" data-ai-top={aiData.setups[0]?.probability || 0}>
+                <div className="rounded-xl border border-line bg-panel p-4">
+                  <h2 className="mb-2 text-[11px] font-bold text-gold">{t('nav.strategiesPanel')}</h2>
+                  <StrategyControls active={activeControls} onToggle={toggleControl} onSettings={openSettingsFor} onCustomize={() => setCustomizeOpen(true)} onAutoDraw={runAi} t={t} compact />
+                  <p className="mt-2 text-[9px] leading-4 text-slate-500">{t('hint.style')}</p>
+                </div>
+              </aside>
+            </main>
+          </>
+        )}
+        bottom={(
+          <>
+            <StrategyDock
+              layers={layers}
+              onToggle={toggleLayer}
+              onOpenSettings={openChartSettings}
+              onOpenAnalysis={() => setAnalysisBoardOpen(true)}
+              onToggleWatchlist={() => setWatchlistOpen((v) => !v)}
+              onCustomize={() => setCustomizeOpen(true)}
+              onAutoScan={runAutoScanPro}
+              onOpenAi={openAi}
+              t={t}
+              lang={lang}
+            />
+          </>
+        )}
+      />
+
+      {activeTab === 'strategies' && (
+        <div className="fixed inset-x-0 bottom-14 top-11 z-40 overflow-y-auto bg-ink p-3 md:hidden" data-strategy-hub="mobile" role="dialog" aria-label={t('nav.strategies')}>
+          <div className="mb-3 flex items-center justify-between">
+            <h2 className="text-sm font-bold text-gold">{t('nav.strategies')}</h2>
+            <button onClick={() => setActiveTab('chart')} className="min-h-9 rounded-lg border border-line px-3 text-xs text-slate-300">{t('common.close')} ✕</button>
+          </div>
+          <StrategyControls active={activeControls} onToggle={toggleControl} onSettings={openSettingsFor} onCustomize={() => setCustomizeOpen(true)} onAutoDraw={runAi} t={t} />
+        </div>
+      )}
+
+      <AnalysisDashboardDrawer
+        open={analysisBoardOpen}
+        onClose={() => setAnalysisBoardOpen(false)}
+        autoScan={effectiveAutoScan}
+        setups={mergedSetups}
+        onJump={onJumpSetup}
+        insight={insight}
+        trendDirection={trend?.direction || 'flat'}
+        gaugeRotation={gaugeRotation}
+        astroEvents={astroEvents}
+        topProbability={autoScan?.topProbability ?? aiData.setups[0]?.probability ?? 0}
+        onAutoScan={runAutoScanPro}
+        onRunAi={runAi}
+        onOpenAi={openAi}
+        onFrame={onAnalysisFrame}
+        t={t}
+      />
+
+      <BottomNav
+        active={activeTab} onNavigate={navigate}
+        symbol={symbol} meta={meta}
+        watchlistOpen={watchlistOpen} onToggleWatchlist={() => setWatchlistOpen((v) => !v)}
+        onSelectSymbol={selectSymbol} islamicMode={islamicMode} t={t}
+      />
+
+      <GplDrawer open={modal === 'gpl'} onClose={closeModal} cfg={cfg} unit={unit} onChange={setCfg} t={t}
+        focus={focus?.modal === 'gpl' ? { section: focus.section, seq: focus.seq } : undefined} />
+      <SmcSettingsDrawer open={modal === 'smc'} onClose={closeModal} cfg={smcCfg} onChange={setSmcCfg} t={t}
+        focus={focus?.modal === 'smc' ? { section: focus.section, seq: focus.seq } : undefined} />
+      <GannSettingsDrawer open={modal === 'gann'} onClose={closeModal} cfg={gannCfg} pivot={pivot} section={gannSection} onChange={setGannCfg} onAddPivot={beginGannPicker} onAutoAnchor={autoAnchor} t={t}
+        focus={focus?.modal === 'gann' ? { section: focus.section, seq: focus.seq } : undefined} />
+      <OrderFlowSettingsDrawer
+        open={modal === 'flow'} onClose={closeModal}
+        section={flowSection} onSection={setFlowSection}
+        cfg={orderFlow} onChange={setOrderFlow} t={t}
+        focus={focus?.modal === 'flow' ? { section: focus.section, seq: focus.seq } : undefined}
+      />
+      <ToolbarCustomizer open={customizeOpen} onClose={() => setCustomizeOpen(false)} value={toolbar} onChange={setToolbar} t={t} />
+      <AdvancedSettingsDrawer
+        open={modal === 'advanced'}
+        onClose={closeModal}
+        cfg={advanced}
+        onChange={setAdvanced}
+        onRescan={() => { retry(); openAi(); }}
+        focus={focus?.modal === 'advanced' ? { section: focus.section, seq: focus.seq } : undefined}
+        t={t}
+      />
+      <InstitutionalSettingsDrawer
+        open={modal === 'institutional'}
+        onClose={closeModal}
+        cfg={institutional}
+        onChange={setInstitutional}
+        onRescan={runAutoScanPro}
+        signals={institutionalHits}
+        focus={focus?.modal === 'institutional' ? { section: focus.section, seq: focus.seq } : undefined}
+        t={t}
+      />
+      <AiAnalysisDrawer
+        open={aiOpen || modal === 'ai'}
+        onClose={() => { setAiOpen(false); setModal(null); }}
+        setups={mergedSetups}
+        config={advanced.ai}
+        onConfig={(config) => setAdvanced((c) => ({ ...c, ai: config }))}
+        onRescan={retry}
+        market={market}
+        scan={effectiveAutoScan}
+        onJump={onJumpSetup}
+        status={aiData.status}
+        focus={focus?.modal === 'ai' ? { section: focus.section, seq: focus.seq } : undefined}
+        t={t}
+      />
+      {alertToast && (
+        <div
+          dir="ltr"
+          translate="no"
+          role="status"
+          data-ai-alert="true"
+          className="pointer-events-none fixed bottom-20 right-4 z-[70] max-w-[calc(100vw-32px)] rounded-xl border border-gold/70 bg-panel/95 px-3 py-2 text-[11px] font-bold text-gold shadow-2xl"
+        >
+          {alertToast}
+        </div>
+      )}
+      {morningBrief && (
+        <div className="fixed inset-0 z-[80] grid place-items-center bg-black/70 p-4 backdrop-blur-sm" role="dialog" aria-label={lang === 'en' ? 'AI Morning Briefing' : 'الملخص الصباحي الذكي'}>
+          <div
+            dir={lang === 'ar' ? 'rtl' : 'ltr'}
+            data-morning-brief="true"
+            className="four-d-card four-d-shimmer w-full max-w-md rounded-2xl p-5"
+          >
+            <div className="mb-3 flex items-center justify-between gap-3 border-b border-gold/30 pb-3">
+              <strong className="text-sm text-gold" translate="no">AZ Chart.ai · {lang === 'en' ? 'Morning Brief' : 'الملخص الصباحي'}</strong>
+              <button
+                type="button"
+                aria-label={t('common.close')}
+                onClick={() => setMorningBrief(null)}
+                className="four-d-menu-trigger flex h-8 min-h-8 w-8 min-w-8 items-center justify-center rounded-md text-xs text-gold"
+              >
+                ✕
+              </button>
+            </div>
+            <div className="space-y-2 text-[11px] leading-5 text-slate-200" translate="no">
+              {morningBrief.lines.map((line, index) => <p key={index}>{line}</p>)}
+            </div>
+            <button
+              type="button"
+              onClick={() => setMorningBrief(null)}
+              className="min-h-9 w-full rounded-lg border border-gold/60 bg-gold/10 px-3 text-[11px] text-gold hover:border-gold"
+            >
+              {t('common.close')}
+            </button>
+          </div>
+        </div>
+      )}
+      <AuthModal
+        open={authOpen}
+        onClose={() => setAuthOpen(false)}
+        mode={authMode}
+        onAuth={onAuthComplete}
+        t={t}
+      />
+    </div>
+  );
+}

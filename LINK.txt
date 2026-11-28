@@ -1,0 +1,35 @@
+AZ استراتيجي — AZ Strategy
+https://asbestos-representation-insured-prominent.trycloudflare.com/app-next/
+
+هذا هو الرابط الأساسي. النسخة القديمة على "/" ما زالت fallback، لكن المفضّل /app-next/.
+
+آخر ترقية:
+- كل الشارات فيها السعر الدقيق داخل الشريط: BOS $… / CHoCH $… / FVG $… /
+  Supply OB $… / Demand OB $… / T POC $… / ♀ Venus $… / R:♄ Saturn ☌ $…،
+  مع تباعد رأسي 18px ومنع التراكم. BOS/CHoCH/FVG على مستوى الحدث نفسه.
+- SMC يعرض آخر 2 Order Block غير مُعوَّضين وآخر 2 FVG غير ممتلئين فقط.
+- خطوط GPL مركّزة على الدورة النشطة حول السعر الحي؛ C0 مخفي افتراضيًا،
+  والـ overlay lines ما بتمدّدش محور الأسعار (autoscaleInfoProvider: null).
+- مروحة جان الحادة (1x1..1x4) مطفية افتراضيًا؛ بتظهر فقط مع تفعيل Fan أو إضافة pivot.
+- 4 مفاتيح إحداثيات مستقلة في إعدادات الكواكب: Geo أمامي / Geo مرآة /
+  Helio أمامي / Helio مرآة — أي تركيبة من 1 إلى 4 في نفس الوقت.
+- لمس أي سطر أو شارة يعطي tooltip مختلف: الكواكب → التفاصيل الفلكية؛
+  SMC وVolume Profile → السعر + النسبة من السعر الحي + وقت التكوّن.
+- كل بطاقة/zر: لمس الجسم = تشغيل/إيقاف فوري والبطاقة تفضل ظاهرة، و⚙ يفتح القسم
+  الصحيح ويقفز له مباشرة مع إضاءة خفيفة للحد. مفيش زر × يخفي البطاقات.
+- تبويب "الاستراتيجيات" في شريط الموبايل يفتح مركز استراتيجيات كامل بنفس الـ state
+  و localStorage: خريطة القناص، GPL، SQ9 & Fan، كل طبقات SMC، وكل أدوات Order Flow،
+  مع تخصيص الأزرار والرسم الذكي التلقائي.
+- Binance مع fallback إلى data-api.binance.vision؛ 8 فريمات، عملة افتراضية BTCUSDT و4h.
+- مدرسة إليوت: impulses + diagonals + triangles A-B-C-D-E + flats + W-X-Y مع أهداف
+  ومسار مستقبلي متقطع 🤖 إكمال AI وخط إبطال، كلها بأسعار دقيقة وتحكم منفصل.
+- أنماط توافقية 8شكل (Gartley/Bat/Butterfly/Crab/Deep Crab/Cypher/Shark/AB=CD) مع PRZ.
+- برك سيولة BSL/SSL + مستويات ironclad POC/VAH/VAL وتصنيف FAKEOUT مقابل CONFIRMED.
+- 🧠 محلل AI الشامل: فحص 30 سلسلة عبر 15m/1h/4h/1D/1W، إخراج 75%–99% فقط مع
+  entry/TP1/TP2/SL والمدارس المؤكدة وتحذير التلاعب. متاح من التوب بار وتبويب التحليل.
+
+صور الترقية: screenshots/advanced-elliott-harmonics.png، advanced-ai-path.png،
+advanced-ai-analyzer.png، advanced-mobile-analysis.png.
+
+الرابط تم التحقق منه 200، و npm run verify نجح بكل السuites بدون أخطاء.
+لو الرابط توقف، قولي وأجدّده فورًا.

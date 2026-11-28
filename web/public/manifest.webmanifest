@@ -1,0 +1,46 @@
+{
+  "name": "AZ Chart.ai",
+  "short_name": "AZ Chart.ai",
+  "description": "AZ Chart.ai — Gann, Elliott, harmonics and order-flow analysis with AI confluence",
+  "id": "/app-next/",
+  "start_url": "/app-next/",
+  "scope": "/app-next/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#07090D",
+  "theme_color": "#F59E0B",
+  "lang": "ar",
+  "dir": "rtl",
+  "icons": [
+    {
+      "src": "/app-next/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/app-next/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/app-next/icons/icon-512-maskable.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Live Chart",
+      "short_name": "Live Chart",
+      "url": "/app-next/terminal/"
+    },
+    {
+      "name": "Auto-Scan",
+      "short_name": "Auto-Scan",
+      "url": "/app-next/terminal/?scan=1"
+    }
+  ]
+}

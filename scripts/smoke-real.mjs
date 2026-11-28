@@ -1,0 +1,26 @@
+import fs from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
+import { JSDOM } from 'jsdom';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+const dom = new JSDOM(html, { runScripts: 'outside-only', pretendToBeVisual: true });
+const w = dom.window;
+w.GHANNAMO_LIVE = false;
+const errs = [];
+w.addEventListener('error', (e) => errs.push(String(e.error || e.message)));
+for (const f of ['data/prices.js', 'data/binance.js', 'data/planets.js']) w.eval(fs.readFileSync(path.join(root, f), 'utf8'));
+const ctx = new Proxy({}, { get(t, k) { if (k === 'canvas') return {}; if (!(k in t)) t[k] = () => {}; return t[k]; }, set(t, k, v) { t[k] = v; return true; } });
+w.HTMLCanvasElement.prototype.getContext = () => ctx;
+Object.defineProperty(w.HTMLElement.prototype, 'clientWidth', { get: () => 800, configurable: true });
+Object.defineProperty(w.HTMLElement.prototype, 'clientHeight', { get: () => 600, configurable: true });
+w.HTMLElement.prototype.getBoundingClientRect = () => ({ width: 800, height: 600, left: 0, top: 0, right: 800, bottom: 600, x: 0, y: 0 });
+w.ResizeObserver = class { observe() {} };
+w.eval(fs.readFileSync(path.join(root, 'vendor/lightweight-charts.standalone.production.js'), 'utf8'));
+w.eval(fs.readFileSync(path.join(root, 'app.js'), 'utf8'));
+const tools = [...w.document.querySelectorAll('.tool-btn')];
+for (const b of tools) b.click();
+for (const b of tools) b.click();
+console.log(JSON.stringify({ tools: tools.length, errors: errs }, null, 2));
+if (errs.length) process.exit(1);

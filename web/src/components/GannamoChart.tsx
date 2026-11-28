@@ -1,0 +1,2083 @@
+'use client';
+
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { UTCTimestamp } from 'lightweight-charts';
+import type { Bar, Ephemeris, GplConfig } from '@/lib/gann';
+import { activeCycle, activeGplModes, anchorPrice, buildAspectLines, COLORS, cycleSpan, effectiveUnit, longitudeAt, norm360, planetValues } from '@/lib/gann';
+import type { DailyMap, MetaMap } from '@/lib/data';
+import { canUseRest, fetchOlderBars, loadBars } from '@/lib/data';
+import { placeBadges, type BadgeItem } from '@/lib/badges';
+import { computeSmc, type SmcConfig } from '@/lib/smc';
+import { computeDelta, computeVolumeProfile, detectSweeps, type OrderFlowConfig } from '@/lib/orderFlow';
+import { autoAnchorPivots, buildFanRays, buildFanSeries, computeMacd, normalizeManualPivot, resolvePivot, sq9Levels, type GannConfig, type ManualPivot, type Sq9Pivot } from '@/lib/gannTools';
+import { SQ9_ANGLES, solarDegreeMarks } from '@/utils/gannGeometry';
+import { mergeLiveBar, useBinanceLive } from '@/lib/useBinanceLive';
+import { detectElliottWaves } from '@/lib/elliott';
+import { detectHarmonics } from '@/lib/harmonics';
+import { detectLiquidity } from '@/lib/liquidity';
+import { buildFusionSetups, mergeAiSetups, scoreConfluence, type AiSetup } from '@/lib/aiConfluence';
+import type { MarketContextResult } from '@/lib/marketContext';
+import type { InstitutionalSignal } from '@/lib/institutional';
+import type { AutoScanResult } from '@/lib/autoScan';
+import type { AdvancedConfig } from '@/components/AdvancedSettingsDrawer';
+import type { StrategyKind, StrategyLayers } from './StrategyPills';
+
+const ZODIAC = ['Aries', 'Taurus', 'Gemini', 'Cancer', 'Leo', 'Virgo', 'Libra', 'Scorpio', 'Sagittarius', 'Capricorn', 'Aquarius', 'Pisces'];
+
+const PLANET_GLYPHS: Record<string, string> = {
+  Sun: '☉', Moon: '☽', Mercury: '☿', Venus: '♀', Mars: '♂', Jupiter: '♃',
+  Saturn: '♄', Uranus: '♅', Neptune: '♆', Pluto: '♇', Earth: '⊕',
+};
+
+const intraday = (f: string) => !['1D', '1W'].includes(f);
+const chartTime = (b: Bar, _f: string) => b.ts as UTCTimestamp;
+const decimals = (u: number) => (u >= 1 ? 2 : u >= 0.1 ? 3 : u >= 0.01 ? 4 : 5);
+const fmt = (n: number | null | undefined, u = 1) => n == null || !Number.isFinite(n) ? '—' : Number(n).toLocaleString('en-US', { minimumFractionDigits: decimals(u), maximumFractionDigits: decimals(u) });
+
+const frameSeconds: Record<string, number> = {
+  '1m': 60, '5m': 300, '15m': 900, '30m': 1800,
+  '1h': 3600, '1H': 3600, '4h': 14400, '4H': 14400,
+  '1D': 86400, '1W': 604800,
+};
+
+const countdownText = (frame: string): string => {
+  const step = frameSeconds[frame] || 86400;
+  const left = step - (Math.floor(Date.now() / 1000) % step);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${pad(Math.floor(left / 3600))}:${pad(Math.floor((left % 3600) / 60))}:${pad(left % 60)}`;
+};
+
+const computeRsi = (bars: Bar[], period = 14): number[] => {
+  const out = new Array<number>(bars.length).fill(NaN);
+  if (bars.length <= period) return out;
+  let gain = 0;
+  let loss = 0;
+  for (let i = 1; i <= period; i++) {
+    const diff = bars[i].c - bars[i - 1].c;
+    if (diff >= 0) gain += diff;
+    else loss -= diff;
+  }
+  let avgGain = gain / period;
+  let avgLoss = loss / period;
+  const value = () => avgLoss === 0 ? 100 : 100 - 100 / (1 + avgGain / avgLoss);
+  out[period] = value();
+  for (let i = period + 1; i < bars.length; i++) {
+    const diff = bars[i].c - bars[i - 1].c;
+    avgGain = (avgGain * (period - 1) + (diff > 0 ? diff : 0)) / period;
+    avgLoss = (avgLoss * (period - 1) + (diff < 0 ? -diff : 0)) / period;
+    out[i] = value();
+  }
+  return out;
+};
+
+type FanRayView = {
+  id: string;
+  ratio: string;
+  color: string;
+  isMain: boolean;
+  direction: 'UP' | 'DOWN';
+  data: { time: number; value: number }[];
+};
+
+const formatChartTime = (time: unknown): string => {
+  let seconds = NaN;
+  if (typeof time === 'number') seconds = time;
+  else if (typeof time === 'string') seconds = Date.parse(time) / 1000;
+  else if (time && typeof time === 'object') {
+    const day = time as { year?: number; month?: number; day?: number };
+    if (typeof day.year === 'number' && typeof day.month === 'number' && typeof day.day === 'number') {
+      seconds = Date.UTC(day.year, day.month - 1, day.day) / 1000;
+    }
+  }
+  if (!Number.isFinite(seconds)) return '';
+  const date = new Date(Math.floor(seconds) * 1000);
+  if (Number.isNaN(date.getTime())) return '';
+  const iso = date.toISOString();
+  return `${iso.slice(0, 10)} ${iso.slice(11, 16)}`;
+};
+
+export interface AiChartUpdate { setups: AiSetup[]; status: string; generatedAt: number }
+
+interface Props {
+  symbol: string;
+  frame: string;
+  mode: string;
+  cfg: GplConfig;
+  smcCfg: SmcConfig;
+  gannCfg: GannConfig;
+  layers: StrategyLayers;
+  manualPivot: ManualPivot | null;
+  pivotPicker: boolean;
+  gannPicker: 'sq9' | 'fan' | null;
+  onAddSq9Pivot: (pivot: ManualPivot, keepOpen?: boolean) => void;
+  onAddFanPivot: (pivot: ManualPivot, keepOpen?: boolean) => void;
+  autoAnchorKind: 'sq9' | 'fan' | null;
+  autoAnchorSeq: number;
+  meta: MetaMap;
+  daily: DailyMap;
+  ephemeris: Ephemeris;
+  onToggleLayer: (layer: keyof StrategyLayers) => void;
+  onOpenSettings: (kind: StrategyKind, section?: string) => void;
+  onManualPivot: (pivot: ManualPivot) => void;
+  onStatus?: (status: string) => void;
+  onNetworkError?: (error: string) => void;
+  onPrice?: (price: number) => void;
+  retryKey?: number;
+  orderFlow: OrderFlowConfig;
+  onReplayExit?: () => void;
+  advanced: AdvancedConfig;
+  market: MarketContextResult | null;
+  onAiUpdate?: (update: AiChartUpdate) => void;
+  autoScan?: AutoScanResult | null;
+  /** Institutional engine hits (SMT / AMD / Unicorn) supplied by the terminal page. */
+  institutional?: InstitutionalSignal[];
+  /** Jump target published by AI drawers: scroll + gold projection marker. */
+  target?: { id: string; symbol: string; frame: string; price: number; index?: number; token: number } | null;
+  t: (key: string) => string;
+}
+
+export default function GannamoChart({
+  symbol, frame, mode, cfg, smcCfg, gannCfg, layers, manualPivot, pivotPicker,
+  gannPicker, orderFlow, onReplayExit, onAddSq9Pivot, onAddFanPivot, autoAnchorKind, autoAnchorSeq,
+  meta, daily, ephemeris, onToggleLayer, onOpenSettings, onManualPivot, onStatus, onNetworkError, onPrice, retryKey = 0,
+  advanced, market, onAiUpdate, autoScan, institutional = [], target, t,
+}: Props) {
+  const boxRef = useRef<HTMLDivElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const chartRef = useRef<any>(null);
+  const candleRef = useRef<any>(null);
+  const volumeRef = useRef<any>(null);
+  const lwcRef = useRef<any>(null);
+  const priceLinesRef = useRef<any[]>([]);
+  const fanSeriesRef = useRef<Record<string, any>>({});
+  const drawRef = useRef<() => void>(() => {});
+  const visibleRef = useRef<{ from: number; to: number } | null>(null);
+  const viewKeyRef = useRef('');
+  const barsRef = useRef<Bar[]>([]);
+  const olderLoadingRef = useRef(false);
+  const pendingTimeRangeRef = useRef<{ from: any; to: any } | null>(null);
+  const olderLoadCheckRef = useRef<((range: { from: number; to: number }) => void) | null>(null);
+  const countdownRef = useRef<HTMLDivElement>(null);
+  const autoAnchorMountedRef = useRef(false);
+  const autoAnchorRef = useRef({ kind: autoAnchorKind, onAddSq9Pivot, onAddFanPivot });
+  const clickInspectorRef = useRef<((x: number, y: number) => void) | null>(null);
+  const pickersRef = useRef({ gannPicker, pivotPicker, manual: gannCfg.pivotMode === 'manual' });
+  const replayRef = useRef<{ enabled: boolean; index: number | null }>({ enabled: orderFlow.replay.enabled, index: null });
+  const sweepAlertRef = useRef<number | null>(null);
+  const placedBadgesRef = useRef<{ x: number; y: number; text: string; info?: BadgeItem['info'] }[]>([]);
+  const targetTokenRef = useRef<number | null>(null);
+
+  const [bars, setBars] = useState<Bar[]>([]);
+  const [status, setStatus] = useState(t('chart.loading'));
+  const [ready, setReady] = useState(false);
+  const [visibleRange, setVisibleRange] = useState<{ from: number; to: number } | null>(null);
+  const [olderLoads, setOlderLoads] = useState(0);
+  const [tick, setTick] = useState(0);
+  const [countdown, setCountdown] = useState('--:--:--');
+  const [inspector, setInspector] = useState<any>(null);
+  const [replayIndex, setReplayIndex] = useState<number | null>(null);
+  const [replayPlaying, setReplayPlaying] = useState(false);
+  const [replaySpeed, setReplaySpeed] = useState(1);
+  const [flowAlert, setFlowAlert] = useState('');
+
+  barsRef.current = bars;
+  autoAnchorRef.current = { kind: autoAnchorKind, onAddSq9Pivot, onAddFanPivot };
+  pickersRef.current = { gannPicker, pivotPicker, manual: gannCfg.pivotMode === 'manual' };
+  replayRef.current = { enabled: orderFlow.replay.enabled, index: replayIndex };
+
+  useEffect(() => {
+    const id = window.setInterval(() => setTick((n) => n + 1), 1000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  useEffect(() => {
+    setCountdown(countdownText(frame));
+  }, [frame, tick]);
+
+  const last = bars[bars.length - 1];
+  const unit = effectiveUnit(cfg, meta[symbol]?.unit || 10, last?.c);
+  const aspectLines = useMemo(() => last
+    ? buildAspectLines({ ephemeris, time: last.t, unit, cfg, price: last.c })
+    : [], [ephemeris, last?.t, last?.c, unit, cfg]);
+  const smc = useMemo(() => computeSmc(bars, smcCfg), [bars, smcCfg]);
+  const pivot = useMemo(() => {
+    if (mode !== 'ghannamo') return null;
+    if (gannCfg.pivotMode === 'manual') return normalizeManualPivot(manualPivot || gannCfg.manualPivot || null);
+    return resolvePivot(bars, gannCfg, visibleRange);
+  }, [bars, gannCfg, manualPivot, mode, visibleRange]);
+
+  const sq9Pivots = useMemo(() => gannCfg.sq9Pivots.filter((p) => p.visible), [gannCfg.sq9Pivots]);
+  const renderSq9Pivots = useMemo<Sq9Pivot[]>(() => {
+    if (sq9Pivots.length) return sq9Pivots;
+    if (gannCfg.showSq9 && pivot) {
+      return [{ id: 'auto', ...pivot, mark: 'HIGH', color: '#a78bfa', visible: true }];
+    }
+    return [];
+  }, [sq9Pivots, gannCfg.showSq9, pivot]);
+
+  const cleanBars = useMemo<Bar[]>(() => {
+    const out: Bar[] = [];
+    for (const bar of bars) {
+      if (!Number.isFinite(bar.ts)) continue;
+      if (out.length && bar.ts <= out[out.length - 1].ts) continue;
+      out.push(bar);
+    }
+    return out;
+  }, [bars]);
+  const macd = useMemo(() => computeMacd(cleanBars), [cleanBars]);
+
+  const dayKeys = useMemo(() => {
+    const src = daily[symbol] || [];
+    return {
+      prev: src.length > 1 ? src[src.length - 2].t.slice(0, 10) : '',
+      today: src.length ? src[src.length - 1].t.slice(0, 10) : '',
+    };
+  }, [daily, symbol]);
+  const profiles = useMemo(() => ({
+    prev: computeVolumeProfile(cleanBars, dayKeys.prev),
+    today: computeVolumeProfile(cleanBars, dayKeys.today),
+  }), [cleanBars, dayKeys]);
+  const deltaData = useMemo(() => computeDelta(cleanBars, orderFlow.delta.spikeMultiplier), [cleanBars, orderFlow.delta.spikeMultiplier]);
+  const sweeps = useMemo(() => detectSweeps(cleanBars, orderFlow.sweep.wickRatio), [cleanBars, orderFlow.sweep.wickRatio]);
+  const displayBars = useMemo(
+    () => (orderFlow.replay.enabled && replayIndex != null ? cleanBars.slice(0, replayIndex + 1) : cleanBars),
+    [cleanBars, orderFlow.replay.enabled, replayIndex],
+  );
+
+  const profileRows = useMemo(
+    () => [{ key: 'Y', profile: profiles.prev }, { key: 'T', profile: profiles.today }]
+      .filter((x) => x.profile) as { key: string; profile: NonNullable<typeof profiles.prev> }[],
+    [profiles],
+  );
+  const harmonics = useMemo(
+    () => detectHarmonics(displayBars, smc.swings, { ...advanced.harmonic, enabled: advanced.harmonic.enabled || layers.harmonic }),
+    [displayBars, smc.swings, advanced.harmonic, layers.harmonic],
+  );
+  const elliott = useMemo(() => detectElliottWaves(displayBars, smc.swings, { ...advanced.elliott, enabled: advanced.elliott.enabled || layers.elliott }, {
+    macd,
+    rsi: computeRsi(displayBars),
+    sweeps,
+    gannPrices: aspectLines.map((l) => ({ label: l.name, price: l.price })),
+    harmonicPrz: harmonics.patterns.map((p) => ({ name: p.name, low: p.prz.low, high: p.prz.high })),
+  }), [displayBars, smc.swings, advanced.elliott, layers.elliott, macd, sweeps, aspectLines, harmonics]);
+  const liquidityData = useMemo(
+    () => detectLiquidity(displayBars, smc, profileRows, deltaData, macd, { ...advanced.liquidity, enabled: advanced.liquidity.enabled || layers.liquidity || layers.manipulation }),
+    [displayBars, smc, profileRows, deltaData, macd, advanced.liquidity, layers.liquidity, layers.manipulation],
+  );
+  const gannAnchorPrices = useMemo(() => [
+    ...aspectLines.map((l) => ({ label: l.name, price: l.price })),
+    ...renderSq9Pivots.flatMap((p) => sq9Levels(p.price, gannCfg)
+      .map((l) => ({ label: `SQ9 ${l.degree}°`, price: l.price }))),
+  ], [aspectLines, renderSq9Pivots, gannCfg]);
+  const aiSetups = useMemo(() => scoreConfluence({
+    symbol,
+    frame,
+    bars: displayBars,
+    price: last?.c || 0,
+    gannPrices: gannAnchorPrices,
+    elliott: { ...elliott, targets: elliott.sequences.flatMap((s) => s.targets) },
+    harmonics,
+    liquidity: liquidityData,
+    smc,
+    macd,
+    delta: deltaData,
+    market,
+  }, advanced.ai), [symbol, frame, displayBars, last?.c, gannAnchorPrices, elliott, harmonics, liquidityData, smc, macd, deltaData, market, advanced.ai]);
+  const fusionSetups = useMemo(
+    () => buildFusionSetups({ market, scan: autoScan ?? null, config: advanced.ai }),
+    [market, autoScan, advanced.ai],
+  );
+  const mergedSetups = useMemo(() => mergeAiSetups(aiSetups, fusionSetups), [aiSetups, fusionSetups]);
+
+  /** Institutional hits are additive annotations; they never replace school badges. */
+  const institutionalHits = useMemo(() => {
+    const rows = Array.isArray(institutional) ? institutional : [];
+    return rows.filter((signal) => signal
+      && (!signal.symbol || String(signal.symbol) === symbol || String(signal.symbol) === meta[symbol]?.code));
+  }, [institutional, symbol, meta]);
+  const institutionalCounts = useMemo(() => ({
+    total: institutionalHits.length,
+    smt: institutionalHits.filter((signal) => String((signal as any).module ?? '').toLowerCase().includes('smt')).length,
+    amd: institutionalHits.filter((signal) => {
+      const value = String((signal as any).module ?? '').toLowerCase();
+      return value.includes('power') || value.includes('amd');
+    }).length,
+    unicorn: institutionalHits.filter((signal) => String((signal as any).module ?? '').toLowerCase().includes('unicorn')).length,
+  }), [institutionalHits]);
+
+  useEffect(() => {
+    onAiUpdate?.({ setups: mergedSetups, status: `${mergedSetups.length}`, generatedAt: Date.now() });
+  }, [mergedSetups, onAiUpdate]);
+
+  useEffect(() => {
+    if (!orderFlow.replay.enabled) {
+      setReplayIndex(null);
+      setReplayPlaying(false);
+      return;
+    }
+    if (replayIndex == null && bars.length) setReplayIndex(bars.length - 1);
+  }, [orderFlow.replay.enabled, replayIndex, bars.length]);
+
+  useEffect(() => {
+    if (!orderFlow.replay.enabled || !replayPlaying) return;
+    const id = window.setInterval(() => {
+      setReplayIndex((prev) => (prev == null ? null : Math.min(prev + 1, Math.max(0, barsRef.current.length - 1))));
+    }, 1000 / replaySpeed);
+    return () => window.clearInterval(id);
+  }, [orderFlow.replay.enabled, replayPlaying, replaySpeed]);
+
+  useEffect(() => {
+    if (orderFlow.replay.enabled && replayPlaying && replayIndex != null && replayIndex >= barsRef.current.length - 1) {
+      setReplayPlaying(false);
+    }
+  }, [orderFlow.replay.enabled, replayPlaying, replayIndex, bars.length]);
+
+  useEffect(() => {
+    if (!orderFlow.sweep.enabled || !orderFlow.sweep.alerts) {
+      sweepAlertRef.current = null;
+      return;
+    }
+    const newest = sweeps.length ? sweeps[sweeps.length - 1] : null;
+    if (sweepAlertRef.current === null) {
+      sweepAlertRef.current = newest && newest.index >= 5 ? newest.index : null;
+      return;
+    }
+    if (!newest || newest.index < 5 || newest.index === sweepAlertRef.current) return;
+    sweepAlertRef.current = newest.index;
+    if (newest.index < cleanBars.length - 3) return;
+    setFlowAlert(newest.type === 'bull' ? '▲ Sweep Buy' : '▼ Sweep Sell');
+    try {
+      const AudioCtor = window.AudioContext || (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (AudioCtor) {
+        const audio = new AudioCtor();
+        const osc = audio.createOscillator();
+        const gain = audio.createGain();
+        osc.type = 'sine';
+        osc.frequency.value = newest.type === 'bull' ? 880 : 520;
+        gain.gain.setValueAtTime(0.04, audio.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, audio.currentTime + 0.12);
+        osc.connect(gain);
+        gain.connect(audio.destination);
+        osc.onended = () => {
+          try { void audio.close().catch(() => {}); } catch { /* noop */ }
+        };
+        osc.start();
+        osc.stop(audio.currentTime + 0.12);
+      }
+    } catch { /* audio is optional */ }
+  }, [orderFlow.sweep.enabled, orderFlow.sweep.alerts, sweeps, cleanBars.length]);
+
+  useEffect(() => {
+    if (!flowAlert) return;
+    const id = window.setTimeout(() => setFlowAlert(''), 2500);
+    return () => window.clearTimeout(id);
+  }, [flowAlert]);
+
+  const inspectAt = useCallback((x: number, y: number) => {
+    const candle = candleRef.current;
+    if (!candle) return;
+    let badgeHit: { x: number; y: number; text: string; info?: BadgeItem['info'] } | null = null;
+    let badgeDistance = Infinity;
+    for (const b of placedBadgesRef.current) {
+      const dx = Math.abs(x - b.x);
+      const dy = Math.abs(y - b.y);
+      if (dx <= Math.max(30, b.text.length * 4) && dy <= 12 && dy < badgeDistance) {
+        badgeDistance = dy;
+        badgeHit = b;
+      }
+    }
+    if (badgeHit) {
+      const info = badgeHit.info || { source: badgeHit.text, price: last?.c || 0, time: last?.t || '', detail: '' };
+      const badgeDistancePct = last?.c ? ((info.price - last.c) / last.c * 100) : 0;
+      setInspector({ badge: info, distance: badgeDistancePct });
+      return;
+    }
+    const price = candle.coordinateToPrice(y);
+    if (price == null || !Number.isFinite(price)) return;
+    let nearest: (typeof aspectLines)[number] | null = null;
+    let best = Infinity;
+    for (const line of aspectLines) {
+      const ly = candle.priceToCoordinate(line.price);
+      if (ly == null) continue;
+      const distance = Math.abs(ly - y);
+      if (distance <= 14 && distance < best) {
+        best = distance;
+        nearest = line;
+      }
+    }
+    if (!nearest) {
+      setInspector(null);
+      return;
+    }
+    const line = nearest;
+    const lon = norm360(line.longitude);
+    const sign = ZODIAC[Math.floor(lon / 30)];
+    const degInSign = lon % 30;
+    const span = line.cycleSpan || cycleSpan(unit);
+    const priceText = line.price.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const equation = `${lon.toFixed(2)}° ${sign} (${lon.toFixed(2)}°) + ${line.cycles}×360° = ${(lon + line.cycles * 360).toFixed(2)}° × $${unit} = $${priceText}`;
+    const distance = last?.c ? ((line.price - last.c) / last.c * 100) : 0;
+    setInspector({ line, sign, degInSign, lon, span, equation, distance });
+  }, [aspectLines, unit, last?.c, last?.t]);
+  clickInspectorRef.current = inspectAt;
+
+  useEffect(() => {
+    if (last && Number.isFinite(last.c)) onPrice?.(last.c);
+  }, [last?.c, onPrice]);
+
+  const fanPivots = useMemo(() => gannCfg.fanPivots.filter((p) => p.visible), [gannCfg.fanPivots]);
+  const fanRays = useMemo<FanRayView[]>(() => {
+    if (!gannCfg.showFan && fanPivots.length === 0) return [];
+    if (mode !== 'ghannamo') return [];
+    if (fanPivots.length) {
+      return fanPivots.flatMap((fan) => buildFanRays({ bars: cleanBars, fan, cfg: gannCfg, frame, ephemeris }));
+    }
+    if (!gannCfg.showFan || !pivot) return [];
+    return buildFanSeries(cleanBars, pivot, gannCfg, frame).map((ray, i) => ({ id: `legacy-${i}`, ...ray }));
+  }, [cleanBars, fanPivots, gannCfg, frame, ephemeris, mode, pivot]);
+
+  const applyLive = useCallback((bar: Bar & { ts: number }) => {
+    setBars((prev) => mergeLiveBar(prev, bar, frame));
+  }, [frame]);
+  useBinanceLive(meta[symbol]?.symbol || `${symbol.toUpperCase()}USDT`, frame, applyLive);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!Object.keys(daily).length) return;
+    loadBars(symbol, frame, daily).then(({ bars: next, source, error }) => {
+      if (cancelled) return;
+      setBars(next);
+      const text = error ? `${source} · ${error}` : `${next.length} · ${source}`;
+      setStatus(text);
+      onStatus?.(text);
+      onNetworkError?.(error || '');
+    }).catch(() => {
+      if (cancelled) return;
+      setStatus(t('chart.noData'));
+      onNetworkError?.(t('chart.noData'));
+    });
+    return () => { cancelled = true; };
+  }, [symbol, frame, daily, onStatus, onNetworkError, retryKey, t]);
+
+  useEffect(() => {
+    let disposed = false;
+    let observer: ResizeObserver | null = null;
+    (async () => {
+      const LWC = await import('lightweight-charts');
+      if (disposed || !boxRef.current || !canvasRef.current) return;
+      lwcRef.current = LWC;
+      const chart = LWC.createChart(boxRef.current, {
+        autoSize: true,
+        layout: { background: { type: LWC.ColorType.Solid, color: '#070a16' }, textColor: '#8b95b8', fontFamily: 'Tahoma, Arial', fontSize: 11 },
+        grid: { vertLines: { color: '#131b33' }, horzLines: { color: '#131b33' } },
+        rightPriceScale: { borderColor: '#202a4a', scaleMargins: { top: 0.12, bottom: 0.2 } },
+        timeScale: { borderColor: '#202a4a', timeVisible: intraday(frame), rightOffset: 25, barSpacing: 7 },
+        crosshair: { vertLine: { color: '#4a5a8a', labelBackgroundColor: '#202a4a' }, horzLine: { color: '#4a5a8a', labelBackgroundColor: '#202a4a' } },
+        localization: { locale: 'ar-EG', priceFormatter: (p: number) => fmt(p, unit), timeFormatter: (time: unknown) => formatChartTime(time) },
+      });
+      const candle = chart.addSeries(LWC.CandlestickSeries, {
+        upColor: '#26a69a', downColor: '#ef5350', borderVisible: false,
+        wickUpColor: '#26a69a', wickDownColor: '#ef5350', priceLineVisible: false,
+      });
+      const volume = chart.addSeries(LWC.HistogramSeries, {
+        priceScaleId: '', priceFormat: { type: 'volume' }, lastValueVisible: false, priceLineVisible: false,
+      });
+      volume.priceScale().applyOptions({ scaleMargins: { top: 0.84, bottom: 0 } });
+      chartRef.current = chart;
+      candleRef.current = candle;
+      volumeRef.current = volume;
+      chart.timeScale().subscribeVisibleLogicalRangeChange((r: any) => {
+        drawRef.current();
+        if (!disposed && r) {
+          visibleRef.current = { from: r.from, to: r.to };
+          setVisibleRange({ from: r.from, to: r.to });
+          olderLoadCheckRef.current?.(r);
+        }
+      });
+      chart.timeScale().subscribeVisibleTimeRangeChange(() => drawRef.current());
+      chart.subscribeClick((param: any) => {
+        if (replayRef.current.enabled && Number.isFinite(param?.logical)) {
+          const idx = Math.max(0, Math.min(barsRef.current.length - 1, Math.floor(param.logical)));
+          setReplayIndex(idx);
+          setReplayPlaying(false);
+          return;
+        }
+        if (!disposed && !pickersRef.current.gannPicker && !pickersRef.current.pivotPicker && !pickersRef.current.manual) {
+          const pt = param?.point;
+          if (pt && Number.isFinite(pt.x) && Number.isFinite(pt.y)) clickInspectorRef.current?.(pt.x, pt.y);
+        }
+      });
+      observer = new ResizeObserver(() => drawRef.current());
+      observer.observe(boxRef.current);
+      setReady(true);
+    })();
+    return () => {
+      disposed = true;
+      observer?.disconnect();
+      fanSeriesRef.current = {};
+      try { chartRef.current?.remove(); } catch { return; }
+      chartRef.current = null;
+    };
+  }, []);
+
+  const loadOlder = useCallback(async (range: { from: number; to: number }) => {
+    if (olderLoadingRef.current || !barsRef.current.length || !canUseRest(symbol) || range.from >= 20) return;
+    const oldest = barsRef.current[0].ts;
+    const savedLogical = chartRef.current?.timeScale().getVisibleLogicalRange();
+    olderLoadingRef.current = true;
+    try {
+      const older = await fetchOlderBars(symbol, frame, oldest - 1, 1000);
+      const known = new Set(barsRef.current.map((b) => b.ts));
+      const fresh = older.filter((b) => {
+        if (known.has(b.ts)) return false;
+        known.add(b.ts);
+        return true;
+      });
+      if (fresh.length) {
+        pendingTimeRangeRef.current = savedLogical
+          ? { from: savedLogical.from + fresh.length, to: savedLogical.to + fresh.length }
+          : null;
+        setBars((prev) => [...fresh.filter((b) => !new Set(prev.map((x) => x.ts)).has(b.ts)), ...prev]);
+        setOlderLoads((n) => n + 1);
+      }
+    } finally {
+      olderLoadingRef.current = false;
+    }
+  }, [symbol, frame]);
+  olderLoadCheckRef.current = loadOlder;
+
+  useEffect(() => {
+    const chart = chartRef.current, candle = candleRef.current, volume = volumeRef.current;
+    if (!ready || !chart || !candle || !bars.length) return;
+    const viewKey = `${symbol}:${frame}`;
+    const freshView = viewKeyRef.current !== viewKey || !visibleRef.current;
+    if (!cleanBars.length) return;
+    try {
+      chart.timeScale().applyOptions({ timeVisible: intraday(frame) });
+      candle.setData(displayBars.map((b) => ({ time: chartTime(b, frame), open: b.o, high: b.h, low: b.l, close: b.c })));
+      volume.setData(displayBars.map((b) => ({ time: chartTime(b, frame), value: b.v, color: b.c >= b.o ? 'rgba(38,166,154,.35)' : 'rgba(239,83,80,.35)' })));
+      const savedLogical = pendingTimeRangeRef.current;
+      if (savedLogical) {
+        pendingTimeRangeRef.current = null;
+        try {
+          chart.timeScale().setVisibleLogicalRange(savedLogical);
+          visibleRef.current = { from: savedLogical.from, to: savedLogical.to };
+          setVisibleRange({ from: savedLogical.from, to: savedLogical.to });
+        } catch { /* keep the current view */ }
+      } else if (freshView) {
+        chart.timeScale().fitContent();
+        chart.timeScale().applyOptions({ rightOffset: 25 });
+        const visible = chart.timeScale().getVisibleLogicalRange();
+        if (visible) {
+          visibleRef.current = { from: visible.from, to: visible.to };
+          setVisibleRange({ from: visible.from, to: visible.to });
+        }
+      } else if (visibleRef.current) {
+        chart.timeScale().setVisibleLogicalRange({ ...visibleRef.current });
+      }
+    } catch { /* keep the current view */ }
+    viewKeyRef.current = viewKey;
+    requestAnimationFrame(() => drawRef.current());
+  }, [ready, cleanBars, displayBars, frame, symbol, cfg.projectionYears]);
+
+  useEffect(() => {
+    const chart = chartRef.current, LWC = lwcRef.current;
+    if (!ready || !chart || !LWC || !layers.gpl || !fanRays.length) {
+      for (const series of Object.values(fanSeriesRef.current)) {
+        try { chart?.removeSeries(series); } catch { /* noop */ }
+      }
+      fanSeriesRef.current = {};
+      return;
+    }
+    const keyOf = (ray: FanRayView) => `${ray.id}-${ray.ratio}`;
+    const active = new Set(fanRays.map(keyOf));
+    for (const [key, series] of Object.entries(fanSeriesRef.current)) {
+      if (active.has(key)) continue;
+      try { chart.removeSeries(series); } catch { /* noop */ }
+      delete fanSeriesRef.current[key];
+    }
+    for (const ray of fanRays) {
+      const key = keyOf(ray);
+      let series = fanSeriesRef.current[key];
+      if (!series) {
+        series = chart.addSeries(LWC.LineSeries, {
+          lineColor: ray.color,
+          lineWidth: ray.isMain ? 3 : 1,
+          lineStyle: LWC.LineStyle.Solid,
+          priceLineVisible: false,
+          lastValueVisible: false,
+          crosshairMarkerVisible: false,
+          autoscaleInfoProvider: () => null,
+        });
+        fanSeriesRef.current[key] = series;
+      }
+      series.applyOptions({ lineColor: ray.color, lineWidth: ray.isMain ? 3 : 1, autoscaleInfoProvider: () => null });
+      series.setData(ray.data.map((p) => ({ time: p.time as UTCTimestamp, value: p.value })));
+    }
+  }, [ready, fanRays, layers.gpl]);
+
+  useEffect(() => {
+    const candle = candleRef.current, LWC = lwcRef.current;
+    if (!ready || !candle || !LWC) return;
+    for (const line of priceLinesRef.current) {
+      try { candle.removePriceLine(line); } catch { return; }
+    }
+    priceLinesRef.current = [];
+    const styles = LWC.LineStyle || {};
+    const style = cfg.lineStyle === 'dotted'
+      ? (styles.Dotted ?? styles.Dashed ?? 2)
+      : cfg.lineStyle === 'dashed' ? (styles.Dashed ?? 2) : (styles.Solid ?? 0);
+    for (const line of aspectLines) {
+      try {
+        priceLinesRef.current.push(candle.createPriceLine({
+          price: line.price,
+          color: line.color,
+          lineWidth: cfg.thickness,
+          lineStyle: style,
+          axisLabelVisible: false,
+          title: fmt(line.price, unit),
+        }));
+      } catch { return; }
+    }
+    const cycleCounts: Record<string, number> = {};
+    for (const line of aspectLines) cycleCounts[line.cycles] = (cycleCounts[line.cycles] || 0) + 1;
+    const root = canvasRef.current?.parentElement;
+    root?.setAttribute('data-price-lines', String(priceLinesRef.current.length));
+    root?.setAttribute('data-cycle-counts', JSON.stringify(cycleCounts));
+    root?.setAttribute('data-aspect-min', aspectLines.length ? String(Math.min(...aspectLines.map((l) => l.price))) : '');
+    root?.setAttribute('data-aspect-max', aspectLines.length ? String(Math.max(...aspectLines.map((l) => l.price))) : '');
+    requestAnimationFrame(() => drawRef.current());
+  }, [ready, aspectLines, cfg.lineStyle, cfg.thickness, unit]);
+
+  const draw = useCallback(() => {
+    let ringsDrawn = 0;
+    const chart = chartRef.current, canvas = canvasRef.current;
+    if (!chart || !canvas || !bars.length || mode !== 'ghannamo') return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    const rect = canvas.parentElement!.getBoundingClientRect();
+    const dpr = window.devicePixelRatio || 1;
+    const w = rect.width, h = rect.height;
+    canvas.width = Math.max(1, Math.round(w * dpr));
+    canvas.height = Math.max(1, Math.round(h * dpr));
+    canvas.style.width = `${w}px`;
+    canvas.style.height = `${h}px`;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    ctx.save();
+    ctx.beginPath(); ctx.rect(0, 0, w, h); ctx.clip();
+
+    const ts = chart.timeScale();
+    const xOf = (i: number) => ts.timeToCoordinate(chartTime(bars[i], frame));
+    const yOf = (p: number) => candleRef.current.priceToCoordinate(p);
+    const axisWidth = (() => { try { return candleRef.current.priceScale().width() || 68; } catch { return 68; } })();
+    const inView = (x: number | null) => x != null && x > -60 && x < w + 60;
+
+    let from = 0, to = bars.length - 1;
+    if (!cfg.allHistory) {
+      try {
+        const vr = ts.getVisibleLogicalRange();
+        if (vr) { from = Math.max(0, Math.floor(vr.from) - 8); to = Math.min(bars.length - 1, Math.ceil(vr.to) + 8); }
+        else from = Math.max(0, bars.length - 500);
+      } catch { from = Math.max(0, bars.length - 500); }
+    }
+
+    const badges: BadgeItem[] = [];
+    const cycleOffset = last ? activeCycle(last.c, unit) : 0;
+    const activeObs = smc.orderBlocks.filter((b) => !b.mitigated).slice(-2);
+    const activeFvgs = smc.fvgs.filter((g) => !g.filled).slice(-2);
+    const activeModes = activeGplModes(cfg);
+
+    let profileLineCount = 0;
+    let drawnBigTrades = 0;
+    let drawnSweeps = 0;
+
+    if (orderFlow.profile.enabled) {
+      const showPrev = orderFlow.profile.mode === 'yesterday' || (orderFlow.profile.mode === 'both' && orderFlow.profile.prevDay);
+      const showToday = orderFlow.profile.mode === 'today' || (orderFlow.profile.mode === 'both' && orderFlow.profile.today);
+      const activeProfiles: { key: string; profile: NonNullable<typeof profiles.prev>; prev: boolean }[] = [];
+      if (showPrev && profiles.prev) activeProfiles.push({ key: 'Y', profile: profiles.prev, prev: true });
+      if (showToday && profiles.today) activeProfiles.push({ key: 'T', profile: profiles.today, prev: false });
+      const src = daily[symbol] || [];
+
+      for (const entry of activeProfiles) {
+        const { key, profile, prev } = entry;
+        const vahY = yOf(profile.vah), valY = yOf(profile.val);
+        if (orderFlow.profile.valueAreaShading && vahY != null && valY != null) {
+          ctx.fillStyle = prev ? 'rgba(56,189,248,.05)' : 'rgba(250,204,21,.06)';
+          ctx.fillRect(0, Math.min(vahY, valY), Math.max(0, w - axisWidth), Math.abs(vahY - valY));
+        }
+        const levels = [
+          { label: 'POC', price: profile.poc, color: orderFlow.profile.pocColor, width: orderFlow.profile.pocWidth },
+          { label: 'VAH', price: profile.vah, color: prev ? '#7dd3fc' : '#fde68a', width: 1 },
+          { label: 'VAL', price: profile.val, color: prev ? '#7dd3fc' : '#fde68a', width: 1 },
+          { label: 'VWAP', price: profile.vwap, color: prev ? '#93c5fd' : '#fbbf24', width: 1 },
+        ];
+        for (const level of levels) {
+          if (!Number.isFinite(level.price)) continue;
+          const y = yOf(level.price);
+          if (y == null || y < 0 || y > h) continue;
+          ctx.beginPath();
+          ctx.moveTo(0, y);
+          ctx.lineTo(w - axisWidth, y);
+          ctx.strokeStyle = level.label === 'POC'
+            ? level.color
+            : prev ? 'rgba(125,211,252,.55)' : 'rgba(253,230,138,.5)';
+          ctx.lineWidth = level.label === 'POC' ? level.width : 1;
+          ctx.setLineDash(level.label === 'POC' ? [7, 3] : [3, 4]);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          badges.push({
+            id: `flow-${key}-${level.label}`,
+            text: `${key} ${level.label} $${fmt(level.price, unit)}`,
+            color: level.color,
+            y,
+            priority: 7,
+            info: {
+              source: `${key} ${level.label}`,
+              price: level.price,
+              time: src[src.length - 1]?.t || '',
+              detail: 'Volume Profile',
+            },
+          });
+          profileLineCount++;
+        }
+      }
+    }
+
+    if (orderFlow.delta.enabled && orderFlow.delta.bigTrades) {
+      ctx.save();
+      ctx.font = 'bold 11px Tahoma, Arial';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      for (const trade of deltaData.bigTrades) {
+        if (trade.index < from || trade.index > to) continue;
+        const x = xOf(trade.index), y = yOf(trade.price);
+        if (x == null || y == null || !inView(x)) continue;
+        ctx.fillStyle = trade.side === 'BUY' ? '#34d399' : '#fb7185';
+        ctx.fillText('◆', x, y - 10);
+        drawnBigTrades++;
+      }
+      ctx.restore();
+    }
+
+    if (orderFlow.sweep.enabled) {
+      ctx.save();
+      ctx.font = 'bold 12px Tahoma, Arial';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      for (const signal of sweeps) {
+        if (signal.index < from || signal.index > to || signal.index >= bars.length) continue;
+        if (signal.type === 'bull' ? !orderFlow.sweep.bullish : !orderFlow.sweep.bearish) continue;
+        const bar = bars[signal.index];
+        const x = xOf(signal.index);
+        const y = yOf(signal.type === 'bull' ? bar.l : bar.h);
+        if (x == null || y == null || !inView(x)) continue;
+        ctx.fillStyle = signal.type === 'bull' ? '#FACC15' : '#fb7185';
+        ctx.fillText(signal.type === 'bull' ? '▲' : '▼', x, signal.type === 'bull' ? y + 12 : y - 12);
+        drawnSweeps++;
+      }
+      ctx.restore();
+    }
+
+    if (layers.gpl && cfg.showPlanetLines) {
+      for (let modeIndex = 0; modeIndex < activeModes.length; modeIndex++) {
+        const mode = activeModes[modeIndex];
+        for (const planet of cfg.planets) {
+          ctx.beginPath();
+          let started = false;
+          for (let i = from; i <= to; i++) {
+            const lon = longitudeAt(ephemeris, bars[i].t, planet, mode.coord, mode.direction);
+            if (lon == null) { started = false; continue; }
+            const x = xOf(i), y = yOf(anchorPrice(lon, unit, cycleOffset));
+            if (x == null || y == null || x < -20 || x > w + 20) { started = false; continue; }
+            if (!started) { ctx.moveTo(x, y); started = true; } else ctx.lineTo(x, y);
+          }
+          ctx.strokeStyle = COLORS[planet];
+          ctx.lineWidth = cfg.thickness;
+          ctx.setLineDash(cfg.lineStyle === 'solid' ? [] : cfg.lineStyle === 'dotted' ? [2, 3 + modeIndex] : [7 + modeIndex, 4]);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
+      }
+      const aspectBadges = new Map<string, BadgeItem>();
+      for (const line of aspectLines) {
+        const key = `${line.modeKey}-${line.planet}-${Math.round(line.price * 100)}`;
+        if (aspectBadges.has(key)) continue;
+        const glyph = line.name.replace('Conj', '☌').replace('Sex', '⚹').replace('Sq', '□').replace('Tri', '△').replace('Opp', '☍')
+          .split(/\s+/).find((part) => /[☌⚹□△☍]/.test(part)) || '';
+        aspectBadges.set(key, {
+          id: line.id,
+          text: `${line.retrograde ? 'R:' : ''}${PLANET_GLYPHS[line.planet] || ''} ${line.planet} ${glyph} $${fmt(line.price, unit)}`,
+          color: line.color,
+          y: yOf(line.price) ?? -999,
+          priority: 6,
+          info: {
+            source: `${line.planet} ${line.aspect}`,
+            price: line.price,
+            time: last?.t || '',
+            detail: `${line.coord}/${line.direction}`,
+          },
+        });
+      }
+      badges.push(...aspectBadges.values());
+      if (last) {
+        const planetSeen = new Set<string>();
+        for (const mode of activeModes) {
+          for (const p of planetValues(ephemeris, last.t, cfg.planets, mode.coord, mode.direction)) {
+            const dedupeKey = `${p.name}-${mode.key}`;
+            if (planetSeen.has(dedupeKey)) continue;
+            planetSeen.add(dedupeKey);
+            const price = anchorPrice(p.longitude, unit, cycleOffset);
+            badges.push({
+              id: `planet-${mode.key}-${p.name}`,
+              text: `${PLANET_GLYPHS[p.name] || ''} ${p.name} $${fmt(price, unit)}`,
+              color: COLORS[p.name],
+              y: yOf(price) ?? -999,
+              priority: 3,
+              info: {
+                source: `${p.name} ${mode.key}`,
+                price,
+                time: last.t,
+                detail: `${mode.coord}/${mode.direction}`,
+              },
+            });
+          }
+        }
+      }
+    }
+
+    if (layers.gpl) {
+      const sq9Badges = new Map<string, BadgeItem>();
+      const solarSeen = new Set<string>();
+      const anchorTs = gannCfg.sq9SolarEnabled && gannCfg.sq9SolarDate
+        ? Date.parse(gannCfg.sq9SolarDate) / 1000
+        : NaN;
+      for (const pivotItem of renderSq9Pivots) {
+        const px = xOf(pivotItem.index);
+        if (px == null || !inView(px)) continue;
+        for (const level of sq9Levels(pivotItem.price, gannCfg)) {
+          const y = yOf(level.price);
+          if (y == null || y < 0 || y > h) continue;
+          ctx.beginPath();
+          ctx.moveTo(Math.max(0, px), y);
+          ctx.lineTo(w - axisWidth - 4, y);
+          ctx.strokeStyle = pivotItem.color || (level.type === 'SUPPORT'
+            ? 'rgba(74,222,128,.42)'
+            : 'rgba(167,139,250,.45)');
+          ctx.lineWidth = level.isCardinal ? 1.4 : 1;
+          ctx.setLineDash(level.isCardinal ? [] : [2, 4]);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          const badgeId = `sq9-${pivotItem.id}-${level.degree}`;
+          if (!sq9Badges.has(badgeId)) {
+            sq9Badges.set(badgeId, {
+              id: badgeId,
+              text: `${level.label} $${fmt(level.price, unit)}`,
+              color: pivotItem.color || (level.type === 'SUPPORT' ? '#4ade80' : '#a78bfa'),
+              y,
+              priority: 4,
+              info: { source: level.label, price: level.price, time: last?.t || '', detail: 'Square of 9' },
+            });
+          }
+        }
+
+        if (Number.isFinite(anchorTs)) {
+          const sec = frameSeconds[frame] || 86400;
+          for (const mark of solarDegreeMarks(anchorTs, sec, [...SQ9_ANGLES])) {
+            const x = ts.timeToCoordinate(mark.ts as UTCTimestamp);
+            if (x == null || !inView(x)) continue;
+            const solarId = `solar-${pivotItem.id}-${mark.degree}`;
+            if (solarSeen.has(solarId)) continue;
+            solarSeen.add(solarId);
+            ctx.beginPath();
+            ctx.moveTo(x, 0);
+            ctx.lineTo(x, h);
+            ctx.strokeStyle = 'rgba(250,204,21,.45)';
+            ctx.lineWidth = 1;
+            ctx.setLineDash([3, 5]);
+            ctx.stroke();
+            ctx.setLineDash([]);
+            badges.push({
+              id: solarId,
+              text: `${mark.degree}° $${fmt(pivotItem.price, unit)}`,
+              color: '#FACC15',
+              y: yOf(pivotItem.price) ?? 24,
+              priority: 6,
+              info: { source: `Solar ${mark.degree}°`, price: pivotItem.price, time: last?.t || '', detail: 'Solar degree mark' },
+            });
+          }
+        }
+      }
+      badges.push(...sq9Badges.values());
+
+      const fanBadges = new Map<string, BadgeItem>();
+      for (const ray of fanRays) {
+        const point = ray.data[ray.data.length - 1];
+        if (!point) continue;
+        const y = yOf(point.value);
+        if (y == null || y < 0 || y > h) continue;
+        const badgeId = `fan-${ray.id}-${ray.ratio}`;
+        if (fanBadges.has(badgeId)) continue;
+        fanBadges.set(badgeId, {
+          id: badgeId,
+          text: `${ray.ratio} $${fmt(point.value, unit)}`,
+          color: ray.color,
+          y,
+          priority: ray.isMain ? 7 : 5,
+          info: { source: `Gann Fan ${ray.ratio}`, price: point.value, time: last?.t || '', detail: ray.direction },
+        });
+      }
+      badges.push(...fanBadges.values());
+    }
+
+    if (layers.structure) {
+      for (const event of smc.events) {
+        const x1 = xOf(event.fromIndex), x2 = xOf(event.toIndex), y = yOf(event.price);
+        if (!inView(x1) && !inView(x2)) continue;
+        if (y == null) continue;
+        ctx.beginPath();
+        ctx.moveTo(x1, y); ctx.lineTo(x2, y);
+        ctx.strokeStyle = event.direction === 'bull' ? smcCfg.colors.bull : smcCfg.colors.bear;
+        ctx.lineWidth = event.type === 'BOS' ? 2 : 1;
+        ctx.setLineDash(event.type === 'CHoCH' ? [6, 4] : []);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        badges.push({
+          id: event.id,
+          text: `${event.type} $${fmt(event.price, unit)}`,
+          color: event.direction === 'bull' ? smcCfg.colors.bull : smcCfg.colors.bear,
+          y,
+          x: xOf(event.toIndex) ?? undefined,
+          anchor: 'left',
+          priority: 10,
+          info: {
+            source: event.type,
+            price: event.price,
+            time: bars[event.toIndex]?.t || '',
+            detail: event.direction === 'bull' ? 'Bullish break' : 'Bearish break',
+          },
+        });
+      }
+    }
+
+    if (layers.orderBlocks) {
+      for (const ob of activeObs) {
+        const x1 = xOf(ob.startIndex), x2 = xOf(ob.endIndex);
+        const top = yOf(ob.top), bottom = yOf(ob.bottom);
+        if (!inView(x1) && !inView(x2)) continue;
+        if (top == null || bottom == null) continue;
+        const price = (ob.top + ob.bottom) / 2;
+        const source = ob.type === 'supply' ? 'Supply OB' : 'Demand OB';
+        const color = ob.type === 'demand' ? smcCfg.colors.demand : smcCfg.colors.supply;
+        ctx.fillStyle = ob.type === 'demand' ? 'rgba(16,185,129,.15)' : 'rgba(239,68,68,.15)';
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 1;
+        ctx.fillRect(x1, top, Math.max(3, x2 - x1), bottom - top);
+        ctx.strokeRect(x1, top, Math.max(3, x2 - x1), bottom - top);
+        badges.push({
+          id: ob.id,
+          text: `${source} $${fmt(price, unit)}`,
+          color,
+          y: ob.type === 'demand' ? bottom : top,
+          x: x1 ?? x2 ?? undefined,
+          anchor: 'left',
+          priority: 8,
+          info: { source, price, time: bars[ob.startIndex]?.t || '', detail: ob.label },
+        });
+      }
+    }
+
+    if (layers.fvg) {
+      for (const gap of activeFvgs) {
+        const x1 = xOf(gap.startIndex), x2 = xOf(gap.endIndex);
+        const top = yOf(gap.top), bottom = yOf(gap.bottom);
+        if (!inView(x1) && !inView(x2)) continue;
+        if (top == null || bottom == null) continue;
+        const mid = (gap.top + gap.bottom) / 2;
+        ctx.fillStyle = 'rgba(56,189,248,.10)';
+        ctx.strokeStyle = smcCfg.colors.fvg;
+        ctx.lineWidth = 1;
+        ctx.fillRect(x1, top, Math.max(3, x2 - x1), bottom - top);
+        ctx.strokeRect(x1, top, Math.max(3, x2 - x1), bottom - top);
+        badges.push({
+          id: gap.id,
+          text: `FVG $${fmt(mid, unit)}`,
+          color: smcCfg.colors.fvg,
+          y: (top + bottom) / 2,
+          x: xOf(gap.startIndex) ?? undefined,
+          anchor: 'left',
+          priority: 7,
+          info: {
+            source: 'FVG',
+            price: mid,
+            time: bars[gap.startIndex]?.t || '',
+            detail: gap.type === 'bull' ? 'Bullish FVG' : 'Bearish FVG',
+          },
+        });
+      }
+    }
+
+    if (layers.equal) {
+      for (const level of smc.equalLevels) {
+        const x1 = xOf(level.aIndex), x2 = xOf(level.bIndex), y = yOf(level.price);
+        if (!inView(x1) && !inView(x2)) continue;
+        if (y == null) continue;
+        ctx.beginPath(); ctx.moveTo(x1, y); ctx.lineTo(x2, y);
+        ctx.strokeStyle = smcCfg.colors.equal;
+        ctx.lineWidth = 1;
+        ctx.setLineDash([1, 3]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        badges.push({
+          id: level.id,
+          text: `${level.type} $${fmt(level.price, unit)}`,
+          color: smcCfg.colors.equal,
+          y,
+          priority: 6,
+          info: { source: level.type, price: level.price, time: bars[level.aIndex]?.t || '', detail: 'Equal levels' },
+        });
+      }
+    }
+
+    if (layers.strength) {
+      for (const level of smc.strengthLevels) {
+        const y = yOf(level.price);
+        if (y == null) continue;
+        badges.push({
+          id: level.id,
+          text: `${level.label} $${fmt(level.price, unit)}`,
+          color: level.label.startsWith('Strong') ? smcCfg.colors.bull : smcCfg.colors.bear,
+          y,
+          priority: 5,
+          info: { source: level.label, price: level.price, time: bars[level.index]?.t || '', detail: 'Strength level' },
+        });
+      }
+    }
+
+    const xAt = (index: number): number | null => {
+      if (!Number.isFinite(index) || index < 0 || !bars.length) return null;
+      const capped = Math.min(index, bars.length - 1);
+      const base = xOf(capped);
+      if (base == null) return null;
+      if (index === capped) return base;
+      let spacing = 7;
+      try { spacing = ts.options().barSpacing || 7; } catch { spacing = 7; }
+      return base + (index - capped) * spacing;
+    };
+
+    if (layers.elliott) {
+      const colorOf = (structure: string) => structure.startsWith('diagonal') ? '#a78bfa'
+        : structure.startsWith('triangle') ? '#f0b930'
+          : structure.startsWith('flat') || structure.startsWith('complex') ? '#94a3b8' : '#4a9eff';
+      const dashedFor = (structure: string) => /^(diagonal|triangle|complex)/.test(structure);
+      ctx.save();
+      for (const sequence of elliott.sequences) {
+        const color = colorOf(sequence.structure);
+        ctx.beginPath();
+        let started = false;
+        for (const wave of sequence.waves) {
+          const points = [
+            { index: wave.startIndex, price: wave.startPrice },
+            { index: wave.endIndex, price: wave.endPrice },
+          ];
+          for (const point of points) {
+            const x = xAt(point.index);
+            const y = yOf(point.price);
+            if (x == null || y == null || !inView(x)) { started = false; continue; }
+            if (!started) { ctx.moveTo(x, y); started = true; } else ctx.lineTo(x, y);
+          }
+        }
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 1.6;
+        ctx.setLineDash(dashedFor(sequence.structure) ? [6, 4] : []);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        ctx.font = 'bold 11px Tahoma, Arial';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = color;
+        for (const wave of sequence.waves) {
+          const x = xAt(wave.endIndex);
+          const y = yOf(wave.endPrice);
+          if (x == null || y == null || !inView(x)) continue;
+          ctx.fillText(`(${wave.label})`, x + 4, y - 8);
+          badges.push({
+            id: `elliott-wave-${wave.id}`,
+            text: `${wave.label === '5' || wave.label === 'C' ? 'Wave' : ''} ${wave.label} $${fmt(wave.endPrice, unit)}`,
+            color,
+            y,
+            x: wave.endIndex < bars.length ? xOf(wave.endIndex) ?? undefined : undefined,
+            anchor: 'left',
+            priority: 9,
+            info: {
+              source: `Elliott ${wave.label}`,
+              price: wave.endPrice,
+              time: bars[wave.endIndex]?.t || '',
+              detail: `${sequence.structure} · ${wave.direction}`,
+            },
+          });
+        }
+        for (const target of sequence.targets) {
+          const y = yOf(target.price);
+          if (y == null || y < 0 || y > h) continue;
+          const x = xAt(target.index) ?? 0;
+          ctx.beginPath();
+          ctx.moveTo(Math.max(0, x), y);
+          ctx.lineTo(w - axisWidth, y);
+          ctx.strokeStyle = color;
+          ctx.lineWidth = 1;
+          ctx.setLineDash([4, 4]);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          badges.push({
+            id: `elliott-target-${sequence.id}-${target.label}`,
+            text: `Wave ${target.label} $${fmt(target.price, unit)}`,
+            color,
+            y,
+            x: target.index < bars.length ? xOf(target.index) ?? undefined : undefined,
+            anchor: 'left',
+            priority: 8,
+            info: {
+              source: `Elliott ${target.label} target`,
+              price: target.price,
+              time: bars[target.index]?.t || '',
+              detail: target.type,
+            },
+          });
+        }
+      }
+
+      const invalidSeen = new Set<number>();
+      for (const projection of elliott.projections) {
+        if (projection.type !== 'invalid' || !Number.isFinite(projection.price)) continue;
+        const key = Math.round(projection.price * 1000);
+        if (invalidSeen.has(key)) continue;
+        invalidSeen.add(key);
+        const y = yOf(projection.price);
+        if (y == null || y < 0 || y > h) continue;
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(w - axisWidth, y);
+        ctx.strokeStyle = 'rgba(239,68,68,.55)';
+        ctx.lineWidth = 1;
+        ctx.setLineDash([3, 5]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        badges.push({
+          id: `elliott-invalid-${projection.id}`,
+          text: `Invalidation $${fmt(projection.price, unit)}`,
+          color: '#fb7185',
+          y,
+          x: projection.index < bars.length ? xOf(projection.index) ?? undefined : undefined,
+          anchor: 'left',
+          priority: 7,
+          info: {
+            source: 'Elliott Invalidation',
+            price: projection.price,
+            time: bars[projection.index]?.t || '',
+            detail: projection.label,
+          },
+        });
+      }
+
+      const aiPath = elliott.aiPath;
+      if (aiPath?.active && advanced.elliott.aiAutoComplete) {
+        const lastX = xOf(displayBars.length - 1) ?? w - axisWidth - 120;
+        const futureX = (stepIndex: number) => lastX + (w - axisWidth - lastX) * 0.18 * stepIndex;
+        const lastClose = displayBars[displayBars.length - 1]?.c ?? last?.c ?? 0;
+        let px = xOf(displayBars.length - 1);
+        let py = yOf(lastClose);
+        ctx.font = '10px Tahoma, Arial';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        for (let stepIndex = 0; stepIndex < aiPath.path.length; stepIndex++) {
+          const step = aiPath.path[stepIndex];
+          const x = futureX(stepIndex + 1);
+          const y = yOf(step.price);
+          const color = stepIndex % 2 ? '#38bdf8' : '#FACC15';
+          if (px != null && py != null && y != null) {
+            ctx.beginPath();
+            ctx.moveTo(px, py);
+            ctx.lineTo(x, y);
+            ctx.strokeStyle = color;
+            ctx.lineWidth = 1.3;
+            ctx.setLineDash([5, 4]);
+            ctx.stroke();
+            ctx.setLineDash([]);
+          }
+          if (y != null && inView(x)) {
+            ctx.fillStyle = color;
+            ctx.fillText(`$${fmt(step.price, unit)}`, x + 3, y - 7);
+          }
+          badges.push({
+            id: `elliott-ai-path-${step.id}`,
+            text: `${step.label} $${fmt(step.price, unit)}`,
+            color,
+            y: y ?? -999,
+            priority: 9,
+            info: {
+              source: `Elliott AI ${step.label}`,
+              price: step.price,
+              time: bars[step.index]?.t || last?.t || '',
+              detail: aiPath.scenario,
+            },
+          });
+          px = x;
+          py = y;
+        }
+        const invalidationY = yOf(aiPath.invalidation);
+        if (invalidationY != null && invalidationY >= 0 && invalidationY <= h) {
+          ctx.beginPath();
+          ctx.moveTo(lastX, invalidationY);
+          ctx.lineTo(w - axisWidth, invalidationY);
+          ctx.strokeStyle = 'rgba(239,68,68,.75)';
+          ctx.lineWidth = 1.4;
+          ctx.setLineDash([4, 4]);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          badges.push({
+            id: 'elliott-ai-invalidation',
+            text: `Invalidation $${fmt(aiPath.invalidation, unit)}`,
+            color: '#fb7185',
+            y: invalidationY,
+            priority: 8,
+            info: {
+              source: 'Elliott AI Invalidation',
+              price: aiPath.invalidation,
+              time: last?.t || '',
+              detail: aiPath.scenario,
+            },
+          });
+        }
+      }
+      ctx.restore();
+    }
+
+    if (layers.harmonic) {
+      ctx.save();
+      ctx.lineWidth = 1.4;
+      ctx.setLineDash([6, 4]);
+      for (const pattern of harmonics.patterns) {
+        const color = pattern.direction === 'bull' ? '#FACC15' : '#60a5fa';
+        const points = [pattern.points.X, pattern.points.A, pattern.points.B, pattern.points.C, pattern.points.D];
+        ctx.beginPath();
+        let started = false;
+        for (const point of points) {
+          const x = xOf(point.index);
+          const y = yOf(point.price);
+          if (x == null || y == null || !inView(x)) { started = false; continue; }
+          if (!started) { ctx.moveTo(x, y); started = true; } else ctx.lineTo(x, y);
+        }
+        ctx.strokeStyle = color;
+        ctx.stroke();
+        const dX = xOf(pattern.points.D.index);
+        const przTop = yOf(pattern.prz.high);
+        const przBottom = yOf(pattern.prz.low);
+        if (dX != null && przTop != null && przBottom != null) {
+          ctx.fillStyle = pattern.direction === 'bull' ? 'rgba(240,185,48,.07)' : 'rgba(96,165,250,.07)';
+          ctx.fillRect(dX, Math.min(przTop, przBottom), Math.max(0, w - axisWidth - dX), Math.abs(przBottom - przTop));
+        }
+        const mid = (pattern.prz.low + pattern.prz.high) / 2;
+        badges.push({
+          id: `harmonic-${pattern.id}`,
+          text: `${pattern.name} PRZ $${fmt(mid, unit)}`,
+          color,
+          y: yOf(mid) ?? -999,
+          x: dX ?? undefined,
+          anchor: 'left',
+          priority: 8,
+          info: {
+            source: `${pattern.name} PRZ`,
+            price: mid,
+            time: bars[pattern.points.D.index]?.t || '',
+            detail: `${pattern.direction} · score ${pattern.score} · ${pattern.completed ? 'complete' : 'pending'}`,
+          },
+        });
+      }
+      // Auto TP1/TP2/SL + long-term PRZ box on the highest-ranked nested patterns.
+      ctx.setLineDash([3, 4]);
+      ctx.globalAlpha = 0.85;
+      for (const pattern of harmonics.patterns.slice(0, 4)) {
+        const startX = xOf(pattern.points.D.index);
+        const endX = w - axisWidth - 4;
+        const przTop = yOf(pattern.prz.high);
+        const przBottom = yOf(pattern.prz.low);
+        if (startX == null || startX > endX || przTop == null || przBottom == null) continue;
+        ctx.strokeStyle = pattern.direction === 'bull' ? 'rgba(245,158,11,.55)' : 'rgba(96,165,250,.55)';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(startX, Math.min(przTop, przBottom), Math.max(0, endX - startX), Math.abs(przBottom - przTop));
+        const levels = [
+          { label: 'TP1', price: pattern.tp1, color: '#34d399' },
+          { label: 'TP2', price: pattern.tp2, color: '#22d3ee' },
+          { label: 'SL', price: pattern.sl, color: '#fb7185' },
+        ];
+        for (const level of levels) {
+          const y = yOf(level.price);
+          if (y == null || y < 12 || y > h - 12) continue;
+          ctx.beginPath();
+          ctx.moveTo(startX, y);
+          ctx.lineTo(endX, y);
+          ctx.strokeStyle = level.color;
+          ctx.stroke();
+          badges.push({
+            id: `harmonic-${pattern.id}-${level.label}`,
+            text: `${level.label} $${fmt(level.price, unit)}`,
+            color: level.color,
+            y,
+            x: endX,
+            anchor: 'right',
+            priority: 9,
+            info: {
+              source: `${pattern.name} ${level.label}`,
+              price: level.price,
+              time: bars[pattern.points.D.index]?.t || '',
+              detail: `scale ${pattern.scale} · ${pattern.direction} · ${pattern.name}`,
+            },
+          });
+        }
+        badges.push({
+          id: `harmonic-${pattern.id}-lt-prz`,
+          text: `LT PRZ $${fmt((pattern.prz.low + pattern.prz.high) / 2, unit)}`,
+          color: pattern.direction === 'bull' ? '#F59E0B' : '#60a5fa',
+          y: (przTop + przBottom) / 2,
+          x: endX,
+          anchor: 'right',
+          priority: 7,
+          info: {
+            source: `${pattern.name} long-term PRZ`,
+            price: (pattern.prz.low + pattern.prz.high) / 2,
+            time: bars[pattern.points.D.index]?.t || '',
+            detail: `scale ${pattern.scale} · future projection`,
+          },
+        });
+      }
+      ctx.globalAlpha = 1;
+      ctx.setLineDash([]);
+      ctx.restore();
+    }
+
+    if (layers.liquidity) {
+      ctx.save();
+      for (const pool of liquidityData.pools) {
+        const top = yOf(pool.top);
+        const bottom = yOf(pool.bottom);
+        const priceY = yOf(pool.price);
+        if (top == null || bottom == null || priceY == null) continue;
+        const color = pool.side === 'BSL' ? '#3b82f6' : '#ef4444';
+        ctx.fillStyle = pool.side === 'BSL' ? 'rgba(59,130,246,.10)' : 'rgba(239,68,68,.10)';
+        ctx.fillRect(0, Math.min(top, bottom), w - axisWidth, Math.max(1, Math.abs(bottom - top)));
+        ctx.beginPath();
+        ctx.moveTo(0, priceY);
+        ctx.lineTo(w - axisWidth, priceY);
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 1;
+        ctx.setLineDash([4, 4]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        const lastIndex = pool.indices[pool.indices.length - 1];
+        badges.push({
+          id: `liquidity-${pool.id}`,
+          text: `${pool.side} $${fmt(pool.price, unit)}`,
+          color,
+          y: priceY,
+          x: lastIndex != null && lastIndex < bars.length ? xOf(lastIndex) ?? undefined : undefined,
+          anchor: 'left',
+          priority: 7,
+          info: {
+            source: `${pool.side} pool`,
+            price: pool.price,
+            time: lastIndex != null ? bars[lastIndex]?.t || pool.time : pool.time || last?.t || '',
+            detail: `${pool.source} · strength ${pool.strength.toFixed(1)}`,
+          },
+        });
+      }
+      for (const level of liquidityData.ironclad) {
+        const y = yOf(level.price);
+        if (y == null || y < 0 || y > h) continue;
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(w - axisWidth, y);
+        ctx.strokeStyle = level.type === 'SUPPORT' ? 'rgba(250,204,21,.85)' : 'rgba(250,204,21,.65)';
+        ctx.lineWidth = 2.4;
+        ctx.setLineDash([9, 5]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        badges.push({
+          id: `ironclad-${level.id}`,
+          text: `Ironclad S/R $${fmt(level.price, unit)}`,
+          color: '#FACC15',
+          y,
+          anchor: 'left',
+          priority: 8,
+          info: {
+            source: `Ironclad ${level.type}`,
+            price: level.price,
+            time: level.time || last?.t || '',
+            detail: `${level.touches} touches · ${level.sources.join(', ')}`,
+          },
+        });
+      }
+      ctx.restore();
+    }
+
+    if (layers.manipulation) {
+      ctx.save();
+      ctx.font = 'bold 13px Tahoma, Arial';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      for (const event of liquidityData.manipulations) {
+        if (event.index < from || event.index > to || event.index >= bars.length) continue;
+        const x = xOf(event.index);
+        const y = yOf(event.price);
+        if (x == null || y == null || !inView(x)) continue;
+        const fake = event.type === 'MANIPULATION';
+        const color = fake ? '#fb7185' : '#34d399';
+        ctx.fillStyle = color;
+        ctx.fillText(event.direction === 'bull' ? '▲' : '▼', x, y);
+        badges.push({
+          id: `manipulation-${event.id}`,
+          text: `${fake ? '⚠️ FAKEOUT' : '✅ BREAKOUT'} $${fmt(event.price, unit)}`,
+          color,
+          y,
+          x,
+          anchor: 'left',
+          priority: 11,
+          info: {
+            source: `${event.trap} · ${event.type}`,
+            price: event.price,
+            time: bars[event.index]?.t || event.time || '',
+            detail: event.detail,
+          },
+        });
+      }
+      ctx.restore();
+    }
+
+    if (autoScan?.signals?.length) {
+      const sameSymbol = autoScan.signals.filter((signal) => signal.symbol === symbol);
+      const signals = (sameSymbol.length ? sameSymbol : autoScan.signals).slice(0, 8);
+      const lastX = xOf(displayBars.length - 1) ?? w - axisWidth - 120;
+      const gap = Math.max(40, (w - axisWidth - lastX) * 0.8);
+      const lastPrice = displayBars[displayBars.length - 1]?.c ?? last?.c ?? 0;
+      const lastPriceY = yOf(lastPrice);
+      const goldGradient = ctx.createLinearGradient(Math.max(0, lastX), 0, Math.max(0, w - axisWidth), 0);
+      goldGradient.addColorStop(0, 'rgba(250,204,21,.95)');
+      goldGradient.addColorStop(1, 'rgba(56,189,248,.9)');
+      ctx.save();
+      for (let idx = 0; idx < signals.length; idx++) {
+        const signal = signals[idx];
+        const x = lastX + gap * (0.12 + idx * 0.11);
+        const y = yOf(signal.price);
+        if (!Number.isFinite(x) || y == null || !Number.isFinite(y) || y < 18 || y > h - 18) continue;
+
+        if (lastPriceY != null && Number.isFinite(lastPriceY)) {
+          ctx.beginPath();
+          ctx.moveTo(lastX, lastPriceY);
+          ctx.lineTo(x, y);
+          ctx.strokeStyle = 'rgba(250,204,21,.42)';
+          ctx.lineWidth = 1;
+          ctx.setLineDash([3, 5]);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
+
+        ctx.save();
+        ctx.shadowColor = 'rgba(34,211,238,.9)';
+        ctx.shadowBlur = 10;
+        ctx.beginPath();
+        ctx.arc(x, y, 11, 0, Math.PI * 2);
+        ctx.strokeStyle = goldGradient;
+        ctx.lineWidth = 1.6;
+        ctx.setLineDash([5, 4]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.shadowColor = 'rgba(56,189,248,.95)';
+        ctx.shadowBlur = 7;
+        ctx.beginPath();
+        ctx.arc(x, y, 6, 0, Math.PI * 2);
+        ctx.strokeStyle = 'rgba(56,189,248,.95)';
+        ctx.lineWidth = 1.2;
+        ctx.setLineDash([3, 3]);
+        ctx.stroke();
+        ctx.restore();
+        ctx.setLineDash([]);
+        ringsDrawn++;
+
+        badges.push({
+          id: `auto-scan-${signal.id}`,
+          text: `AI LINK ${signal.probability}% $${fmt(signal.price, unit)}`,
+          color: '#FACC15',
+          y,
+          x,
+          anchor: 'left',
+          priority: 13,
+          info: {
+            source: `Auto-Scan ${signal.school}`,
+            price: signal.price,
+            time: signal.timeWindow,
+            detail: signal.label,
+          },
+        });
+      }
+      ctx.restore();
+    }
+
+    if (cfg.projectionYears > 0) {
+      const lastX = xOf(bars.length - 1);
+      if (lastX != null) {
+        let spacing = 7;
+        try { spacing = ts.options().barSpacing || 7; } catch { spacing = 7; }
+        const startX = lastX + spacing;
+        const endX = Math.min(w + 40, startX + spacing * cfg.projectionYears * 252);
+        ctx.fillStyle = 'rgba(240,185,48,.035)';
+        ctx.fillRect(startX, 0, endX - startX, h);
+        ctx.strokeStyle = 'rgba(240,185,48,.18)';
+        ctx.strokeRect(startX, 0, endX - startX, h);
+      }
+    }
+
+    if (target && Number.isFinite(target.price) && target.price > 0) {
+      const targetY = yOf(target.price);
+      if (targetY != null && targetY > 4 && targetY < h - 4) {
+        const label = `🎯 ${target.symbol} ${target.frame}`;
+        ctx.save();
+        ctx.fillStyle = 'rgba(250,204,21,.08)';
+        ctx.fillRect(0, targetY - 10, Math.max(0, w - axisWidth), 20);
+        ctx.beginPath();
+        ctx.moveTo(6, targetY);
+        ctx.lineTo(w - axisWidth - 6, targetY);
+        ctx.strokeStyle = '#FACC15';
+        ctx.lineWidth = 2;
+        ctx.shadowColor = 'rgba(250,204,21,.9)';
+        ctx.shadowBlur = 12;
+        ctx.stroke();
+        ctx.setLineDash([5, 4]);
+        ctx.beginPath();
+        ctx.moveTo(6, targetY - 7);
+        ctx.lineTo(w - axisWidth - 6, targetY - 7);
+        ctx.moveTo(6, targetY + 7);
+        ctx.lineTo(w - axisWidth - 6, targetY + 7);
+        ctx.strokeStyle = 'rgba(254,240,138,.55)';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.font = 'bold 11px Tahoma, Arial';
+        ctx.textAlign = 'left';
+        const labelW = ctx.measureText(label).width + 14;
+        const labelX = Math.max(6, w - axisWidth - labelW - 8);
+        ctx.fillStyle = 'rgba(7,10,22,.94)';
+        ctx.fillRect(labelX, Math.max(2, targetY - 22), labelW, 17);
+        ctx.fillStyle = '#FDE68A';
+        ctx.fillText(label, labelX + 7, Math.max(2, targetY - 22) + 12);
+        ctx.restore();
+      }
+    }
+
+    let confluenceCount = 0;
+    if (layers.gpl && layers.orderBlocks) {
+      const smcPrices: number[] = [];
+      for (const ob of activeObs) smcPrices.push((ob.top + ob.bottom) / 2);
+      if (layers.fvg) for (const gap of activeFvgs) smcPrices.push((gap.top + gap.bottom) / 2);
+      const gplPrices = aspectLines.map((line) => line.price);
+      const sq9Prices = renderSq9Pivots.flatMap((p) => sq9Levels(p.price, gannCfg).map((level) => level.price));
+      const confluenceSeen = new Set<string>();
+      for (let i = 0; i < smcPrices.length; i++) {
+        const price = smcPrices[i];
+        if (!Number.isFinite(price) || price <= 0) continue;
+        const key = price.toFixed(4);
+        if (confluenceSeen.has(key)) continue;
+        confluenceSeen.add(key);
+        const tolerance = Math.abs(price) * 0.003;
+        const hasGpl = gplPrices.some((v) => Math.abs(v - price) <= tolerance);
+        const hasSq9 = sq9Prices.some((v) => Math.abs(v - price) <= tolerance);
+        if (!hasGpl || !hasSq9) continue;
+        badges.push({
+          id: `confluence-${i}`,
+          text: `★ Gann Confluence $${fmt(price, unit)}`,
+          color: '#FACC15',
+          y: yOf(price) ?? -999,
+          priority: 12,
+          info: { source: '★ Gann Confluence', price, time: last?.t || '', detail: 'Gann + SMC confluence' },
+        });
+        confluenceCount++;
+      }
+    }
+
+    const lastY = yOf(bars[bars.length - 1].c);
+    if (countdownRef.current) {
+      countdownRef.current.style.top = `${Math.max(4, Math.min(h - 28, (lastY ?? 8) + 6))}px`;
+    }
+
+    const root = canvas.parentElement;
+
+    if (gannCfg.showMacd && macd.histogram.length) {
+      const paneH = Math.max(70, Math.round(h * 0.2));
+      const top = h - paneH;
+      ctx.fillStyle = 'rgba(7,10,22,.82)';
+      ctx.fillRect(0, top, w, paneH);
+      ctx.strokeStyle = 'rgba(250,204,21,.25)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(0, top + 0.5);
+      ctx.lineTo(w, top + 0.5);
+      ctx.stroke();
+
+      let start = Math.max(0, from);
+      let end = Math.min(to, bars.length - 1, macd.histogram.length - 1);
+      if (end - start > 200) start = end - 200;
+      let maxAbs = 0;
+      for (let i = start; i <= end; i++) {
+        for (const value of [macd.histogram[i], macd.macd[i], macd.signal[i]]) {
+          if (Number.isFinite(value)) maxAbs = Math.max(maxAbs, Math.abs(value));
+        }
+      }
+      if (!maxAbs) maxAbs = 1;
+      const center = top + paneH / 2;
+      const scale = (paneH / 2 - 8) / maxAbs;
+      const previousFont = ctx.font;
+      const previousAlign = ctx.textAlign;
+
+      let barSpacing = 7;
+      try { barSpacing = ts.options().barSpacing || 7; } catch { barSpacing = 7; }
+      const barW = Math.max(2, barSpacing * 0.6);
+      let count = 0;
+      for (let i = start; i <= end; i++) {
+        const x = xOf(i);
+        const value = macd.histogram[i];
+        if (x == null || !inView(x) || !Number.isFinite(value)) continue;
+        const y = center - value * scale;
+        ctx.fillStyle = value >= 0 ? 'rgba(38,166,154,.7)' : 'rgba(239,83,80,.7)';
+        ctx.fillRect(x - barW / 2, Math.min(center, y), barW, Math.abs(y - center));
+        count++;
+      }
+
+      ctx.beginPath();
+      let started = false;
+      for (let i = start; i <= end; i++) {
+        const x = xOf(i);
+        const value = macd.signal[i];
+        if (x == null || !inView(x) || !Number.isFinite(value)) { started = false; continue; }
+        const y = center - value * scale;
+        if (!started) { ctx.moveTo(x, y); started = true; } else ctx.lineTo(x, y);
+      }
+      ctx.strokeStyle = 'rgba(250,204,21,.8)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+
+      ctx.fillStyle = 'rgba(250,204,21,.6)';
+      ctx.font = '10px sans-serif';
+      ctx.textAlign = 'left';
+      ctx.fillText('MACD 12 26 9', 8, top + 12);
+      ctx.font = previousFont;
+      ctx.textAlign = previousAlign;
+      root?.setAttribute('data-macd-bars', String(count));
+    } else {
+      root?.setAttribute('data-macd-bars', '0');
+    }
+
+    const signalSources = new Set<string | undefined>([
+      'BOS', 'CHoCH', 'Supply OB', 'Demand OB', 'FVG', 'EQH', 'EQL', 'Strong High', 'Strong Low',
+    ]);
+    const signalBadges = badges.filter((badge) => signalSources.has(badge.info?.source) || String(badge.id).startsWith('manipulation-'));
+    const signalSet = new Set(signalBadges);
+    signalBadges.sort((a, b) => {
+      if (a.x == null && b.x != null) return 1;
+      if (a.x != null && b.x == null) return -1;
+      return (b.x ?? 0) - (a.x ?? 0);
+    });
+    const keptIds = new Set(signalBadges.slice(0, 3).map((badge) => badge.id));
+    const visibleBadges = badges.filter((b) => !signalSet.has(b) || keptIds.has(b.id));
+
+    const placed = placeBadges(ctx, visibleBadges, { width: w, height: h, axisWidth, minGapPx: 18 });
+    ctx.font = '11px Tahoma, Arial';
+    placedBadgesRef.current = placed.map((item, i) => {
+      const pillW = Math.ceil(ctx.measureText(item.text).width) + 18;
+      const baseX = typeof item.x === 'number' && Number.isFinite(item.x)
+        ? item.anchor === 'center' ? item.x - pillW / 2 : item.anchor === 'right' ? item.x - pillW : item.x + 6
+        : w - axisWidth - 10 - pillW;
+      const drawX = Math.max(4, Math.min(w - axisWidth - 10 - pillW, baseX));
+      return { x: drawX, y: placed[i].drawnY, text: placed[i].text, info: placed[i].info };
+    });
+    root?.setAttribute('data-badges', String(placed.length));
+    root?.setAttribute('data-badge-candidates', String(visibleBadges.length));
+    root?.setAttribute('data-badge-texts', JSON.stringify(visibleBadges.map((b) => b.text)));
+    root?.setAttribute('data-signal-badges', String(signalBadges.length));
+    root?.setAttribute('data-signal-badges-visible', String(keptIds.size));
+    root?.setAttribute('data-badge-capped', String(signalBadges.length - keptIds.size));
+    root?.setAttribute('data-active-modes', activeModes.map((mode) => mode.key).join(','));
+    root?.setAttribute('data-cycle-zero-count', String(aspectLines.filter((l) => l.cycles === 0).length));
+    root?.setAttribute('data-autoscale-null', 'true');
+    root?.setAttribute('data-axis-sample', aspectLines[0] ? String(aspectLines[0].price) : '');
+    root?.setAttribute('data-smc-events', String(smc.events.length));
+    root?.setAttribute('data-smc-obs', String(smc.orderBlocks.length));
+    root?.setAttribute('data-smc-fvgs', String(smc.fvgs.length));
+    root?.setAttribute('data-smc-zones', JSON.stringify({ obs: activeObs.length, fvgs: activeFvgs.length }));
+    root?.setAttribute('data-smc-badges', String(smc.events.length + activeObs.length + activeFvgs.length + smc.equalLevels.length + smc.strengthLevels.length));
+    root?.setAttribute('data-profile-lines', String(profileLineCount));
+    root?.setAttribute('data-delta-big-trades', String(drawnBigTrades));
+    root?.setAttribute('data-sweep-badges', String(drawnSweeps));
+    root?.setAttribute('data-replay-enabled', orderFlow.replay.enabled ? 'true' : 'false');
+    root?.setAttribute('data-replay-index', String(replayIndex ?? bars.length - 1));
+    root?.setAttribute('data-flow-alert', flowAlert);
+    const aspectKeys = aspectLines.map((line) => `${line.modeKey}-${line.planet}-${Math.round(line.price * 100)}`);
+    root?.setAttribute('data-active-pairs', String(cfg.activePairs.length));
+    root?.setAttribute('data-visible-from', visibleRef.current ? String(visibleRef.current.from) : '');
+    root?.setAttribute('data-cycle-span', String(cycleSpan(unit)));
+    root?.setAttribute('data-active-cycle', String(cycleOffset));
+    root?.setAttribute('data-unit', String(unit));
+    root?.setAttribute('data-duplicate-badges', String(aspectKeys.length - new Set(aspectKeys).size));
+    root?.setAttribute('data-show-sq9', String(gannCfg.showSq9));
+    root?.setAttribute('data-gann-pivot', pivot ? fmt(pivot.price, unit) : '');
+    root?.setAttribute('data-gann-fan-rays', String(fanRays.length));
+    root?.setAttribute('data-sq9-levels', String(renderSq9Pivots.reduce((sum, p) => sum + sq9Levels(p.price, gannCfg).length, 0)));
+    root?.setAttribute('data-gann-direction', fanRays[0]?.direction || '');
+    root?.setAttribute('data-older-loads', String(olderLoads));
+    root?.setAttribute('data-bar-count', String(bars.length));
+    root?.setAttribute('data-sq9-pivots', String(renderSq9Pivots.length));
+    root?.setAttribute('data-confluence', String(confluenceCount));
+    root?.setAttribute('data-countdown', countdownText(frame));
+    root?.setAttribute('data-inspector', inspector ? 'true' : 'false');
+    root?.setAttribute('data-inspector-source', inspector?.badge?.source || inspector?.line?.planet || '');
+    const visibleLineY = aspectLines
+      .map((line) => yOf(line.price))
+      .find((y): y is number => y != null && y > 24 && y < (canvasRef.current?.clientHeight || 600) - 24);
+    root?.setAttribute('data-inspector-target-y', String(visibleLineY ?? 0));
+    root?.setAttribute('data-elliott-sequences', String(elliott.sequences.length));
+    root?.setAttribute('data-elliott-structures', JSON.stringify(elliott.sequences.map((s) => s.structure)));
+    root?.setAttribute('data-elliott-ai-path', String(Boolean(elliott.aiPath?.active)));
+    root?.setAttribute('data-elliott-path-points', String(elliott.aiPath?.path.length || 0));
+    root?.setAttribute('data-elliott-invalidation', String(elliott.aiPath?.invalidation || 0));
+    root?.setAttribute('data-elliott-scenario', elliott.aiPath?.scenario || '');
+    root?.setAttribute('data-harmonic-patterns', String(harmonics.patterns.length));
+    root?.setAttribute('data-harmonic-names', JSON.stringify(harmonics.patterns.map((p) => p.name)));
+    root?.setAttribute('data-harmonic-types', JSON.stringify([...new Set(harmonics.patterns.map((p) => p.name))]));
+    root?.setAttribute('data-liquidity-pools', String(liquidityData.pools.length));
+    root?.setAttribute('data-ironclad-levels', String(liquidityData.ironclad.length));
+    root?.setAttribute('data-manipulations', String(liquidityData.manipulations.length));
+    root?.setAttribute('data-manipulation-traps', JSON.stringify([...new Set(liquidityData.manipulations.map((event) => event.trap))]));
+    root?.setAttribute('data-ai-setups', String(mergedSetups.length));
+    root?.setAttribute('data-ai-probabilities', JSON.stringify(mergedSetups.map((s) => s.probability)));
+    root?.setAttribute('data-ai-top', String(mergedSetups[0]?.probability || 0));
+    root?.setAttribute('data-autoscan-signals', String(autoScan?.signals.length || 0));
+    root?.setAttribute('data-autoscan-top', String(autoScan?.topProbability || 0));
+    root?.setAttribute('data-autoscan-rings', String(ringsDrawn));
+    root?.setAttribute('data-institutional-hits', String(institutionalCounts.total));
+    root?.setAttribute('data-smt-count', String(institutionalCounts.smt));
+    root?.setAttribute('data-amd-count', String(institutionalCounts.amd));
+    root?.setAttribute('data-unicorn-count', String(institutionalCounts.unicorn));
+
+    ctx.restore();
+  }, [bars, frame, mode, cfg, smcCfg, gannCfg, layers, ephemeris, aspectLines, smc, pivot, fanRays, renderSq9Pivots, unit, visibleRange, olderLoads, tick, macd, gannCfg.showMacd, inspector, orderFlow, profiles, deltaData, sweeps, replayIndex, flowAlert, displayBars, elliott, harmonics, liquidityData, mergedSetups, advanced, market, autoScan, institutionalCounts, target]);
+
+  drawRef.current = draw;
+  useEffect(() => { requestAnimationFrame(draw); }, [draw, ready]);
+
+  const handleCanvasClick = (event: React.MouseEvent<HTMLCanvasElement>) => {
+    const picking = gannPicker === 'sq9' || gannPicker === 'fan';
+    if (!picking && !pivotPicker && gannCfg.pivotMode !== 'manual') return;
+    if (!chartRef.current || !candleRef.current || !bars.length) return;
+    const rect = event.currentTarget.getBoundingClientRect();
+    const x = event.clientX - rect.left;
+    const y = event.clientY - rect.top;
+    const logical = chartRef.current.timeScale().coordinateToLogical(x);
+    const price = candleRef.current.coordinateToPrice(y);
+    if (logical == null || price == null) return;
+    const index = Math.max(0, Math.min(bars.length - 1, Math.round(logical)));
+    const bar = bars[index];
+    if (picking) {
+      const highY = candleRef.current.priceToCoordinate(bar.h);
+      const lowY = candleRef.current.priceToCoordinate(bar.l);
+      const highDist = highY == null ? Infinity : Math.abs(y - highY);
+      const lowDist = lowY == null ? Infinity : Math.abs(y - lowY);
+      // A click nearer the high snaps to a ▼ (LOW) pivot; nearer the low snaps to a ▲ (HIGH) pivot.
+      const snappedPrice = highDist <= lowDist ? bar.h : bar.l;
+      const pivotData: ManualPivot = { index, time: bar.t, ts: bar.ts, price: snappedPrice };
+      if (gannPicker === 'sq9') onAddSq9Pivot(pivotData);
+      else onAddFanPivot(pivotData);
+      return;
+    }
+    onManualPivot({ index, time: bar.t, ts: bar.ts, price });
+  };
+
+  const zoom = useCallback((dir: 'in' | 'out') => {
+    const ts = chartRef.current?.timeScale();
+    if (!ts) return;
+    let zoomed = false;
+    try {
+      if (dir === 'in') { ts.zoomIn(); zoomed = true; }
+      else { ts.zoomOut(); zoomed = true; }
+    } catch { /* fall back to a logical range adjustment */ }
+    if (!zoomed) {
+      try {
+        const range = ts.getVisibleLogicalRange();
+        if (range) {
+          const mid = (range.from + range.to) / 2;
+          const factor = dir === 'in' ? 0.8 : 1.25;
+          const half = ((range.to - range.from) / 2) * factor;
+          ts.setVisibleLogicalRange({ from: mid - half, to: mid + half });
+        }
+      } catch { /* keep the current view */ }
+    }
+    requestAnimationFrame(() => drawRef.current());
+  }, []);
+
+  useEffect(() => {
+    if (!target || !Number.isFinite(target.token)) return;
+    if (targetTokenRef.current === target.token) return;
+    const chart = chartRef.current;
+    if (!ready || !chart || !bars.length) return;
+    targetTokenRef.current = target.token;
+    const index = Math.max(0, Math.min(bars.length - 1, target.index ?? bars.length - 1));
+    try {
+      const ts = chart.timeScale();
+      let barSpacing = 7;
+      try { barSpacing = Number(ts.options()?.barSpacing) || 7; } catch { barSpacing = 7; }
+      const width = Math.max(320, boxRef.current?.clientWidth || 800);
+      const span = Math.max(8, Math.min(140, Math.round(width / Math.max(3, barSpacing))));
+      const range = { from: index - Math.round(span * 0.4), to: index + Math.round(span * 0.7) };
+      ts.setVisibleLogicalRange(range);
+      visibleRef.current = range;
+      setVisibleRange(range);
+    } catch { /* keep the current view */ }
+    requestAnimationFrame(() => drawRef.current());
+  }, [target?.token, target?.index, ready, bars.length]);
+
+  useEffect(() => {
+    const firstRun = !autoAnchorMountedRef.current;
+    autoAnchorMountedRef.current = true;
+    if (firstRun || !autoAnchorSeq) return;
+    const current = barsRef.current;
+    if (!current.length) return;
+    const from = Math.max(0, Math.min(current.length - 1, Math.floor(visibleRef.current?.from ?? 0)));
+    const to = Math.max(from, Math.min(current.length - 1, Math.ceil(visibleRef.current?.to ?? current.length - 1)));
+    const anchors = autoAnchorPivots(current, from, to);
+    if (!anchors) return;
+    const { kind, onAddSq9Pivot: addSq9, onAddFanPivot: addFan } = autoAnchorRef.current;
+    if (kind === 'sq9') {
+      addSq9({ ...anchors.high, mark: 'HIGH' } as ManualPivot, true);
+      addSq9({ ...anchors.low, mark: 'LOW' } as ManualPivot, true);
+    } else if (kind === 'fan') {
+      addFan({ ...anchors.high, mark: 'HIGH' } as ManualPivot, true);
+      addFan({ ...anchors.low, mark: 'LOW' } as ManualPivot, true);
+    }
+  }, [autoAnchorSeq]);
+
+  const badgeInspectorTime = inspector?.badge ? (() => {
+    const parsed = Date.parse(inspector.badge.time) / 1000;
+    return formatChartTime(parsed) || inspector.badge.time;
+  })() : '';
+
+  return (
+    <div
+      className="relative h-full w-full overflow-hidden bg-ink"
+      dir="ltr"
+      data-chart-target={target ? target.id : ''}
+      data-scan-stage="2"
+      data-history-page-size="1000"
+      data-ai-fusion-count={fusionSetups.length}
+      data-institutional-hits={institutionalCounts.total}
+      data-smt-count={institutionalCounts.smt}
+      data-amd-count={institutionalCounts.amd}
+      data-unicorn-count={institutionalCounts.unicorn}
+    >
+      <div ref={boxRef} className="absolute inset-0" />
+      <canvas
+        ref={canvasRef}
+        onClick={handleCanvasClick}
+        className={`absolute inset-0 z-10 ${pivotPicker || gannPicker || gannCfg.pivotMode === 'manual' ? 'cursor-crosshair' : 'pointer-events-none'}`}
+      />
+      <div
+        ref={countdownRef}
+        translate="no"
+        data-countdown={countdown}
+        className="pointer-events-none absolute right-2 z-20 rounded border border-gold/40 bg-panel/90 px-1.5 py-0.5 text-[10px] font-mono text-gold"
+        style={{ top: 4 }}
+      >
+        {countdown}
+      </div>
+      {institutionalHits.length > 0 && (
+        <div
+          data-institution-strip="true"
+          dir="ltr"
+          translate="no"
+          className="pointer-events-none absolute left-2 top-1 z-20 flex max-w-[70%] flex-wrap gap-1"
+        >
+          {institutionalHits.slice(0, 3).map((signal, index) => (
+            <span
+              key={`${signal.id}-${index}`}
+              data-institutional-chip={String(signal.module ?? '')}
+              className="rounded border border-gold/50 bg-panel/85 px-1.5 py-0.5 text-[9px] font-bold text-gold shadow-[0_0_8px_rgba(240,185,48,.2)]"
+            >
+              {String(signal.moduleLabel ?? signal.title ?? signal.module ?? '')} · {signal.probability}%
+            </span>
+          ))}
+        </div>
+      )}
+      {orderFlow.delta.enabled && orderFlow.delta.netDeltaBar && (
+        <div data-delta-bar="true" className="pointer-events-none absolute bottom-6 left-2 z-20 w-44 rounded-md border border-line bg-panel/90 p-1.5 text-[9px]" translate="no">
+          <div className="mb-1 flex justify-between text-slate-400"><span>BUY {deltaData.buyPct.toFixed(0)}%</span><span>NET {deltaData.net >= 0 ? '+' : ''}{fmt(deltaData.net, unit)}</span><span>SELL {deltaData.sellPct.toFixed(0)}%</span></div>
+          <div className="flex h-1.5 overflow-hidden rounded">
+            <div className="bg-emerald-500" style={{ width: `${deltaData.buyPct}%` }} />
+            <div className="bg-rose-500" style={{ width: `${deltaData.sellPct}%` }} />
+          </div>
+        </div>
+      )}
+      {flowAlert && (
+        <div
+          dir="ltr"
+          data-flow-alert-toast="true"
+          translate="no"
+          className="pointer-events-none absolute right-10 top-14 z-30 rounded-md border border-gold/60 bg-panel/95 px-2 py-1 text-[11px] font-bold text-gold shadow-lg"
+        >
+          {flowAlert}
+        </div>
+      )}
+      {orderFlow.replay.enabled && (
+        <div
+          dir="ltr"
+          data-replay-bar="true"
+          className="absolute bottom-16 left-1/2 z-30 flex -translate-x-1/2 items-center gap-1 rounded-lg border border-line bg-panel/95 px-2 py-1.5 text-[10px] text-slate-200 shadow-xl"
+        >
+          <button
+            type="button"
+            data-replay="play"
+            aria-label={replayPlaying ? t('flow.pause') : t('flow.play')}
+            title={replayPlaying ? t('flow.pause') : t('flow.play')}
+            onClick={() => setReplayPlaying((v) => !v)}
+            className="flex h-6 min-w-6 items-center justify-center rounded border border-line px-1 text-slate-100 hover:border-gold hover:text-gold"
+          >
+            {replayPlaying ? '⏸' : '▶'}
+          </button>
+          <button
+            type="button"
+            data-replay="next"
+            aria-label={t('flow.next')}
+            title={t('flow.next')}
+            onClick={() => setReplayIndex((v) => Math.max(0, Math.min(bars.length - 1, (v ?? bars.length - 1) + 1)))}
+            className="flex h-6 min-w-6 items-center justify-center rounded border border-line px-1 text-slate-100 hover:border-gold hover:text-gold"
+            translate="no"
+          >
+            +1
+          </button>
+          {[1, 2, 5, 10].map((n) => (
+            <button
+              key={n}
+              type="button"
+              data-replay={`speed-${n}`}
+              aria-pressed={replaySpeed === n}
+              onClick={() => setReplaySpeed(n)}
+              className={`flex h-6 min-w-7 items-center justify-center rounded border px-1 hover:border-gold hover:text-gold ${replaySpeed === n ? 'border-gold text-gold' : 'border-line text-slate-400'}`}
+              translate="no"
+            >
+              {n}x
+            </button>
+          ))}
+          <button
+            type="button"
+            data-replay="exit"
+            aria-label={t('flow.exit')}
+            title={t('flow.exit')}
+            onClick={() => onReplayExit?.()}
+            className="flex h-6 min-w-6 items-center justify-center rounded border border-line px-1 text-slate-400 hover:border-gold hover:text-gold"
+          >
+            ✕
+          </button>
+          <span className="hidden text-slate-500 sm:inline" translate="no">{t('flow.replayHint')}</span>
+        </div>
+      )}
+      {inspector && (
+        <div
+          dir="ltr"
+          data-inspector="true"
+          className="absolute right-10 top-16 z-30 w-64 rounded-xl border border-gold/40 bg-panel/95 p-3 text-[10px] shadow-2xl"
+        >
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <span className="font-bold text-gold">{t('inspector.title')}</span>
+            <button
+              type="button"
+              aria-label={t('inspector.close')}
+              onClick={() => setInspector(null)}
+              className="flex min-h-7 min-w-7 items-center justify-center rounded text-slate-400 hover:text-gold"
+            >
+              ✕
+            </button>
+          </div>
+          {inspector.badge ? (
+            <>
+              <div className="mb-2 border-b border-line pb-2 text-gold">
+                <span translate="no">{inspector.badge.source}</span>
+                <span translate="no"> · ${fmt(inspector.badge.price, unit)}</span>
+              </div>
+              <div className="space-y-1 text-slate-300">
+                <div>
+                  <span className="text-slate-500">Δ%: </span>
+                  <span translate="no" className={inspector.distance >= 0 ? 'text-emerald-400' : 'text-rose-400'}>{`${inspector.distance >= 0 ? '+' : ''}${inspector.distance.toFixed(2)}%`}</span>
+                </div>
+                <div>
+                  <span className="text-slate-500">Time: </span>
+                  <span translate="no">{badgeInspectorTime}</span>
+                </div>
+                <div>
+                  <span className="text-slate-500">Detail: </span>
+                  <span translate="no" className="break-words">{inspector.badge.detail}</span>
+                </div>
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="mb-2 border-b border-line pb-2" style={{ color: inspector.line.color }}>
+                <span translate="no">{`${inspector.line.retrograde ? 'R:' : ''}${inspector.line.name}`}</span>
+                <span className="text-slate-400"> · {inspector.line.aspect}</span>
+                <span translate="no"> · ${inspector.line.price.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+              </div>
+              <div className="space-y-1 text-slate-300">
+                <div>
+                  <span className="text-slate-500">{t('inspector.degree')}: </span>
+                  <span translate="no">{`${inspector.degInSign.toFixed(2)}° ${inspector.sign} (${inspector.lon.toFixed(2)}°)`}</span>
+                </div>
+                <div>
+                  <span className="text-slate-500">{t('inspector.cycle')}: </span>
+                  <span translate="no">{`${inspector.line.cycles} · ${inspector.span}`}</span>
+                </div>
+                <div>
+                  <span className="text-slate-500">{t('inspector.math')}: </span>
+                  <span translate="no" className="break-words">{inspector.equation}</span>
+                </div>
+                <div>
+                  <span className="text-slate-500">Δ%: </span>
+                  <span translate="no" className={inspector.distance >= 0 ? 'text-emerald-400' : 'text-rose-400'}>{`${inspector.distance >= 0 ? '+' : ''}${inspector.distance.toFixed(2)}%`}</span>
+                </div>
+              </div>
+            </>
+          )}
+        </div>
+      )}
+      <div className="pointer-events-none absolute bottom-2 left-2 z-20 rounded-md border border-line bg-panel/80 px-2 py-1 text-[10px] text-slate-400" translate="no">
+        {status}
+      </div>
+      <div className="absolute bottom-10 right-2 z-20 flex flex-col gap-1">
+        <button
+          type="button"
+          data-zoom="in"
+          aria-label="Zoom in"
+          onClick={() => zoom('in')}
+          className="flex h-8 w-8 items-center justify-center rounded-lg border border-line bg-panel/90 text-sm text-slate-200 hover:border-gold"
+        >
+          +
+        </button>
+        <button
+          type="button"
+          data-zoom="out"
+          aria-label="Zoom out"
+          onClick={() => zoom('out')}
+          className="flex h-8 w-8 items-center justify-center rounded-lg border border-line bg-panel/90 text-sm text-slate-200 hover:border-gold"
+        >
+          −
+        </button>
+      </div>
+      {!bars.length && <div className="absolute inset-0 z-30 grid place-items-center text-xs text-slate-500">{t('chart.loading')}</div>}
+    </div>
+  );
+}
