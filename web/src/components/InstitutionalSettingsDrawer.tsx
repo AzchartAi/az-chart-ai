@@ -147,7 +147,10 @@ export default function InstitutionalSettingsDrawer({
       data-section={id}
       data-institution-card={id}
       open={Boolean(openCards[id])}
-      onToggle={(event) => setOpenCards((prev) => ({ ...prev, [id]: event.currentTarget.open }))}
+      onToggle={(event) => {
+        const nextOpen = event.currentTarget.open;
+        setOpenCards((prev) => ({ ...prev, [id]: nextOpen }));
+      }}
     >
       <summary className="four-d-setting-summary" aria-expanded={Boolean(openCards[id])}>
         <span className="text-[11px] font-bold text-slate-200">{title}</span>

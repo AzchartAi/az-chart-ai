@@ -123,8 +123,9 @@ const ok = errors.length === 0
   && result.autoScanSignals >= 12 && result.autoScanTop >= 70 && result.autoScanTop <= 99 && result.autoScanRings > 0
   && result.scanStage === '2' && result.aiFusionCount >= 12 && result.timeframeCoverage.includes('15m') && result.timeframeCoverage.includes('1W')
   && result.autoScanButton === 1 && result.portalBackLink === '/app-next/'
-  && ['trend-gauge', 'ai-cards', 'astro-events', 'strategy-settings'].every((section) => result.analysisSections.includes(section))
-  && result.analysisCards >= 1 && result.strategySettings >= 7
+  && ['trend-gauge', 'ai-cards', 'astro-events'].every((section) => result.analysisSections.includes(section))
+  && !result.analysisSections.includes('strategy-settings') && result.strategySettings === 0
+  && result.analysisCards >= 1
   && result.harmonicPatternToggles === 16 && result.manipulationTrapGroup === 1
   && result.manipulationTraps.length > 0;
 if (!ok) process.exit(1);

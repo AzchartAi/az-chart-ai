@@ -209,7 +209,7 @@ export const MANIPULATION_TRAPS = [
 ];
 
 /** Three distinct setups per timeframe/range; together they cover all five schools. */
-const SETUP_SCHOOL_GROUPS: Exclude<ScanSchool, 'fusion'>[][] = [
+const SETUP_SCHOOL_GROUPS: Exclude<ScanSchool, 'fusion' | InstitutionalModuleId>[][] = [
   ['gann', 'elliott'],
   ['harmonic', 'liquidity'],
   ['manipulation', 'gann', 'elliott', 'liquidity'],
