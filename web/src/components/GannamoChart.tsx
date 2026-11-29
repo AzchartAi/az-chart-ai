@@ -924,10 +924,13 @@ export default function GannamoChart({
       const anchorTs = gannCfg.sq9SolarEnabled && gannCfg.sq9SolarDate
         ? Date.parse(gannCfg.sq9SolarDate) / 1000
         : NaN;
+      let drawnSq9Lines = 0;
       for (const pivotItem of renderSq9Pivots) {
         const px = xOf(pivotItem.index);
         if (px == null || !inView(px)) continue;
         for (const level of sq9Levels(pivotItem.price, gannCfg)) {
+          if (drawnSq9Lines >= 8) break;
+          drawnSq9Lines += 1;
           const y = yOf(level.price);
           if (y == null || y < 0 || y > h) continue;
           ctx.beginPath();
@@ -1709,7 +1712,7 @@ export default function GannamoChart({
       const originX = lastX ?? chartRight - 40;
 
       const pastBadges: BadgeItem[] = [];
-      for (const setup of (schoolPlan.pastSetups || []).slice(-6)) {
+      for (const setup of (schoolPlan.pastSetups || []).slice(-2)) {
         if (!setup.hitTp3) continue;
         const x = xOf(setup.anchorIndex);
         const y = yOf(setup.entry);
@@ -1734,7 +1737,7 @@ export default function GannamoChart({
         });
         schoolPastHits++;
       }
-      placeBadges(ctx, pastBadges, { width: w, height: h, axisWidth, minGapPx: 18, maxVisible: 4 });
+      placeBadges(ctx, pastBadges, { width: w, height: h, axisWidth, minGapPx: 18, maxVisible: 2 });
 
       const future = schoolPlan.futureSetup;
       if (future) {

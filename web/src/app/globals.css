@@ -2032,3 +2032,19 @@ canvas { display: block; }
 @media (prefers-reduced-motion: reduce) {
   .radar-pulse, .copilot-hex-shield { animation: none; }
 }
+
+/* ---------- Visual review fixes ---------- */
+
+.obsidian-hero h1 { font-size: clamp(34px, 3.6vw, 56px); line-height: 1.28; }
+.obsidian-hero h1 .hero-complement { margin-top: 6px; line-height: 1.32; }
+.obsidian-install { white-space: nowrap; }
+.obsidian-actions-pill { gap: 6px; padding: 4px 8px; }
+
+@media (max-width: 767px) {
+  .school-stat { padding: 9px; }
+  .school-stat > span { font-size: 10px; }
+  .school-stat > b { font-size: 13px; }
+  .school-performance { padding: 10px; }
+  .copilot-orb { transform: translateY(-24px); }
+  .copilot-hex-shield { margin-bottom: 24px; }
+}

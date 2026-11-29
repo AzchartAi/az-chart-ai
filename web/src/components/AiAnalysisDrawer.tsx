@@ -136,7 +136,7 @@ export default function AiAnalysisDrawer({
   };
 
   return (
-    <div className="[&_aside]:max-w-[520px]">
+    <div className="ai-drawer-slim [&_aside]:max-w-[420px]" data-ai-drawer-slim="true">
       <SettingsDrawer
         open={open}
         onClose={onClose}
