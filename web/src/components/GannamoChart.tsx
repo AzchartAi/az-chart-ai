@@ -140,6 +140,8 @@ interface Props {
   fitRequest?: number;
   /** Increment when AI analysis starts: gold quote-simulation laser sweep. */
   laserToken?: number;
+  /** Simple mode keeps only the cleanest 3 supply/demand levels. */
+  simpleMode?: boolean;
   t: (key: string) => string;
 }
 
@@ -147,7 +149,7 @@ export default function GannamoChart({
   symbol, frame, mode, cfg, smcCfg, gannCfg, layers, manualPivot, pivotPicker,
   gannPicker, orderFlow, onReplayExit, onAddSq9Pivot, onAddFanPivot, autoAnchorKind, autoAnchorSeq,
   meta, daily, ephemeris, onToggleLayer, onOpenSettings, onManualPivot, onStatus, onNetworkError, onPrice, retryKey = 0,
-  advanced, market, onAiUpdate, autoScan, schoolPlan = null, institutional = [], target, fitRequest = 0, laserToken = 0, t,
+  advanced, market, onAiUpdate, autoScan, schoolPlan = null, institutional = [], target, fitRequest = 0, laserToken = 0, simpleMode = false, t,
 }: Props) {
   const boxRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -755,8 +757,9 @@ export default function GannamoChart({
 
     const badges: BadgeItem[] = [];
     const cycleOffset = last ? activeCycle(last.c, unit) : 0;
-    const activeObs = smc.orderBlocks.filter((b) => !b.mitigated).slice(-2);
-    const activeFvgs = smc.fvgs.filter((g) => !g.filled).slice(-2);
+    const levelBudget = simpleMode ? 1 : 2;
+    const activeObs = smc.orderBlocks.filter((b) => !b.mitigated).slice(-levelBudget);
+    const activeFvgs = smc.fvgs.filter((g) => !g.filled).slice(-(3 - levelBudget));
     const activeModes = activeGplModes(cfg);
 
     let profileLineCount = 0;
@@ -1093,7 +1096,7 @@ export default function GannamoChart({
     }
 
     if (layers.equal) {
-      for (const level of smc.equalLevels) {
+      for (const level of smc.equalLevels.slice(-2)) {
         const x1 = xOf(level.aIndex), x2 = xOf(level.bIndex), y = yOf(level.price);
         if (!inView(x1) && !inView(x2)) continue;
         if (y == null) continue;
@@ -1115,7 +1118,7 @@ export default function GannamoChart({
     }
 
     if (layers.strength) {
-      for (const level of smc.strengthLevels) {
+      for (const level of smc.strengthLevels.slice(-2)) {
         const y = yOf(level.price);
         if (y == null) continue;
         badges.push({
@@ -1712,7 +1715,7 @@ export default function GannamoChart({
       const originX = lastX ?? chartRight - 40;
 
       const pastBadges: BadgeItem[] = [];
-      for (const setup of (schoolPlan.pastSetups || []).slice(-2)) {
+      for (const setup of (schoolPlan.pastSetups || []).slice(-3)) {
         if (!setup.hitTp3) continue;
         const x = xOf(setup.anchorIndex);
         const y = yOf(setup.entry);
@@ -1737,7 +1740,7 @@ export default function GannamoChart({
         });
         schoolPastHits++;
       }
-      placeBadges(ctx, pastBadges, { width: w, height: h, axisWidth, minGapPx: 18, maxVisible: 2 });
+      placeBadges(ctx, pastBadges, { width: w, height: h, axisWidth, minGapPx: 18, maxVisible: 3 });
 
       const future = schoolPlan.futureSetup;
       if (future) {
@@ -1899,7 +1902,7 @@ export default function GannamoChart({
     root?.setAttribute('data-unicorn-count', String(institutionalCounts.unicorn));
 
     ctx.restore();
-  }, [bars, frame, mode, cfg, smcCfg, gannCfg, layers, ephemeris, aspectLines, smc, pivot, fanRays, renderSq9Pivots, unit, visibleRange, olderLoads, tick, macd, gannCfg.showMacd, inspector, orderFlow, profiles, deltaData, sweeps, replayIndex, flowAlert, displayBars, elliott, harmonics, liquidityData, mergedSetups, advanced, market, autoScan, schoolPlan, institutionalCounts, target, laserToken]);
+  }, [bars, frame, mode, cfg, smcCfg, gannCfg, layers, ephemeris, aspectLines, smc, pivot, fanRays, renderSq9Pivots, unit, visibleRange, olderLoads, tick, macd, gannCfg.showMacd, inspector, orderFlow, profiles, deltaData, sweeps, replayIndex, flowAlert, displayBars, elliott, harmonics, liquidityData, mergedSetups, advanced, market, autoScan, schoolPlan, institutionalCounts, target, laserToken, simpleMode]);
 
   drawRef.current = draw;
   useEffect(() => { requestAnimationFrame(draw); }, [draw, ready]);

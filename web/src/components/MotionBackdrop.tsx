@@ -14,6 +14,14 @@ interface Particle {
 
 const TAU = Math.PI * 2;
 
+function mixColor(a: string, b: string, amount: number): string {
+  const parse = (hex: string) => [1, 3, 5].map((index) => parseInt(hex.slice(index, index + 2), 16));
+  const [ar, ag, ab] = parse(a);
+  const [br, bg, bb] = parse(b);
+  const m = (x: number, y: number) => Math.round(x + (y - x) * amount);
+  return `rgb(${m(ar, br)},${m(ag, bg)},${m(ab, bb)})`;
+}
+
 /**
  * Lightweight 2D canvas that reads like a 3D particle field with a glowing
  * candlestick wave. It follows scroll/pointer/touch with parallax, caps DPR and
@@ -36,6 +44,8 @@ export default function MotionBackdrop() {
     let running = false;
     let particles: Particle[] = [];
     let scrollY = window.scrollY || 0;
+    let lastScrollY = scrollY;
+    let direction = 1;
     const pointer = { x: 0, y: 0, tx: 0, ty: 0 };
 
     const reduced = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -92,7 +102,7 @@ export default function MotionBackdrop() {
         const y = base + wave * height * 0.075;
         const body = 10 + Math.abs(Math.sin(index * 0.83 + time * 0.0009)) * (compact() ? 16 : 26);
         const up = Math.sin(index * 0.92 + time * 0.0007) >= 0;
-        const color = up ? '#F5C542' : '#38BDF8';
+        const color = mixColor(up ? '#FDE68A' : '#38BDF8', direction > 0 ? '#fb3b53' : '#34d399', 0.75);
         const x = index * gap + pointer.x * (index % 2 ? 10 : -10);
 
         ctx.globalAlpha = 0.5;
@@ -131,7 +141,14 @@ export default function MotionBackdrop() {
       if (reduced()) draw(0, true);
     };
 
-    const onScroll = () => { scrollY = window.scrollY || 0; };
+    const onScroll = () => {
+      const next = window.scrollY || 0;
+      if (next > lastScrollY) direction = 1;
+      else if (next < lastScrollY) direction = -1;
+      lastScrollY = next;
+      scrollY = next;
+      canvas.dataset.warpDirection = direction > 0 ? 'down-crimson' : 'up-emerald';
+    };
     const onPointerMove = (event: PointerEvent) => {
       pointer.tx = (event.clientX / Math.max(1, width) - 0.5) * 2;
       pointer.ty = (event.clientY / Math.max(1, height) - 0.5) * 2;

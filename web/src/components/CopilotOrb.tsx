@@ -3,8 +3,9 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { runAutoScan } from '@/lib/autoScan';
 import { loadMarketContext } from '@/lib/marketContext';
+import { useAuth } from '@/lib/auth';
 
-type ToolId = 'scan' | 'risk' | 'explain' | 'studio' | 'social' | 'share';
+type ToolId = 'scan' | 'risk' | 'explain' | 'studio' | 'social' | 'share' | 'admin';
 type ThemeId = 'gold' | 'neon' | 'pro';
 
 interface ScanCard {
@@ -52,6 +53,8 @@ export default function CopilotOrb() {
   const [riskPct, setRiskPct] = useState(1);
   const [theme, setTheme] = useState<ThemeId>('gold');
   const [copied, setCopied] = useState(false);
+  const { user } = useAuth();
+  const isAdmin = String(user?.role || '').toUpperCase().includes('ADMIN');
 
   useEffect(() => {
     document.documentElement.setAttribute('data-chart-theme', theme);
@@ -196,6 +199,17 @@ export default function CopilotOrb() {
                 <small>{item.label}</small>
               </button>
             ))}
+            {isAdmin && (
+              <button
+                type="button"
+                data-copilot-tool="admin"
+                className={tool === 'admin' ? 'copilot-tool copilot-tool-on' : 'copilot-tool'}
+                onClick={() => setTool('admin')}
+              >
+                <span aria-hidden="true">🔐</span>
+                <small>Vault</small>
+              </button>
+            )}
           </div>
 
           <div className="copilot-body" data-copilot-panel={tool}>
@@ -265,6 +279,13 @@ export default function CopilotOrb() {
                   {copied ? 'تم النسخ ✓' : '🔗 نسخ الرابط'}
                 </button>
               </>
+            )}
+            {tool === 'admin' && isAdmin && (
+              <div className="copilot-decision" data-admin-vault="true">
+                <b translate="no">PRIVATE ADMIN VAULT</b>
+                <p>مساحة معزولة لحساب المسؤول فقط. التحقق النهائي يتم على الخادم عند ربط بوابة الدفع.</p>
+                <span translate="no">SCOPE: ADMIN · ISOLATED</span>
+              </div>
             )}
           </div>
         </section>

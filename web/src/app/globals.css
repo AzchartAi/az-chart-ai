@@ -2048,3 +2048,161 @@ canvas { display: block; }
   .copilot-orb { transform: translateY(-24px); }
   .copilot-hex-shield { margin-bottom: 24px; }
 }
+
+/* ---------- 9D quantum singularity hero ---------- */
+
+.quantum-emblem {
+  position: absolute;
+  inset: -12%;
+  pointer-events: none;
+  transform-style: preserve-3d;
+  z-index: 1;
+  --qx: 0deg; --qy: 0deg; --qx-shift: 0px; --qy-shift: 0px;
+}
+.quantum-streams { position: absolute; inset: 0; width: 100%; height: 100%; filter: drop-shadow(0 0 8px rgba(245, 192, 66, .6)); opacity: .85; }
+.quantum-stream { stroke-dasharray: 7 11; animation: quantum-flow 2.4s linear infinite; }
+@keyframes quantum-flow { to { stroke-dashoffset: -36; } }
+
+.quantum-core-wrap {
+  position: absolute;
+  left: 50%; top: 50%;
+  width: 260px; height: 260px;
+  transform: translate(-50%, -50%) rotateX(var(--qx)) rotateY(var(--qy)) translate(var(--qx-shift), var(--qy-shift));
+  transform-style: preserve-3d;
+  transition: transform .18s ease-out;
+}
+.quantum-ring {
+  position: absolute; inset: -26px;
+  border-radius: 50%;
+  border: 1px dashed rgba(245, 192, 66, .55);
+  box-shadow: 0 0 22px rgba(245, 192, 66, .2);
+  animation: ring-cw 11s linear infinite;
+}
+.quantum-ring-b { inset: -44px; border-style: dotted; border-color: rgba(56, 189, 248, .5); animation: ring-ccw 15s linear infinite; }
+.quantum-ring-c { inset: -62px; border-color: rgba(245, 192, 66, .28); animation: ring-cw 21s linear infinite; }
+@keyframes ring-cw { to { transform: rotate3d(1, .4, .2, 360deg); } }
+@keyframes ring-ccw { to { transform: rotate3d(.3, 1, .1, -360deg); } }
+
+.quantum-shell {
+  position: absolute; inset: 12%;
+  clip-path: polygon(50% 2%, 88% 26%, 74% 78%, 50% 98%, 22% 78%, 10% 26%);
+  background: linear-gradient(135deg, rgba(254, 243, 199, .75), rgba(245, 158, 11, .35) 45%, rgba(120, 53, 15, .7));
+  border: 1px solid rgba(253, 230, 138, .55);
+  animation: shell-spin 9s ease-in-out infinite alternate;
+  backdrop-filter: blur(2px);
+}
+.quantum-shell-2 { inset: 19%; animation-delay: -3s; opacity: .75; }
+.quantum-shell-3 { inset: 26%; animation-delay: -6s; opacity: .6; }
+@keyframes shell-spin { to { transform: rotateZ(14deg) scale(.95); filter: brightness(1.2); } }
+
+.quantum-singularity {
+  position: absolute; inset: 39%;
+  border-radius: 50%;
+  background: radial-gradient(circle at 34% 28%, #fff, #FDE68A 40%, #F59E0B 68%, #78350F);
+  box-shadow: 0 0 46px #F5C542, 0 0 90px rgba(56, 189, 248, .35);
+  animation: singularity 2.6s ease-in-out infinite;
+}
+@keyframes singularity { 50% { transform: scale(1.12); box-shadow: 0 0 70px #FDE68A, 0 0 120px rgba(56, 189, 248, .5); } }
+
+.quantum-laser {
+  position: absolute; left: 50%; top: 50%;
+  width: 210px; height: 2px;
+  transform-origin: left center;
+  transform: rotate(-14deg);
+  background: linear-gradient(90deg, #FDE68A, rgba(253, 230, 138, 0));
+  box-shadow: 0 0 16px #F5C542;
+  animation: laser-breathe 1.8s ease-in-out infinite alternate;
+}
+@keyframes laser-breathe { to { opacity: .35; width: 240px; } }
+
+/* ---------- CoinGlass bubble galaxy ---------- */
+
+.pulse-grid { justify-content: center; }
+.pulse-card {
+  border-radius: 50% !important;
+  width: clamp(118px, 11vw, 158px);
+  height: clamp(118px, 11vw, 158px);
+  min-height: 0 !important;
+  aspect-ratio: 1;
+  text-align: center;
+  overflow: hidden;
+}
+.pulse-card > * { position: relative; z-index: 1; }
+.pulse-liquid {
+  position: absolute; inset: 12%;
+  border-radius: 50%;
+  border: 1px solid rgba(56, 189, 248, .28);
+  background: radial-gradient(circle at 40% 30%, rgba(245, 192, 66, .2), transparent 70%);
+  animation: liquid-ripple 3s ease-out infinite;
+  z-index: 0;
+}
+@keyframes liquid-ripple { 0% { transform: scale(.7); opacity: .9; } 100% { transform: scale(1.25); opacity: 0; } }
+
+.revenue-card[data-affiliate] {
+  border-radius: 50%;
+  width: 118px; height: 118px;
+  min-height: 0;
+  aspect-ratio: 1;
+  display: grid; place-items: center;
+  animation: float-partner 4s ease-in-out infinite alternate;
+}
+.revenue-card[data-affiliate]:nth-child(2) { animation-delay: -1.4s; }
+.revenue-card[data-affiliate]:nth-child(3) { animation-delay: -2.8s; }
+@keyframes float-partner { to { transform: translateY(-12px) rotate(4deg); } }
+
+.vip-offer-line { display: flex; align-items: center; gap: 8px; margin: 4px 0; }
+.anchor-price { color: #64748b; text-decoration: line-through; font-size: 12px; }
+.vip-offer-price { color: #34d399; font-size: 20px; }
+.vip-offer-badge {
+  padding: 3px 8px; border-radius: 999px;
+  border: 1px solid rgba(245, 192, 66, .5);
+  background: rgba(245, 192, 66, .12);
+  color: #FDE68A; font-size: 9px; font-weight: 900;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .quantum-ring, .quantum-shell, .quantum-singularity, .quantum-laser, .quantum-stream,
+  .pulse-liquid, .revenue-card[data-affiliate] { animation: none; }
+}
+
+/* ---------- Collapsible ultra-slim AI drawer ---------- */
+
+.ai-collapse-button {
+  display: block;
+  width: 100%;
+  min-height: 28px;
+  border: 1px solid rgba(245, 192, 66, .25);
+  border-radius: 8px;
+  background: rgba(245, 192, 66, .06);
+  color: #FDE68A;
+  font-size: 10px;
+  font-weight: 800;
+}
+.ai-drawer-collapsed { padding: 0; }
+
+/* ---------- Simple ⇄ Advanced Pro switch ---------- */
+
+.mode-switch {
+  display: flex;
+  gap: 4px;
+  padding: 3px;
+  border: 1px solid rgba(245, 192, 66, .24);
+  border-radius: 999px;
+  background: rgba(9, 13, 28, .7);
+  margin-bottom: 4px;
+}
+.mode-switch button {
+  flex: 1;
+  min-height: 28px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: #94A3B8;
+  font-size: 9px;
+  font-weight: 800;
+}
+.mode-switch button[aria-pressed='true'] {
+  background: rgba(245, 192, 66, .16);
+  color: #FDE68A;
+  box-shadow: inset 0 1px 0 rgba(253, 230, 138, .12);
+}

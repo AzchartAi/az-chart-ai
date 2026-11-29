@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, PointerEvent as ReactPointerEvent, TouchEvent as ReactTouchEvent } from 'react';
 import AuthModal from '@/components/AuthModal';
 import MotionBackdrop from '@/components/MotionBackdrop';
+import QuantumEmblem from '@/components/QuantumEmblem';
 import RevenueSections from '@/components/RevenueSections';
 import { signInDemo, signOut, useAuth, type AuthMode } from '@/lib/auth';
 import type { DailyMap, MetaMap } from '@/lib/data';
@@ -38,9 +39,9 @@ const WORDS: Record<Lang, Record<string, string>> = {
     'nav.badgeDemo': 'VIP DEMO',
     'nav.badgePro': 'PRO MEMBER',
     'hero.eyebrow': 'الجيل الجديد من تحليل الأسواق',
-    'hero.title': 'الجيل الجديد من الذكاء المالي..',
-    'hero.titleGold': 'حيث تلتقي 7 مدارس تحليلية في عقل واحد',
-    'hero.subtitle': 'منظومة متكاملة تدمج التحليل الفني، الكمي، الزمني، الفلكي، والهارمونيك لاستشراف حركة السيولة بدقة مؤسسية.',
+    'hero.title': 'أول منصة عربية تجمع قوانين جميع مدارس التحليل والكمّ والهارمونيك والفلك',
+    'hero.titleGold': 'بالذكاء الاصطناعي',
+    'hero.subtitle': 'حيث يلتقي الزمن بالسعر في بُعد جديد من الدقة — منظومة متكاملة تدمج التحليل التاريخي واستشراف المستقبل في شاشة واحدة ذكية.',
     'hero.primary': '🚀 افتح منصة التداول والشارت',
     'hero.secondary': '⚡ جرب الحساب التجريبي الآن',
     'hero.discover': 'اكتشف المنظومة',
@@ -138,6 +139,8 @@ const WORDS: Record<Lang, Record<string, string>> = {
     'faq.3.a': 'نعم؛ واجهة اللمس مع قرص دوّار للرمز والإطار، وعدّاد إغلاق الشمعة، وقائمة مراقبة قابلة للسحب.',
     'faq.4.q': 'كيف أبدأ؟',
     'faq.4.a': 'اضغط «افتح الشارت الحي الآن» أو جرّب الحساب التجريبي؛ لا تحتاج إلى أي تحميل.',
+    'faq.5.q': 'هل المنصة متوافقة مع الضوابط الشرعية؟',
+    'faq.5.a': 'نعم؛ المنصة أداة تحليل لأسواق Spot والأسهم والسلع، ولا تتعامل مع الرافعة الربوية أو العقود المحرمة. لا تفتح المنصة صفقة، والقرار والمسؤولية على المستخدم.',
     'footer.disclaimer': 'إخلاء مسؤولية مالية: AZ Chart.ai أداة تحليل تقني وتعليمية؛ لا تقدّم نصيحة مالية أو توصية تداول. الأداء السابق لا يضمن نتائج مستقبلية، والقرار ومسؤوليته تقع على المستخدم وحده.',
     'cta.sticky': 'افتح الشارت الحي الآن',
     'rev.affiliate.title': 'تداول مع شركائنا',
@@ -185,9 +188,9 @@ const WORDS: Record<Lang, Record<string, string>> = {
     'nav.badgeDemo': 'VIP DEMO',
     'nav.badgePro': 'PRO MEMBER',
     'hero.eyebrow': 'The next generation of market analysis',
-    'hero.title': 'The new generation of financial intelligence..',
-    'hero.titleGold': '7 analysis schools, one mind',
-    'hero.subtitle': 'A unified system blending technical, quantitative, time, astrological and harmonic analysis to anticipate liquidity with institutional precision.',
+    'hero.title': 'The first Arabic platform uniting every school of analysis, quant, harmonics and astrology',
+    'hero.titleGold': 'powered by AI',
+    'hero.subtitle': 'Where time meets price in a new dimension of precision — one intelligent screen that blends verified history with forward projection.',
     'hero.primary': '🚀 Open Trading & Chart Platform',
     'hero.secondary': '⚡ Try the Demo Account Now',
     'hero.discover': 'Explore the suite',
@@ -285,6 +288,8 @@ const WORDS: Record<Lang, Record<string, string>> = {
     'faq.3.a': 'Yes — touch controls, a rotary symbol/timeframe dial, a live close countdown and a draggable watchlist.',
     'faq.4.q': 'How do I start?',
     'faq.4.a': 'Tap “Open Live Chart” or try the demo; nothing needs to be downloaded.',
+    'faq.5.q': 'Is the platform Sharia-compliant?',
+    'faq.5.a': 'It is an analysis tool for Spot, stocks and commodities — no leverage or prohibited contracts. The platform never opens a trade; the decision remains with you.',
     'footer.disclaimer': 'Financial disclaimer: AZ Chart.ai is a technical-analysis and education tool. It does not provide financial advice or trading recommendations. Past performance does not guarantee future results; the user bears full responsibility for every decision.',
     'cta.sticky': 'Open Live Chart Now',
     'rev.affiliate.title': 'Trade with our partners',
@@ -491,6 +496,7 @@ function PulseCard({ item, t }: { item: PulseItem; t: Translate }) {
       onTouchMove={tilt.onTouchMove}
       onTouchEnd={tilt.onTouchEnd}
     >
+      <span className="pulse-liquid" aria-hidden="true" />
       <div className="pulse-card-top">
         <span className="pulse-symbol" translate="no">{item.code}</span>
         <span className={item.source === 'DEMO' ? 'pulse-live pulse-demo' : 'pulse-live'}>
@@ -773,6 +779,7 @@ export default function Page() {
             role="img"
             aria-label={lang === 'ar' ? 'كرة ذهبية ثلاثية الأبعاد بأوجه جواهر وشموع يابانية ومدارات' : '3D metallic gold sphere with jewel facets, candlesticks and planetary rings'}
           >
+            <QuantumEmblem />
             <div className="obsidian-scene bullion-sphere">
               <span className="bullion-halo" aria-hidden="true" />
               {[0, 1, 2].map((ring) => (
@@ -910,7 +917,7 @@ export default function Page() {
             <p>{t('faq.subtitle')}</p>
           </div>
           <div className="faq-list" data-faq-list="true">
-            {[1, 2, 3, 4].map((item) => {
+            {[1, 2, 3, 4, 5].map((item) => {
               const open = openFaq === item;
               return (
                 <div className={`faq-item glass-3d ${open ? 'faq-open' : ''}`} key={item} data-faq-item={item}>

@@ -121,6 +121,7 @@ export default function AiAnalysisDrawer({
   const fusionCount = effectiveScan?.stageSummary?.fusion ?? (effectiveScan?.signals ?? []).filter((signal) => signal?.stage === 'fusion').length;
   const stageFrames = effectiveScan?.stageSummary?.frames?.length ? effectiveScan.stageSummary.frames : FRAME_ORDER;
   const [aiTab, setAiTab] = useState<'past' | 'future' | 'omni'>('omni');
+  const [collapsed, setCollapsed] = useState(false);
   const visibleSetups = aiTab === 'past'
     ? setups.filter((setup) => setup.range === 'historical')
     : aiTab === 'future'
@@ -145,7 +146,18 @@ export default function AiAnalysisDrawer({
         focusSection={typeof focus === 'string' ? focus : focus?.section}
         focusSeq={typeof focus === 'string' ? undefined : focus?.seq}
       >
-        <div data-key="ai-drawer" className="space-y-4">
+        <div data-key="ai-drawer" className={`space-y-4 ${collapsed ? 'ai-drawer-collapsed' : ''}`} data-ai-collapsed={collapsed ? 'true' : 'false'}>
+          <button
+            type="button"
+            className="ai-collapse-button"
+            data-ai-collapse="true"
+            aria-expanded={!collapsed}
+            onClick={() => setCollapsed((value) => !value)}
+          >
+            {collapsed ? '▤ توسيع التحليل' : '▁ طي التحليل'}
+          </button>
+          {!collapsed && (
+          <>
           <div className="flex flex-wrap items-center gap-3 text-[10px] text-slate-400" data-ai-summary>
             <span className="ai-verified-badge" data-verified-badge="true" translate="no">✓ VERIFIED</span>
             <span>{t('ai.scanned')}: <b className="text-gold" data-ai-scanned={scanned}>{scanned}</b></span>
@@ -344,6 +356,8 @@ export default function AiAnalysisDrawer({
           >
             <span translate="no">✦</span><span>{t('ai.rescan')}</span>
           </button>
+          </>
+          )}
         </div>
       </SettingsDrawer>
     </div>

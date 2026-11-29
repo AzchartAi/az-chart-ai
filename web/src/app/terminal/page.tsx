@@ -165,6 +165,7 @@ export default function Page() {
   const [chartTarget, setChartTarget] = useState<{ id: string; symbol: string; frame: string; price: number; index?: number; token: number } | null>(null);
   const [fitRequest, setFitRequest] = useState(0);
   const [laserToken, setLaserToken] = useState(0);
+  const [proMode, setProMode] = useState(true);
   const [alertsEnabled, setAlertsEnabled] = useState(false);
   const [islamicMode, setIslamicMode] = useState(false);
   const [morningBrief, setMorningBrief] = useState<{ generatedAt: number; lines: string[]; symbol: string; frame: string } | null>(null);
@@ -886,7 +887,7 @@ export default function Page() {
   };
 
   return (
-    <div className="obsidian-terminal four-d-shell min-h-screen bg-ink pb-24 md:pb-20" data-islamic-mode={islamicMode ? 'true' : 'false'}>
+    <div className="obsidian-terminal four-d-shell min-h-screen bg-ink pb-24 md:pb-20" data-islamic-mode={islamicMode ? 'true' : 'false'} data-pro-mode={proMode ? 'true' : 'false'}>
       <SplitScreen
         className="four-d-terminal-split"
         top={(
@@ -914,6 +915,14 @@ export default function Page() {
             />
 
             <main className="four-d-chart-stage flex min-h-0 flex-col gap-0 p-0 md:p-3">
+              <div className="mode-switch" data-mode-switch="true" role="tablist" aria-label="Chart mode">
+                <button type="button" data-mode="simple" aria-pressed={!proMode} onClick={() => setProMode(false)}>
+                  الوضع المبسط · Simple 1-Click
+                </button>
+                <button type="button" data-mode="pro" aria-pressed={proMode} onClick={() => setProMode(true)}>
+                  الوضع المتقدم · Advanced Pro
+                </button>
+              </div>
               <SchoolSelector active={activeSchool} onSelect={applySchool} t={t} />
               <aside className="hidden" data-sidebar="left">
                 <div className="sticky top-14 rounded-xl border border-line bg-panel p-2">
@@ -948,6 +957,7 @@ export default function Page() {
                     target={chartTarget}
                     fitRequest={fitRequest}
                     laserToken={laserToken}
+                    simpleMode={!proMode}
                     onManualPivot={handleManualPivot} onStatus={setStatus} onPrice={setLastPrice}
                     onNetworkError={setNetworkError} retryKey={retryKey} t={t}
                   />

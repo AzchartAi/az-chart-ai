@@ -46,6 +46,11 @@ export default function RevenueSections({ t }: { t: Translate }) {
             <span className="revenue-lock-badge" translate="no">🔒 VIP</span>
             <h2>{t('rev.vip.title')}</h2>
             <p>{t('rev.vip.subtitle')}</p>
+            <div className="vip-offer-line" translate="no">
+              <span className="anchor-price">$29</span>
+              <b className="vip-offer-price">$0</b>
+              <span className="vip-offer-badge" data-vip-offer="true">VIP DEMO</span>
+            </div>
             <a className="obsidian-cta gold-3d" href="/app-next/vip/" data-vip-cta="true">{t('rev.vip.cta')}</a>
           </article>
           <article className="revenue-card glass-3d" data-crypto-card="true">
