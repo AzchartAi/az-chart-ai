@@ -11,6 +11,7 @@ import BottomNav from '@/components/BottomNav';
 import OrderFlowSettingsDrawer from '@/components/OrderFlowSettingsDrawer';
 import SchoolPerformanceCard from '@/components/SchoolPerformanceCard';
 import SchoolSelector from '@/components/SchoolSelector';
+import SchoolsAccordion from '@/components/SchoolsAccordion';
 import WheelPicker from '@/components/WheelPicker';
 import YAxisCountdown from '@/components/YAxisCountdown';
 import GannamoChart, { type AiChartUpdate } from '@/components/GannamoChart';
@@ -71,6 +72,11 @@ const CONTROL_SCHOOL: Partial<Record<ControlId, SchoolKey>> = {
   smc: 'SMC', liquidity: 'SMC', manipulation: 'SMC',
   elliott: 'Elliott', harmonic: 'Harmonics',
   smt: 'SMC', powerOfThree: 'SMC', unicorn: 'SMC',
+};
+
+const FAMILY_SETTINGS: Record<SchoolId, ControlId> = {
+  gann: 'gann', smc: 'smc', elliott: 'elliott', harmonics: 'harmonic',
+  priceAction: 'structure', volume: 'profile', quant: 'strength', omni: 'aiComplete',
 };
 
 function setupSchool(school: string | undefined): SchoolKey {
@@ -473,6 +479,10 @@ export default function Page() {
     setSolarOpen(false);
     setActiveTab('chart');
   }, []);
+
+  const openFamilySettings = useCallback((id: SchoolId) => {
+    openSettingsFor(FAMILY_SETTINGS[id] ?? 'aiComplete');
+  }, [openSettingsFor]);
 
   const openChartSettings = useCallback((kind: StrategyKind, section?: string) => {
     if (kind === 'institutional') {
@@ -977,6 +987,13 @@ export default function Page() {
             <h2 className="text-sm font-bold text-gold">{t('nav.strategies')}</h2>
             <button onClick={() => setActiveTab('chart')} className="min-h-9 rounded-lg border border-line px-3 text-xs text-slate-300">{t('common.close')} ✕</button>
           </div>
+          <SchoolsAccordion
+            active={activeSchool}
+            onSelect={applySchool}
+            onSettings={openFamilySettings}
+            onAnalyze={openAi}
+            lang={lang === 'en' ? 'en' : 'ar'}
+          />
           <StrategyControls active={activeControls} onToggle={toggleControl} onSettings={openSettingsFor} onCustomize={() => setCustomizeOpen(true)} onAutoDraw={runAi} t={t} />
         </div>
       )}

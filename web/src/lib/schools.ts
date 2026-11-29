@@ -39,6 +39,77 @@ export const SCHOOLS: SchoolDef[] = [
 
 export const SCHOOL_IDS = SCHOOLS.map((school) => school.id);
 
+/** Sixteen sub-schools grouped into seven master families (the harmonic forms are chips inside one family). */
+export interface SubSchoolDef {
+  id: string;
+  label: string;
+  family: SchoolId;
+}
+
+export interface SchoolFamilyDef {
+  id: SchoolId;
+  label: string;
+  subSchools: SubSchoolDef[];
+  patterns?: string[];
+}
+
+const sub = (id: string, label: string, family: SchoolId): SubSchoolDef => ({ id, label, family });
+
+export const SCHOOL_FAMILIES: SchoolFamilyDef[] = [
+  {
+    id: 'gann', label: 'Gann, Astrology & Cycles',
+    subSchools: [
+      sub('gann-angles', 'Gann Angles & Square of 9', 'gann'),
+      sub('astrology', 'Financial Astrology & Moon Cycles', 'gann'),
+      sub('hurst', 'Hurst Time Cycles', 'gann'),
+    ],
+  },
+  {
+    id: 'smc', label: 'Smart Money, Wyckoff & Supply/Demand',
+    subSchools: [
+      sub('ict', 'ICT / SMC · OB · FVG · BOS / CHoCH', 'smc'),
+      sub('wyckoff', 'Wyckoff · Spring / UTAD', 'smc'),
+      sub('seiden', 'Sam Seiden Supply & Demand', 'smc'),
+    ],
+  },
+  {
+    id: 'elliott', label: 'Elliott & NEoWave',
+    subSchools: [
+      sub('elliott-classic', 'Classical Elliott 1-2-3-4-5 / A-B-C', 'elliott'),
+      sub('neowave', 'Glenn Neely NEoWave Rules', 'elliott'),
+    ],
+  },
+  {
+    id: 'harmonics', label: 'Harmonic Patterns',
+    patterns: ['Gartley', 'Butterfly', 'Bat', 'Crab', 'Cypher', 'Shark', 'AB=CD'],
+    subSchools: [sub('harmonics-all', 'Harmonic PRZ Patterns', 'harmonics')],
+  },
+  {
+    id: 'volume', label: 'Volume, Market Profile & Order Flow',
+    subSchools: [
+      sub('market-profile', 'Market Profile · POC / VAH / VAL', 'volume'),
+      sub('heatmap', 'Order Flow & Liquidation Heatmap', 'volume'),
+    ],
+  },
+  {
+    id: 'priceAction', label: 'Price Action, Classical & Dow',
+    subSchools: [
+      sub('candlesticks', 'Japanese Candlestick Price Action', 'priceAction'),
+      sub('classical', 'H&S · Triangles · Channels', 'priceAction'),
+      sub('dow', 'Dow Theory Market Phases', 'priceAction'),
+    ],
+  },
+  {
+    id: 'quant', label: 'Quant, Algo & Intermarket',
+    subSchools: [
+      sub('mean-reversion', 'Mean Reversion & Standard Deviation', 'quant'),
+      sub('intermarket', 'DXY · Gold · Yields · Crypto Correlation', 'quant'),
+    ],
+  },
+];
+
+export const SUB_SCHOOL_COUNT = SCHOOL_FAMILIES.reduce((sum, family) => sum + family.subSchools.length, 0);
+
 export function schoolById(id: SchoolId | string | undefined): SchoolDef {
   return SCHOOLS.find((school) => school.id === id) ?? SCHOOLS[SCHOOLS.length - 1];
 }

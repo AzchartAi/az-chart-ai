@@ -323,5 +323,11 @@
   "institution.session.asia": "Asia",
   "institution.session.london": "London",
   "institution.session.newYork": "New York",
-  "institution.rescan": "Rescan institutions"
+  "institution.rescan": "Rescan institutions",
+  "analysis.past": "Past Verified",
+  "analysis.future": "Future Setups",
+  "analysis.omni": "AI Omni-Fusion 70–99%",
+  "analysis.pastHint": "Completed on-chart setups with ✅ HIT TP3 badges",
+  "analysis.futureHint": "Active setups across 15m · 1H · 4H · 1D · 1W",
+  "analysis.omniHint": "Seven-school confluence with composite confidence"
 }

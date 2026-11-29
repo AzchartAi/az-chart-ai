@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { DEFAULT_AI_CONFIG, displayFrame, validInstitutionalSchool, type AiConfig, type AiSchoolHit, type AiSetup } from '@/lib/aiConfluence';
 import { runAutoScan, type AutoScanResult, type AutoScanSignal } from '@/lib/autoScan';
 import type { MarketContextResult } from '@/lib/marketContext';
@@ -120,6 +120,12 @@ export default function AiAnalysisDrawer({
   const independentCount = effectiveScan?.stageSummary?.independent ?? independentSignals.length;
   const fusionCount = effectiveScan?.stageSummary?.fusion ?? (effectiveScan?.signals ?? []).filter((signal) => signal?.stage === 'fusion').length;
   const stageFrames = effectiveScan?.stageSummary?.frames?.length ? effectiveScan.stageSummary.frames : FRAME_ORDER;
+  const [aiTab, setAiTab] = useState<'past' | 'future' | 'omni'>('omni');
+  const visibleSetups = aiTab === 'past'
+    ? setups.filter((setup) => setup.range === 'historical')
+    : aiTab === 'future'
+      ? setups.filter((setup) => setup.range !== 'historical')
+      : cardSetups;
 
   const toggleList = (key: 'frames' | 'classes', value: string) => {
     const current = config[key];
@@ -207,12 +213,34 @@ export default function AiAnalysisDrawer({
             </div>
           </Group>
 
+          <div className="ai-tab-bar" data-ai-tab-bar="true" role="tablist" aria-label="AI analysis">
+            {([
+              ['past', 'analysis.past', 'analysis.pastHint'],
+              ['future', 'analysis.future', 'analysis.futureHint'],
+              ['omni', 'analysis.omni', 'analysis.omniHint'],
+            ] as const).map(([id, labelKey, hintKey]) => (
+              <button
+                key={id}
+                type="button"
+                role="tab"
+                aria-selected={aiTab === id}
+                data-ai-tab={id}
+                onClick={() => setAiTab(id)}
+                className={`ai-tab ${aiTab === id ? 'ai-tab-on' : ''}`}
+                title={t(hintKey)}
+              >
+                {t(labelKey)}
+              </button>
+            ))}
+          </div>
+          <p className="text-[9px] text-slate-500" data-ai-tab-hint="true">{t(aiTab === 'past' ? 'analysis.pastHint' : aiTab === 'future' ? 'analysis.futureHint' : 'analysis.omniHint')}</p>
+
           <Group title={t('tool.ai')} dataKey="ai-results" section="ai-results">
-            {setups.length === 0 ? (
+            {visibleSetups.length === 0 ? (
               <p data-ai-empty className="rounded-lg border border-line bg-card/60 p-3 text-[11px] text-slate-500">{t('ai.empty')}</p>
             ) : (
               <div className="space-y-2">
-                {cardSetups.map((setup) => {
+                {visibleSetups.map((setup) => {
                   const timeframe = setup.timeframe ?? displayFrame(setup.frame);
                   const confirming = setup.confirmingSchools?.length
                     ? setup.confirmingSchools

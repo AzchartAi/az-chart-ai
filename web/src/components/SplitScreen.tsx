@@ -50,7 +50,8 @@ export default function SplitScreen({ top, bottom, className = '' }: Props) {
         aria-valuenow={Math.round(ratio * 100)}
         tabIndex={0}
         data-split-divider="true"
-        className="group relative z-20 flex h-[10px] shrink-0 cursor-row-resize touch-none items-center justify-center outline-none"
+        data-split-handle="true"
+        className="group relative z-20 flex h-[28px] shrink-0 cursor-row-resize touch-none items-center justify-center outline-none"
         onPointerDown={(event) => {
           draggingRef.current = true;
           try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* jsdom */ }
@@ -75,7 +76,7 @@ export default function SplitScreen({ top, bottom, className = '' }: Props) {
         <span className="absolute inset-x-0 top-1/2 h-px -translate-y-1/2 bg-gradient-to-r from-transparent via-amber-400/45 to-transparent" />
         <span
           translate="no"
-          className="relative flex h-[10px] w-12 items-center justify-center rounded-full border border-amber-400/40 bg-[#0b0d12] text-[8px] leading-none text-amber-300/80 shadow-[0_0_10px_rgba(245,158,11,.25)] transition group-hover:border-amber-300/80 group-hover:text-amber-200"
+          className="relative flex h-[20px] w-16 items-center justify-center rounded-full border border-amber-400/40 bg-[#0b0d12] text-[10px] leading-none text-amber-300/80 shadow-[0_0_14px_rgba(245,158,11,.28)] transition group-hover:border-amber-300/80 group-hover:text-amber-200"
         >
           ⋮
         </span>

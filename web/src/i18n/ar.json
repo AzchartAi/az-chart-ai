@@ -323,5 +323,11 @@
   "institution.session.asia": "آسيا",
   "institution.session.london": "لندن",
   "institution.session.newYork": "نيويورك",
-  "institution.rescan": "إعادة فحص المؤسسات"
+  "institution.rescan": "إعادة فحص المؤسسات",
+  "analysis.past": "التحليل السابق المحقق",
+  "analysis.future": "التوقعات المستقبلية",
+  "analysis.omni": "الدمج الشامل 70–99%",
+  "analysis.pastHint": "إعدادات مكتملة على الشارت بشارات ✅ HIT TP3",
+  "analysis.futureHint": "إعدادات نشطة عبر 15m · 1H · 4H · 1D · 1W",
+  "analysis.omniHint": "تقارب المدارس السبع مع نسبة ثقة مركّبة"
 }

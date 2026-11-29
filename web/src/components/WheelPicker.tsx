@@ -81,8 +81,27 @@ export default function WheelPicker({ symbol, frame, meta, onSymbol, onFrame }: 
     () => Array.from(new Set<string>([...Object.keys(meta), symbol])).filter(Boolean),
     [meta, symbol],
   );
+  const frames = [...FRAMES];
+  const cycleSymbol = () => {
+    const index = symbols.indexOf(symbol);
+    bump();
+    onSymbol(symbols[(index + 1) % symbols.length] || symbol);
+  };
+  const cycleFrame = () => {
+    const index = frames.indexOf(frame as typeof FRAMES[number]);
+    bump();
+    onFrame(frames[(index + 1) % frames.length] || frame);
+  };
   return (
     <div className="wheel-picker four-d-card md:hidden" data-wheel-picker="true" dir="ltr">
+      <div className="rotary-dial" data-rotary-dial="true">
+        <button type="button" className="rotary-ring rotary-outer" onClick={cycleSymbol} translate="no" aria-label="Cycle symbol">
+          <span>{symbol.toUpperCase()}</span>
+        </button>
+        <button type="button" className="rotary-ring rotary-inner" onClick={cycleFrame} translate="no" aria-label="Cycle timeframe">
+          <span>{frame.toUpperCase()}</span>
+        </button>
+      </div>
       <Drum values={symbols} value={symbol} onChange={onSymbol} label="SYMBOL" wide />
       <span className="wheel-divider" />
       <Drum values={[...FRAMES]} value={frame as typeof FRAMES[number]} onChange={(value) => onFrame(value)} label="FRAME" />

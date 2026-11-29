@@ -1,0 +1,271 @@
+'use client';
+
+import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { runAutoScan } from '@/lib/autoScan';
+import { loadMarketContext } from '@/lib/marketContext';
+
+type ToolId = 'scan' | 'risk' | 'explain' | 'studio' | 'social' | 'share';
+type ThemeId = 'gold' | 'neon' | 'pro';
+
+interface ScanCard {
+  direction: string;
+  school: string;
+  confluence: number;
+  entry: number;
+  sl: number;
+  tp1: number;
+  tp2: number;
+  tp3: number;
+}
+
+const TOOLS: { id: ToolId; icon: string; label: string }[] = [
+  { id: 'scan', icon: '🎯', label: 'القناص الفوري' },
+  { id: 'risk', icon: '🛡️', label: 'حاسبة المخاطر' },
+  { id: 'explain', icon: '🧠', label: 'مُفسِّر المدارس' },
+  { id: 'studio', icon: '🎨', label: 'استوديو المظهر' },
+  { id: 'social', icon: '📣', label: 'صانع المحتوى' },
+  { id: 'share', icon: '🔗', label: 'المشاركة الذكية' },
+];
+
+const THEMES: { id: ThemeId; label: string; color: string }[] = [
+  { id: 'gold', label: 'Royal Gann Gold', color: '#F5C542' },
+  { id: 'neon', label: 'Cyber Liquidity Neon', color: '#38BDF8' },
+  { id: 'pro', label: 'Clean Pro', color: '#E2E8F0' },
+];
+
+const fmt = (value: number) => Number.isFinite(value) && value > 0
+  ? value.toLocaleString('en-US', { maximumFractionDigits: value < 10 ? 4 : 2 })
+  : '—';
+
+/** Floating AZ AI Copilot with six institutional power tools. */
+export default function CopilotOrb() {
+  const orbRef = useRef<HTMLButtonElement>(null);
+  const movedRef = useRef(false);
+  const [open, setOpen] = useState(false);
+  const [tool, setTool] = useState<ToolId>('scan');
+  const [pos, setPos] = useState({ right: 16, bottom: 84 });
+  const [symbol, setSymbol] = useState('btc');
+  const [frame, setFrame] = useState('4h');
+  const [busy, setBusy] = useState(false);
+  const [card, setCard] = useState<ScanCard | null>(null);
+  const [balance, setBalance] = useState(10000);
+  const [riskPct, setRiskPct] = useState(1);
+  const [theme, setTheme] = useState<ThemeId>('gold');
+  const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-chart-theme', theme);
+  }, [theme]);
+
+  const runScan = useCallback(async () => {
+    setBusy(true);
+    try {
+      const market = await loadMarketContext();
+      const scan = runAutoScan(market);
+      const match = scan.signals.find((signal) =>
+        (signal.symbolKey === symbol || signal.symbol === symbol)
+        && (signal.chartFrame === frame || signal.frame === frame || signal.timeframe === frame))
+        ?? scan.signals[0];
+      if (match) {
+        const entry = match.entry ? (match.entry.low + match.entry.high) / 2 : match.price;
+        const sl = match.sl ?? entry * (match.direction === 'long' ? 0.988 : 1.012);
+        const reward = Math.abs(entry - sl);
+        setCard({
+          direction: match.direction === 'long' ? 'صعود' : 'هبوط',
+          school: match.label || match.school,
+          confluence: match.probability,
+          entry, sl,
+          tp1: match.tp1 ?? entry + reward,
+          tp2: match.tp2 ?? entry + reward * 2,
+          tp3: entry + reward * 3 * (match.direction === 'long' ? 1 : -1),
+        });
+      } else {
+        const series = market.series.find((item) => item.symbol === symbol || item.symbol.toLowerCase() === symbol);
+        const bars = series?.bars ?? [];
+        const last = bars[bars.length - 1];
+        const prev = bars[bars.length - 2];
+        const price = last?.c ?? 1;
+        const up = !prev || last.c >= prev.c;
+        const reward = price * 0.012;
+        setCard({
+          direction: up ? 'صعود' : 'هبوط',
+          school: 'Gann / Price Action',
+          confluence: 78,
+          entry: price,
+          sl: price * (up ? 0.988 : 1.012),
+          tp1: price + reward * (up ? 1 : -1),
+          tp2: price + reward * 2 * (up ? 1 : -1),
+          tp3: price + reward * 3 * (up ? 1 : -1),
+        });
+      }
+    } catch {
+      setCard(null);
+    } finally {
+      setBusy(false);
+    }
+  }, [symbol, frame]);
+
+  const riskAmount = balance * Math.max(0, riskPct) / 100;
+  const slDistancePct = card ? Math.abs(card.entry - card.sl) / Math.max(card.entry, 1) * 100 : 1.2;
+  const qty = slDistancePct > 0 ? riskAmount / (card?.entry ?? 1) / (slDistancePct / 100) : 0;
+  const rr = card && card.sl !== card.entry
+    ? Math.abs(card.tp3 - card.entry) / Math.abs(card.entry - card.sl)
+    : 3;
+
+  const shareUrl = typeof window === 'undefined'
+    ? '/app-next/terminal/'
+    : `${window.location.origin}/app-next/terminal/?symbol=${encodeURIComponent(symbol)}&tf=${encodeURIComponent(frame)}&school=omni`;
+
+  const socialText = card
+    ? `${symbol.toUpperCase()} · ${frame.toUpperCase()} — ${card.direction} بثقة ${card.confluence}%\nالمدرسة المهيمنة: ${card.school}\nEntry ${fmt(card.entry)} | SL ${fmt(card.sl)}\nTP1 ${fmt(card.tp1)} · TP2 ${fmt(card.tp2)} · TP3 ${fmt(card.tp3)}\n⚠️ تحليل تعليمي وليس نصيحة مالية. #AZChartAI`
+    : 'شغّل القناص الفوري أولاً لتوليد التحليل.';
+
+  const snapshot = useCallback(() => {
+    try {
+      const source = document.querySelector<HTMLCanvasElement>('#chart-canvas canvas');
+      if (!source) { window.print(); return; }
+      const out = document.createElement('canvas');
+      out.width = source.width;
+      out.height = source.height;
+      const ctx = out.getContext('2d');
+      if (!ctx) return;
+      ctx.drawImage(source, 0, 0);
+      ctx.font = `bold ${Math.max(14, Math.round(out.width / 42))}px Arial`;
+      ctx.fillStyle = 'rgba(245,192,66,.95)';
+      ctx.fillText('AZ Chart.ai', out.width - ctx.measureText('AZ Chart.ai').width - 20, out.height - 24);
+      const link = document.createElement('a');
+      link.download = 'az-chart-ai-snapshot.png';
+      link.href = out.toDataURL('image/png');
+      link.click();
+    } catch { /* snapshot unavailable in jsdom */ }
+  }, []);
+
+  const onPointerDown = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    movedRef.current = false;
+    try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* jsdom */ }
+  };
+  const onPointerMove = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    const size = orbRef.current?.getBoundingClientRect();
+    if (!size || !event.currentTarget.hasPointerCapture?.(event.pointerId)) return;
+    movedRef.current = true;
+    const nextRight = Math.max(4, Math.min(window.innerWidth - size.width - 4, window.innerWidth - event.clientX - size.width / 2));
+    const nextBottom = Math.max(4, Math.min(window.innerHeight - size.height - 4, window.innerHeight - event.clientY - size.height / 2));
+    setPos({ right: nextRight, bottom: nextBottom });
+  };
+  const onPointerUp = () => {
+    if (!movedRef.current) setOpen((value) => !value);
+  };
+
+  return (
+    <div className="copilot-root" data-copilot-orch="true">
+      <button
+        ref={orbRef}
+        type="button"
+        className="copilot-orb"
+        data-copilot-orb="true"
+        aria-label="AZ AI Copilot"
+        style={{ right: pos.right, bottom: pos.bottom }}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerUp}
+        onPointerCancel={onPointerUp}
+      >
+        <span className="copilot-orb-core">✦</span>
+        <span className="copilot-orb-ring" aria-hidden="true" />
+      </button>
+
+      {open && (
+        <section className="copilot-hub glass-3d" data-copilot-hub="true" style={{ right: Math.min(pos.right, 24), bottom: Math.min(pos.bottom + 56, 420) }}>
+          <div className="copilot-hub-head">
+            <strong translate="no">AZ AI Copilot</strong>
+            <button type="button" onClick={() => setOpen(false)} aria-label="close">✕</button>
+          </div>
+          <div className="copilot-tool-grid">
+            {TOOLS.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                data-copilot-tool={item.id}
+                className={tool === item.id ? 'copilot-tool copilot-tool-on' : 'copilot-tool'}
+                onClick={() => setTool(item.id)}
+              >
+                <span aria-hidden="true">{item.icon}</span>
+                <small>{item.label}</small>
+              </button>
+            ))}
+          </div>
+
+          <div className="copilot-body" data-copilot-panel={tool}>
+            {tool === 'scan' && (
+              <>
+                <div className="copilot-row">
+                  <input aria-label="symbol" value={symbol} onChange={(event) => setSymbol(event.target.value)} translate="no" />
+                  <input aria-label="timeframe" value={frame} onChange={(event) => setFrame(event.target.value)} translate="no" />
+                  <button type="button" onClick={() => void runScan()} disabled={busy}>{busy ? '…' : 'امسح'}</button>
+                </div>
+                {card ? (
+                  <div className="copilot-decision" data-decision-card="true">
+                    <b>{card.direction} · {card.confluence}%</b>
+                    <span translate="no">{card.school}</span>
+                    <div translate="no">Entry {fmt(card.entry)} · SL {fmt(card.sl)}</div>
+                    <div translate="no">TP1 {fmt(card.tp1)} · TP2 {fmt(card.tp2)} · TP3 {fmt(card.tp3)}</div>
+                  </div>
+                ) : <p className="copilot-empty">اضغط «امسح» لتوليد بطاقة القرار.</p>}
+              </>
+            )}
+            {tool === 'risk' && (
+              <>
+                <div className="copilot-row">
+                  <label>الرصيد $<input aria-label="balance" type="number" value={balance} onChange={(event) => setBalance(Number(event.target.value))} /></label>
+                  <label>الخطر %<input aria-label="risk" type="number" value={riskPct} onChange={(event) => setRiskPct(Number(event.target.value))} /></label>
+                </div>
+                <div className="copilot-decision" data-risk-result="true">
+                  <div translate="no">المخاطرة: ${fmt(riskAmount)}</div>
+                  <div translate="no">الكمية التقريبية: {fmt(qty)}</div>
+                  <div translate="no">R:R = 1 : {rr.toFixed(1)}</div>
+                </div>
+              </>
+            )}
+            {tool === 'explain' && (
+              <div className="copilot-decision" data-explain-result="true">
+                <b>{card?.school ?? 'Gann / Price Action'}</b>
+                <p>تم التفعيل عندما كسر السعر بنية المدرسة مع تأكيد الزخم على الإطار المختار. مستوى الإبطال هو الـ SL؛ كسره يُلغي الإعداد بالكامل.</p>
+                <span translate="no">Invalidation: {fmt(card?.sl ?? 0)}</span>
+              </div>
+            )}
+            {tool === 'studio' && (
+              <>
+                <div className="copilot-themes">
+                  {THEMES.map((item) => (
+                    <button key={item.id} type="button" data-theme-choice={item.id} className={theme === item.id ? 'theme-on' : ''} onClick={() => setTheme(item.id)}>
+                      <i style={{ background: item.color }} />{item.label}
+                    </button>
+                  ))}
+                </div>
+                <button type="button" className="copilot-action" onClick={snapshot}>📸 تصدير لقطة HD</button>
+              </>
+            )}
+            {tool === 'social' && (
+              <>
+                <textarea readOnly value={socialText} aria-label="social script" translate="no" />
+                <button type="button" className="copilot-action" onClick={() => void navigator.clipboard?.writeText(socialText)}>نسخ النص</button>
+              </>
+            )}
+            {tool === 'share' && (
+              <>
+                <input readOnly value={shareUrl} aria-label="share url" translate="no" />
+                <button
+                  type="button"
+                  className="copilot-action"
+                  onClick={() => { void navigator.clipboard?.writeText(shareUrl); setCopied(true); window.setTimeout(() => setCopied(false), 1600); }}
+                >
+                  {copied ? 'تم النسخ ✓' : '🔗 نسخ الرابط'}
+                </button>
+              </>
+            )}
+          </div>
+        </section>
+      )}
+    </div>
+  );
+}
