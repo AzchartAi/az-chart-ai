@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, PointerEvent as ReactPointerEvent, TouchEvent as ReactTouchEvent } from 'react';
 import AuthModal from '@/components/AuthModal';
 import MotionBackdrop from '@/components/MotionBackdrop';
+import RevenueSections from '@/components/RevenueSections';
 import { signInDemo, signOut, useAuth, type AuthMode } from '@/lib/auth';
 import type { DailyMap, MetaMap } from '@/lib/data';
 import { loadDaily, loadMeta } from '@/lib/data';
@@ -139,6 +140,15 @@ const WORDS: Record<Lang, Record<string, string>> = {
     'faq.4.a': 'اضغط «افتح الشارت الحي الآن» أو جرّب الحساب التجريبي؛ لا تحتاج إلى أي تحميل.',
     'footer.disclaimer': 'إخلاء مسؤولية مالية: AZ Chart.ai أداة تحليل تقني وتعليمية؛ لا تقدّم نصيحة مالية أو توصية تداول. الأداء السابق لا يضمن نتائج مستقبلية، والقرار ومسؤوليته تقع على المستخدم وحده.',
     'cta.sticky': 'افتح الشارت الحي الآن',
+    'rev.affiliate.title': 'تداول مع شركائنا',
+    'rev.affiliate.subtitle': 'روابط إحالة رسمية للبورصات؛ تسجّل من خلالها دون أي تكلفة إضافية عليك.',
+    'rev.vip.title': 'مجتمع AZ VIP المقفول',
+    'rev.vip.subtitle': 'جروب خاص بتنبيهات GPL وتقارب المدارس السبع وتحليلات يومية.',
+    'rev.vip.cta': 'افتح بوابة VIP',
+    'rev.crypto.title': 'ادفع بالكريبتو أيضاً',
+    'rev.crypto.subtitle': 'ادفع بالبطاقة أو USDT / BTC / ETH عبر بوابات دفع آمنة.',
+    'rev.crypto.cta': 'صفحة الدفع',
+    'rev.disclosure': 'إفصاح: قد نحصل على عمولة من الروابط التالية دون تكلفة إضافية عليك.',
     'footer.tagline': 'زانة التحليل: غان، إليوت، التوافقيات، وتدفق الأوامر.',
     'footer.rights': 'جميع الحقوق محفوظة',
     'footer.terminal': 'افتح الشارت',
@@ -277,6 +287,15 @@ const WORDS: Record<Lang, Record<string, string>> = {
     'faq.4.a': 'Tap “Open Live Chart” or try the demo; nothing needs to be downloaded.',
     'footer.disclaimer': 'Financial disclaimer: AZ Chart.ai is a technical-analysis and education tool. It does not provide financial advice or trading recommendations. Past performance does not guarantee future results; the user bears full responsibility for every decision.',
     'cta.sticky': 'Open Live Chart Now',
+    'rev.affiliate.title': 'Trade with our partners',
+    'rev.affiliate.subtitle': 'Official referral links to exchanges — register at no extra cost to you.',
+    'rev.vip.title': 'Private AZ VIP community',
+    'rev.vip.subtitle': 'A locked group for GPL alerts, seven-school confluence and daily briefings.',
+    'rev.vip.cta': 'Open VIP gateway',
+    'rev.crypto.title': 'Pay with crypto too',
+    'rev.crypto.subtitle': 'Card or USDT / BTC / ETH through secure payment gateways.',
+    'rev.crypto.cta': 'Checkout',
+    'rev.disclosure': 'Disclosure: we may earn a commission from the links below at no extra cost to you.',
     'footer.tagline': 'The analysis vault: Gann, Elliott, harmonics and order flow.',
     'footer.rights': 'All rights reserved',
     'footer.terminal': 'Open Chart',
@@ -935,6 +954,8 @@ export default function Page() {
             <button type="button" className="obsidian-cta gold-3d" onClick={handleInstall}>{t('install.action')}</button>
           </div>
         </section>
+
+        <RevenueSections t={t} />
       </main>
 
       <footer className="obsidian-footer">
@@ -950,6 +971,9 @@ export default function Page() {
           <a href={TERMINAL}>{t('footer.terminal')}</a>
           <a href={SCAN}>{t('footer.scan')}</a>
           <a href="#features">{t('nav.features')}</a>
+          <a href="/app-next/privacy/">Privacy</a>
+          <a href="/app-next/terms/">Terms</a>
+          <a href="/app-next/ads/">Ads</a>
         </nav>
         <span className="obsidian-copyright">© {new Date().getFullYear()} {t('brand.name')} · {t('footer.rights')}</span>
         <p className="obsidian-disclaimer" data-financial-disclaimer="true">{t('footer.disclaimer')}</p>

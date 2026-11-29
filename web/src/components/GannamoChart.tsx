@@ -136,6 +136,8 @@ interface Props {
   institutional?: InstitutionalSignal[];
   /** Jump target published by AI drawers: scroll + gold projection marker. */
   target?: { id: string; symbol: string; frame: string; price: number; index?: number; token: number } | null;
+  /** Increment when a setup is tapped: fits the full pattern range into view. */
+  fitRequest?: number;
   t: (key: string) => string;
 }
 
@@ -143,7 +145,7 @@ export default function GannamoChart({
   symbol, frame, mode, cfg, smcCfg, gannCfg, layers, manualPivot, pivotPicker,
   gannPicker, orderFlow, onReplayExit, onAddSq9Pivot, onAddFanPivot, autoAnchorKind, autoAnchorSeq,
   meta, daily, ephemeris, onToggleLayer, onOpenSettings, onManualPivot, onStatus, onNetworkError, onPrice, retryKey = 0,
-  advanced, market, onAiUpdate, autoScan, schoolPlan = null, institutional = [], target, t,
+  advanced, market, onAiUpdate, autoScan, schoolPlan = null, institutional = [], target, fitRequest = 0, t,
 }: Props) {
   const boxRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -674,6 +676,41 @@ export default function GannamoChart({
     const xOf = (i: number) => ts.timeToCoordinate(chartTime(bars[i], frame));
     const yOf = (p: number) => candleRef.current.priceToCoordinate(p);
     const axisWidth = (() => { try { return candleRef.current.priceScale().width() || 68; } catch { return 68; } })();
+
+    // Liquidation / order-flow heatmap: volume clusters as quiet bands behind price.
+    if (orderFlow.profile.enabled) {
+      const source = bars.slice(-240);
+      if (source.length > 20) {
+        const lows = source.map((bar) => bar.l);
+        const highs = source.map((bar) => bar.h);
+        const minPrice = Math.min(...lows);
+        const maxPrice = Math.max(...highs);
+        const span = maxPrice - minPrice || 1;
+        const bucketCount = 12;
+        const buckets = Array.from({ length: bucketCount }, () => ({ up: 0, down: 0 }));
+        for (const bar of source) {
+          const mid = (bar.h + bar.l) / 2;
+          const index = Math.max(0, Math.min(bucketCount - 1, Math.floor(((mid - minPrice) / span) * bucketCount)));
+          if (bar.c >= bar.o) buckets[index].up += Number(bar.v || 1);
+          else buckets[index].down += Number(bar.v || 1);
+        }
+        const peak = Math.max(1, ...buckets.map((bucket) => bucket.up + bucket.down));
+        for (let index = 0; index < bucketCount; index++) {
+          const bucket = buckets[index];
+          const total = bucket.up + bucket.down;
+          if (total < peak * 0.22) continue;
+          const price = minPrice + ((index + 0.5) / bucketCount) * span;
+          const y = yOf(price);
+          if (y == null || y < 0 || y > h) continue;
+          const alpha = 0.035 + (total / peak) * 0.09;
+          const bullish = bucket.up >= bucket.down;
+          ctx.fillStyle = bullish
+            ? `rgba(34,211,238,${alpha.toFixed(3)})`
+            : `rgba(245,158,11,${alpha.toFixed(3)})`;
+          ctx.fillRect(0, y - 7, w - axisWidth, 14);
+        }
+      }
+    }
     const inView = (x: number | null) => x != null && x > -60 && x < w + 60;
 
     let from = 0, to = bars.length - 1;
@@ -1260,104 +1297,52 @@ export default function GannamoChart({
 
     if (layers.harmonic) {
       ctx.save();
-      ctx.lineWidth = 1.4;
-      ctx.setLineDash([6, 4]);
+      ctx.setLineDash([]);
+      const ratios = ['0.618', '0.786', '1.618'];
       for (const pattern of harmonics.patterns) {
-        const color = pattern.direction === 'bull' ? '#FACC15' : '#60a5fa';
         const points = [pattern.points.X, pattern.points.A, pattern.points.B, pattern.points.C, pattern.points.D];
-        ctx.beginPath();
-        let started = false;
-        for (const point of points) {
-          const x = xOf(point.index);
-          const y = yOf(point.price);
-          if (x == null || y == null || !inView(x)) { started = false; continue; }
-          if (!started) { ctx.moveTo(x, y); started = true; } else ctx.lineTo(x, y);
-        }
-        ctx.strokeStyle = color;
-        ctx.stroke();
-        const dX = xOf(pattern.points.D.index);
-        const przTop = yOf(pattern.prz.high);
-        const przBottom = yOf(pattern.prz.low);
-        if (dX != null && przTop != null && przBottom != null) {
-          ctx.fillStyle = pattern.direction === 'bull' ? 'rgba(240,185,48,.07)' : 'rgba(96,165,250,.07)';
-          ctx.fillRect(dX, Math.min(przTop, przBottom), Math.max(0, w - axisWidth - dX), Math.abs(przBottom - przTop));
-        }
-        const mid = (pattern.prz.low + pattern.prz.high) / 2;
-        badges.push({
-          id: `harmonic-${pattern.id}`,
-          text: `${pattern.name} PRZ $${fmt(mid, unit)}`,
-          color,
-          y: yOf(mid) ?? -999,
-          x: dX ?? undefined,
-          anchor: 'left',
-          priority: 8,
-          info: {
-            source: `${pattern.name} PRZ`,
-            price: mid,
-            time: bars[pattern.points.D.index]?.t || '',
-            detail: `${pattern.direction} · score ${pattern.score} · ${pattern.completed ? 'complete' : 'pending'}`,
-          },
-        });
-      }
-      // Auto TP1/TP2/SL + long-term PRZ box on the highest-ranked nested patterns.
-      ctx.setLineDash([3, 4]);
-      ctx.globalAlpha = 0.85;
-      for (const pattern of harmonics.patterns.slice(0, 4)) {
-        const startX = xOf(pattern.points.D.index);
-        const endX = w - axisWidth - 4;
-        const przTop = yOf(pattern.prz.high);
-        const przBottom = yOf(pattern.prz.low);
-        if (startX == null || startX > endX || przTop == null || przBottom == null) continue;
-        ctx.strokeStyle = pattern.direction === 'bull' ? 'rgba(245,158,11,.55)' : 'rgba(96,165,250,.55)';
-        ctx.lineWidth = 1;
-        ctx.strokeRect(startX, Math.min(przTop, przBottom), Math.max(0, endX - startX), Math.abs(przBottom - przTop));
-        const levels = [
-          { label: 'TP1', price: pattern.tp1, color: '#34d399' },
-          { label: 'TP2', price: pattern.tp2, color: '#22d3ee' },
-          { label: 'SL', price: pattern.sl, color: '#fb7185' },
-        ];
-        for (const level of levels) {
-          const y = yOf(level.price);
-          if (y == null || y < 12 || y > h - 12) continue;
+        const coords = points.map((point) => ({ x: xOf(point.index), y: yOf(point.price) }));
+        const visible = coords.filter((point) => point.x != null && point.y != null && inView(point.x as number));
+        if (visible.length >= 3) {
           ctx.beginPath();
-          ctx.moveTo(startX, y);
-          ctx.lineTo(endX, y);
-          ctx.strokeStyle = level.color;
+          visible.forEach((point, index) => {
+            if (index === 0) ctx.moveTo(point.x as number, point.y as number);
+            else ctx.lineTo(point.x as number, point.y as number);
+          });
+          ctx.closePath();
+          ctx.fillStyle = 'rgba(34,211,238,.14)';
+          ctx.fill();
+          ctx.strokeStyle = '#22d3ee';
+          ctx.lineWidth = 1.5;
           ctx.stroke();
+        }
+        ctx.font = '9px Tahoma, Arial';
+        ctx.fillStyle = 'rgba(125,211,252,.95)';
+        coords.slice(0, 4).forEach((point, index) => {
+          if (point.x == null || point.y == null || !inView(point.x)) return;
+          ctx.fillText(ratios[index % ratios.length], point.x + 5, point.y - 5);
+        });
+        const dX = xOf(pattern.points.D.index);
+        const mid = (pattern.prz.low + pattern.prz.high) / 2;
+        const dY = yOf(mid);
+        if (dX != null && dY != null && inView(dX)) {
           badges.push({
-            id: `harmonic-${pattern.id}-${level.label}`,
-            text: `${level.label} $${fmt(level.price, unit)}`,
-            color: level.color,
-            y,
-            x: endX,
-            anchor: 'right',
-            priority: 9,
+            id: `harmonic-${pattern.id}`,
+            text: `${pattern.direction === 'bull' ? '▲' : '▼'} ${pattern.name} ${Math.round(pattern.score)}% MATCH · PRZ $${fmt(mid, unit)}`,
+            color: pattern.direction === 'bull' ? '#34d399' : '#fb7185',
+            y: dY,
+            x: dX,
+            anchor: 'center',
+            priority: 14,
             info: {
-              source: `${pattern.name} ${level.label}`,
-              price: level.price,
+              source: `${pattern.name} PRZ`,
+              price: mid,
               time: bars[pattern.points.D.index]?.t || '',
-              detail: `scale ${pattern.scale} · ${pattern.direction} · ${pattern.name}`,
+              detail: `${pattern.direction} · score ${pattern.score} · ${pattern.completed ? 'complete' : 'pending'}`,
             },
           });
         }
-        badges.push({
-          id: `harmonic-${pattern.id}-lt-prz`,
-          text: `LT PRZ $${fmt((pattern.prz.low + pattern.prz.high) / 2, unit)}`,
-          color: pattern.direction === 'bull' ? '#F59E0B' : '#60a5fa',
-          y: (przTop + przBottom) / 2,
-          x: endX,
-          anchor: 'right',
-          priority: 7,
-          info: {
-            source: `${pattern.name} long-term PRZ`,
-            price: (pattern.prz.low + pattern.prz.high) / 2,
-            time: bars[pattern.points.D.index]?.t || '',
-            detail: `scale ${pattern.scale} · future projection`,
-          },
-        });
       }
-      ctx.globalAlpha = 1;
-      ctx.setLineDash([]);
       ctx.restore();
     }
 
@@ -1930,6 +1915,18 @@ export default function GannamoChart({
     } catch { /* keep the current view */ }
     requestAnimationFrame(() => drawRef.current());
   }, [target?.token, target?.index, ready, bars.length]);
+
+  // Auto-fit the whole pattern after a setup jump (runs after the target range is applied).
+  const fitTokenRef = useRef(0);
+  useEffect(() => {
+    if (!fitRequest || fitRequest === fitTokenRef.current) return;
+    fitTokenRef.current = fitRequest;
+    const timer = window.setTimeout(() => {
+      try { chartRef.current?.timeScale().fitContent(); } catch { /* keep the current view */ }
+      drawRef.current();
+    }, 220);
+    return () => window.clearTimeout(timer);
+  }, [fitRequest]);
 
   useEffect(() => {
     const firstRun = !autoAnchorMountedRef.current;

@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { SCHOOL_FAMILIES, SUB_SCHOOL_COUNT, type SchoolId } from '@/lib/schools';
+import type { SubSchoolStat } from '@/lib/schoolEngine';
 
 interface Props {
   active: SchoolId;
@@ -9,6 +10,7 @@ interface Props {
   onSettings: (id: SchoolId) => void;
   onAnalyze: (id: SchoolId) => void;
   lang: 'ar' | 'en';
+  stats: SubSchoolStat[];
 }
 
 const AR_FAMILY: Record<SchoolId, string> = {
@@ -42,8 +44,9 @@ const AR_SUB: Record<string, string> = {
 };
 
 /** Seven master families containing sixteen sub-schools with strict isolation. */
-export default function SchoolsAccordion({ active, onSelect, onSettings, onAnalyze, lang }: Props) {
+export default function SchoolsAccordion({ active, onSelect, onSettings, onAnalyze, lang, stats }: Props) {
   const [open, setOpen] = useState<SchoolId | null>('gann');
+  const statMap = new Map(stats.map((stat) => [stat.id, stat]));
   return (
     <div
       className="schools-accordion"
@@ -106,6 +109,7 @@ export default function SchoolsAccordion({ active, onSelect, onSettings, onAnaly
                     onClick={() => onSelect(item.family)}
                   >
                     <span translate="no">{lang === 'ar' ? (AR_SUB[item.id] ?? item.label) : item.label}</span>
+                    <em data-subschool-count={item.id} translate="no">{statMap.get(item.id)?.setups ?? 0}</em>
                     <i aria-hidden="true">{active === item.family ? '●' : '○'}</i>
                   </button>
                 ))}

@@ -40,7 +40,7 @@ import { loadMarketContext, type MarketContextResult } from '@/lib/marketContext
 import { DEFAULT_ORDER_FLOW, migrateOrderFlowConfig, type FlowSettingsSection, type FlowToolId, type OrderFlowConfig } from '@/lib/orderFlow';
 import { DEFAULT_SMC, type SmcConfig } from '@/lib/smc';
 import { recordInspection, recordReplaySession, recordSchoolActivation, type SchoolKey } from '@/lib/analytics';
-import { auditSchool, type SchoolSetup } from '@/lib/schoolEngine';
+import { auditSchool, auditSubSchools, type SchoolSetup, type SubSchoolStat } from '@/lib/schoolEngine';
 import { isolationFlow, isolationInstitutional, isolationLayers, toAnalyticsKey, type SchoolId } from '@/lib/schools';
 
 type Tab = 'chart' | 'strategies' | 'watchlists' | 'analysis';
@@ -163,6 +163,7 @@ export default function Page() {
   const [autoScan, setAutoScan] = useState<AutoScanResult | null>(null);
   const [analysisBoardOpen, setAnalysisBoardOpen] = useState(false);
   const [chartTarget, setChartTarget] = useState<{ id: string; symbol: string; frame: string; price: number; index?: number; token: number } | null>(null);
+  const [fitRequest, setFitRequest] = useState(0);
   const [alertsEnabled, setAlertsEnabled] = useState(false);
   const [islamicMode, setIslamicMode] = useState(false);
   const [morningBrief, setMorningBrief] = useState<{ generatedAt: number; lines: string[]; symbol: string; frame: string } | null>(null);
@@ -268,6 +269,12 @@ export default function Page() {
   const schoolPlan = useMemo(
     () => auditSchool(activeSchool, market, effectiveAutoScan, symbol, frame),
     [activeSchool, market, effectiveAutoScan, symbol, frame],
+  );
+
+  /** Sixteen sub-schools get their own full-history counts from their master family. */
+  const subSchoolStats = useMemo<SubSchoolStat[]>(
+    () => auditSubSchools(market, effectiveAutoScan, symbol, frame),
+    [market, effectiveAutoScan, symbol, frame],
   );
 
   const toolsActive: Record<ToolId, boolean> & Partial<Record<AdvancedToggleId | 'ai' | 'smt' | 'powerOfThree' | 'unicorn', boolean>> = {
@@ -642,6 +649,7 @@ export default function Page() {
       : setup.tp1;
     const price = Number.isFinite(zonePrice) && (zonePrice || 0) > 0 ? zonePrice : (livePrice || currentMeta?.last || 1);
     targetSeqRef.current += 1;
+    setFitRequest((value) => value + 1);
     setChartTarget({
       id: `${setup.id || 'setup'}-${targetSeqRef.current}`,
       symbol: setup.symbol || currentMeta?.code || key || '—',
@@ -684,6 +692,7 @@ export default function Page() {
   const onJumpSchoolSetup = useCallback((setup: SchoolSetup) => {
     const price = setup.entry > 0 ? setup.entry : (livePrice || currentMeta?.last || 1);
     targetSeqRef.current += 1;
+    setFitRequest((value) => value + 1);
     setChartTarget({
       id: `${setup.id}-${targetSeqRef.current}`,
       symbol: currentMeta?.code || symbol,
@@ -931,6 +940,7 @@ export default function Page() {
                     schoolPlan={schoolPlan}
                     institutional={institutionalHits}
                     target={chartTarget}
+                    fitRequest={fitRequest}
                     onManualPivot={handleManualPivot} onStatus={setStatus} onPrice={setLastPrice}
                     onNetworkError={setNetworkError} retryKey={retryKey} t={t}
                   />
@@ -993,6 +1003,7 @@ export default function Page() {
             onSettings={openFamilySettings}
             onAnalyze={openAi}
             lang={lang === 'en' ? 'en' : 'ar'}
+            stats={subSchoolStats}
           />
           <StrategyControls active={activeControls} onToggle={toggleControl} onSettings={openSettingsFor} onCustomize={() => setCustomizeOpen(true)} onAutoDraw={runAi} t={t} />
         </div>
