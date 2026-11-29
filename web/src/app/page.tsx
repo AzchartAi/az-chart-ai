@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, PointerEvent as ReactPointerEvent, TouchEvent as ReactTouchEvent } from 'react';
 import AuthModal from '@/components/AuthModal';
+import MotionBackdrop from '@/components/MotionBackdrop';
 import { signInDemo, signOut, useAuth, type AuthMode } from '@/lib/auth';
 import type { DailyMap, MetaMap } from '@/lib/data';
 import { loadDaily, loadMeta } from '@/lib/data';
@@ -36,9 +37,9 @@ const WORDS: Record<Lang, Record<string, string>> = {
     'nav.badgeDemo': 'VIP DEMO',
     'nav.badgePro': 'PRO MEMBER',
     'hero.eyebrow': 'الجيل الجديد من تحليل الأسواق',
-    'hero.title': 'حيث يلتقي الزمن بالسعر',
-    'hero.titleGold': 'في بُعد جديد من الدقة',
-    'hero.subtitle': 'منظومة AZ Chart.ai تجمع قوانين غان الفلكية، وموجات إليوت، والهندسة التوافقية، وتدفق الأوامر في منصة واحدة سلسة وذكية.',
+    'hero.title': 'أول منصة عربية تجمع قوانين جميع مدارس التحليل والكمّ والهارمونيك والفلك',
+    'hero.titleGold': 'بالذكاء الاصطناعي',
+    'hero.subtitle': 'حيث يلتقي الزمن بالسعر في بُعد جديد من الدقة — منظومة متكاملة تدمج التحليل التاريخي واستشراف المستقبل في شاشة واحدة ذكية.',
     'hero.primary': '🚀 افتح منصة التداول والشارت',
     'hero.secondary': '⚡ جرب الحساب التجريبي الآن',
     'hero.discover': 'اكتشف المنظومة',
@@ -118,6 +119,26 @@ const WORDS: Record<Lang, Record<string, string>> = {
     'install.hint': 'للتثبيت يدوياً: افتح قائمة المتصفح ثم اختر «إضافة إلى الشاشة الرئيسية» أو «تثبيت التطبيق».',
     'install.ready': 'التطبيق جاهز للتثبيت على هذا الجهاز',
     'install.action': '📲 تثبيت التطبيق',
+    'how.title': 'ثلاث خطوات من الفكرة إلى القرار',
+    'how.subtitle': 'من اختيار المدرسة إلى رؤية الإعداد الكامل.. كل شيء في مسار واحد واضح.',
+    'how.1.title': 'اختر مدرستك',
+    'how.1.desc': 'سبع مدارس مستقلة أو وضع الدمج الشامل؛ كل مدرسة تعزل بقية الطبقات فوراً.',
+    'how.2.title': 'امسح التاريخ الكامل',
+    'how.2.desc': 'يحلل المحرك كل الشمعات المحمّلة ويحسب نسبة الفوز وعامل الربح قبل أي توقع.',
+    'how.3.title': 'شاهد التوقع وارتقِ بالقرار',
+    'how.3.desc': 'Entry وSL وTP1–TP3 على الشارت مع قفزة سريعة إلى الإعداد كاملاً.',
+    'faq.title': 'أسئلة شائعة',
+    'faq.subtitle': 'إجابات مختصرة عن أكثر ما يسأل عنه المستخدمون.',
+    'faq.1.q': 'هل المدارس تعمل معاً أم بشكل منفصل؟',
+    'faq.1.a': 'لك أن تختار مدرسة واحدة لرؤية نظيفة تماماً، أو تفعيل AI Fusion لدمج المدارس السبع عبر خمس أطر زمنية.',
+    'faq.2.q': 'هل النتائج حقيقية أم تجريبية؟',
+    'faq.2.a': 'الأرقام مبنية على البيانات التاريخية المحمّلة محلياً؛ هي أداة بحث وتعليم وليست نصيحة استثمارية.',
+    'faq.3.q': 'هل تعمل على الجوال؟',
+    'faq.3.a': 'نعم؛ واجهة اللمس مع قرص دوّار للرمز والإطار، وعدّاد إغلاق الشمعة، وقائمة مراقبة قابلة للسحب.',
+    'faq.4.q': 'كيف أبدأ؟',
+    'faq.4.a': 'اضغط «افتح الشارت الحي الآن» أو جرّب الحساب التجريبي؛ لا تحتاج إلى أي تحميل.',
+    'footer.disclaimer': 'إخلاء مسؤولية مالية: AZ Chart.ai أداة تحليل تقني وتعليمية؛ لا تقدّم نصيحة مالية أو توصية تداول. الأداء السابق لا يضمن نتائج مستقبلية، والقرار ومسؤوليته تقع على المستخدم وحده.',
+    'cta.sticky': 'افتح الشارت الحي الآن',
     'footer.tagline': 'زانة التحليل: غان، إليوت، التوافقيات، وتدفق الأوامر.',
     'footer.rights': 'جميع الحقوق محفوظة',
     'footer.terminal': 'افتح الشارت',
@@ -154,9 +175,9 @@ const WORDS: Record<Lang, Record<string, string>> = {
     'nav.badgeDemo': 'VIP DEMO',
     'nav.badgePro': 'PRO MEMBER',
     'hero.eyebrow': 'The next generation of market analysis',
-    'hero.title': 'Where time meets price',
-    'hero.titleGold': 'in a new dimension of precision',
-    'hero.subtitle': 'AZ Chart.ai unifies astrological Gann law, Elliott waves, harmonic geometry and order flow in one fluid, intelligent workspace.',
+    'hero.title': 'The first Arabic platform uniting every school of analysis, quant, harmonics and astrology',
+    'hero.titleGold': 'powered by AI',
+    'hero.subtitle': 'Where time meets price in a new dimension of precision — one intelligent screen that blends verified history with forward projection.',
     'hero.primary': '🚀 Open Trading & Chart Platform',
     'hero.secondary': '⚡ Try the Demo Account Now',
     'hero.discover': 'Explore the suite',
@@ -236,6 +257,26 @@ const WORDS: Record<Lang, Record<string, string>> = {
     'install.hint': 'To install manually: open your browser menu and choose “Add to Home Screen” or “Install App”.',
     'install.ready': 'This device can install the app',
     'install.action': '📲 Install App',
+    'how.title': 'Three steps from idea to decision',
+    'how.subtitle': 'From picking a school to seeing the full setup — one clear path.',
+    'how.1.title': 'Pick a school',
+    'how.1.desc': 'Seven isolated schools or one omni mode; each selection hides every foreign overlay instantly.',
+    'how.2.title': 'Scan the full history',
+    'how.2.desc': 'The engine walks every loaded candle and computes win rate and profit factor before projecting.',
+    'how.3.title': 'Read the projection',
+    'how.3.desc': 'Entry, SL and TP1–TP3 sit on the chart with one tap to jump into the full setup.',
+    'faq.title': 'Frequently asked questions',
+    'faq.subtitle': 'Short answers to what people ask most.',
+    'faq.1.q': 'Do the schools run together or separately?',
+    'faq.1.a': 'Choose one school for a perfectly clean chart, or enable AI Fusion to blend all seven across five timeframes.',
+    'faq.2.q': 'Are the results live or simulated?',
+    'faq.2.a': 'Statistics come from locally loaded historical fixtures. This is a research and education tool, not investment advice.',
+    'faq.3.q': 'Does it work on mobile?',
+    'faq.3.a': 'Yes — touch controls, a rotary symbol/timeframe dial, a live close countdown and a draggable watchlist.',
+    'faq.4.q': 'How do I start?',
+    'faq.4.a': 'Tap “Open Live Chart” or try the demo; nothing needs to be downloaded.',
+    'footer.disclaimer': 'Financial disclaimer: AZ Chart.ai is a technical-analysis and education tool. It does not provide financial advice or trading recommendations. Past performance does not guarantee future results; the user bears full responsibility for every decision.',
+    'cta.sticky': 'Open Live Chart Now',
     'footer.tagline': 'The analysis vault: Gann, Elliott, harmonics and order flow.',
     'footer.rights': 'All rights reserved',
     'footer.terminal': 'Open Chart',
@@ -480,6 +521,33 @@ function SchoolCard({ school, t }: { school: (typeof SCHOOLS)[number]; t: Transl
   );
 }
 
+function FeatureCard({ id, index, t }: { id: string; index: number; t: Translate }) {
+  const tilt = useTilt(8);
+  return (
+    <div
+      className="tool-float"
+      style={{ '--float-i': index, '--reveal-i': index } as CSSProperties}
+      data-tool-float={id}
+      data-reveal="true"
+    >
+      <article
+        className="obsidian-feature glass-3d tilt-card"
+        data-tool-card={id}
+        style={tilt.style}
+        onPointerMove={tilt.onPointerMove}
+        onPointerLeave={tilt.onPointerLeave}
+        onTouchMove={tilt.onTouchMove}
+        onTouchEnd={tilt.onTouchEnd}
+      >
+        <span className="obsidian-feature-icon gold-3d" aria-hidden="true">✦</span>
+        <h3>{t(`feature.${id}.title`)}</h3>
+        <p>{t(`feature.${id}.desc`)}</p>
+        <span className="tool-card-rim" aria-hidden="true" />
+      </article>
+    </div>
+  );
+}
+
 export default function Page() {
   const [lang, setLang] = useState<Lang>('ar');
   const [meta, setMeta] = useState<MetaMap>({});
@@ -487,6 +555,7 @@ export default function Page() {
   const [market, setMarket] = useState<MarketContextResult | null>(null);
   const [authOpen, setAuthOpen] = useState(false);
   const [authMode, setAuthMode] = useState<AuthMode>('signin');
+  const [openFaq, setOpenFaq] = useState<number | null>(0);
   const installPromptRef = useRef<InstallPromptEvent | null>(null);
   const [installable, setInstallable] = useState(false);
   const { user, refresh: refreshAuth } = useAuth();
@@ -514,6 +583,24 @@ export default function Page() {
     };
     window.addEventListener('ghannamo-pwa-installable', onInstallable);
     return () => window.removeEventListener('ghannamo-pwa-installable', onInstallable);
+  }, []);
+
+  /** Smooth scroll reveal for headings, cards and CTAs; reduced-motion users see everything immediately. */
+  useEffect(() => {
+    const nodes = Array.from(document.querySelectorAll<HTMLElement>('[data-reveal]'));
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      nodes.forEach((node) => node.classList.add('is-revealed'));
+      return;
+    }
+    const observer = new IntersectionObserver((entries) => {
+      entries.forEach((entry) => {
+        if (!entry.isIntersecting) return;
+        entry.target.classList.add('is-revealed');
+        observer.unobserve(entry.target);
+      });
+    }, { threshold: 0.1, rootMargin: '0px 0px -6% 0px' });
+    nodes.forEach((node) => observer.observe(node));
+    return () => observer.disconnect();
   }, []);
 
   const dict = WORDS[lang];
@@ -590,6 +677,7 @@ export default function Page() {
 
   return (
     <div className="obsidian-root" dir={lang === 'ar' ? 'rtl' : 'ltr'} lang={lang}>
+      <MotionBackdrop />
       <header className="obsidian-nav">
         <div className="obsidian-nav-inner">
           <a className="obsidian-brand" href="#top" aria-label={t('brand.name')}>
@@ -606,26 +694,32 @@ export default function Page() {
             <a href="#features">{t('nav.features')}</a>
             {user && <a href="/app-next/account/" data-account-link="nav">{lang === 'ar' ? 'حسابي' : 'My Account'}</a>}
           </nav>
-          <div className="obsidian-nav-actions">
+          <div className="obsidian-actions-pill glass-3d" data-header-pill="true">
             <button type="button" className="obsidian-install" onClick={handleInstall}>{t('nav.install')}</button>
-            {user ? (
-              <>
-                <a href="/app-next/account/" data-account-link="true" className="inline-flex items-center" aria-label={lang === 'ar' ? 'فتح مركز الحساب' : 'Open Account Hub'}>
-                  <span className="obsidian-badge gold-3d" translate="no">{badge}</span>
-                </a>
-                <span className="obsidian-user">{displayName}</span>
-                <button type="button" className="obsidian-ghost" onClick={handleSignOut}>{t('nav.signOut')}</button>
-              </>
-            ) : (
-              <>
-                <button type="button" className="obsidian-ghost" onClick={() => openAuth('signin')}>{t('nav.signIn')}</button>
-                <button type="button" className="obsidian-ghost" onClick={() => openAuth('signup')}>{t('nav.signUp')}</button>
-                <button type="button" className="obsidian-small-gold gold-3d" onClick={handleDemo}>{t('nav.demo')}</button>
-              </>
-            )}
+            <span className="obsidian-pill-divider" aria-hidden="true" />
             <button type="button" className="obsidian-lang" aria-label={t('nav.language')} onClick={() => setLang((value) => value === 'ar' ? 'en' : 'ar')}>
               {lang === 'ar' ? 'EN' : 'AR'}
             </button>
+            <span className="obsidian-pill-divider" aria-hidden="true" />
+            {user ? (
+              <>
+                <a href="/app-next/account/" data-account-link="true" className="obsidian-pill-account" aria-label={lang === 'ar' ? 'فتح مركز الحساب' : 'Open Account Hub'}>
+                  <span className="obsidian-badge gold-3d" translate="no">{badge}</span>
+                  <span className="obsidian-user">{displayName}</span>
+                </a>
+                <button type="button" className="obsidian-pill-signout" onClick={handleSignOut}>{t('nav.signOut')}</button>
+              </>
+            ) : (
+              <>
+                <button type="button" className="obsidian-pill-account" onClick={() => openAuth('signin')}>
+                  <span className="obsidian-badge gold-3d" translate="no">VIP DEMO</span>
+                  <span>{t('nav.signIn')}</span>
+                </button>
+                <button type="button" className="obsidian-pill-demo" onClick={handleDemo}>
+                  {lang === 'ar' ? 'حساب تجريبي' : 'Demo'}
+                </button>
+              </>
+            )}
           </div>
         </div>
       </header>
@@ -644,7 +738,7 @@ export default function Page() {
               <button type="button" className="obsidian-cta obsidian-cta-glass glass-3d" onClick={handleDemo}>{t('hero.secondary')}</button>
             </div>
             <div className="obsidian-stats hero-copy-line hero-float" style={{ '--hero-i': 4 } as CSSProperties} translate="no">
-              <span><b>5</b> {t('hero.stat1')}</span>
+              <span><b>7</b> {t('hero.stat1')}</span>
               <span><b>95%</b> {t('hero.stat2')}</span>
               <span><b>24/7</b> {t('hero.stat3')}</span>
             </div>
@@ -740,7 +834,7 @@ export default function Page() {
         </section>
 
         <section className="obsidian-section" id="pulse">
-          <div className="obsidian-section-head">
+          <div className="obsidian-section-head" data-reveal="true">
             <span className="obsidian-kicker"><i className="pulse-dot" />{t('pulse.live')}</span>
             <h2>{t('pulse.title')}</h2>
             <p>{t('pulse.subtitle')}</p>
@@ -762,8 +856,8 @@ export default function Page() {
         </section>
 
         <section className="obsidian-section obsidian-schools">
-          <div className="obsidian-section-head">
-            <span className="obsidian-kicker">05</span>
+          <div className="obsidian-section-head" data-reveal="true">
+            <span className="obsidian-kicker">07</span>
             <h2>{t('schools.title')}</h2>
             <p>{t('schools.subtitle')}</p>
           </div>
@@ -772,23 +866,66 @@ export default function Page() {
           </div>
         </section>
 
+        <section className="obsidian-section" id="how-it-works">
+          <div className="obsidian-section-head" data-reveal="true">
+            <span className="obsidian-kicker">✧</span>
+            <h2>{t('how.title')}</h2>
+            <p>{t('how.subtitle')}</p>
+          </div>
+          <div className="how-grid">
+            {[1, 2, 3].map((step) => (
+              <article className="how-step glass-3d tilt-card" data-how-step={step} key={step} data-reveal="true" style={{ '--reveal-i': step - 1 } as CSSProperties}>
+                <span className="how-step-number gold-3d" translate="no">0{step}</span>
+                <h3>{t(`how.${step}.title`)}</h3>
+                <p>{t(`how.${step}.desc`)}</p>
+                <span className="how-step-line" aria-hidden="true" />
+              </article>
+            ))}
+          </div>
+        </section>
+
+        <section className="obsidian-section" id="faq">
+          <div className="obsidian-section-head" data-reveal="true">
+            <span className="obsidian-kicker">?</span>
+            <h2>{t('faq.title')}</h2>
+            <p>{t('faq.subtitle')}</p>
+          </div>
+          <div className="faq-list" data-faq-list="true">
+            {[1, 2, 3, 4].map((item) => {
+              const open = openFaq === item;
+              return (
+                <div className={`faq-item glass-3d ${open ? 'faq-open' : ''}`} key={item} data-faq-item={item}>
+                  <button
+                    type="button"
+                    className="faq-question"
+                    aria-expanded={open}
+                    onClick={() => setOpenFaq(open ? null : item)}
+                  >
+                    <span>{t(`faq.${item}.q`)}</span>
+                    <i aria-hidden="true">{open ? '−' : '+'}</i>
+                  </button>
+                  <div className="faq-answer" hidden={!open}>
+                    <p>{t(`faq.${item}.a`)}</p>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+
         <section className="obsidian-section" id="features">
-          <div className="obsidian-section-head">
+          <div className="obsidian-section-head" data-reveal="true">
             <span className="obsidian-kicker">✦</span>
             <h2>{t('features.title')}</h2>
             <p>{t('features.subtitle')}</p>
           </div>
           <div className="obsidian-feature-grid">
-            {FEATURES.map((id) => (
-              <article className="obsidian-feature glass-3d" key={id}>
-                <span className="obsidian-feature-icon gold-3d" aria-hidden="true">✦</span>
-                <h3>{t(`feature.${id}.title`)}</h3>
-                <p>{t(`feature.${id}.desc`)}</p>
-              </article>
+            {FEATURES.map((id, index) => (
+              <FeatureCard id={id} index={index} t={t} key={id} />
             ))}
           </div>
 
-          <div className="obsidian-install glass-3d" id="install-hint">
+          <div className="obsidian-install glass-3d" id="install-hint" data-reveal="true">
             <div>
               <span className="obsidian-kicker"><i className="pulse-dot" />{installable ? t('install.ready') : t('pulse.live')}</span>
               <h2>{t('install.title')}</h2>
@@ -815,7 +952,12 @@ export default function Page() {
           <a href="#features">{t('nav.features')}</a>
         </nav>
         <span className="obsidian-copyright">© {new Date().getFullYear()} {t('brand.name')} · {t('footer.rights')}</span>
+        <p className="obsidian-disclaimer" data-financial-disclaimer="true">{t('footer.disclaimer')}</p>
       </footer>
+
+      <a className="mobile-sticky-cta gold-3d" href={TERMINAL} data-sticky-cta="true" translate="no">
+        {t('cta.sticky')} <span aria-hidden="true">↗</span>
+      </a>
 
       <AuthModal open={authOpen} onClose={() => setAuthOpen(false)} mode={authMode} onAuth={() => setAuthOpen(false)} t={t} />
     </div>
