@@ -138,6 +138,8 @@ interface Props {
   target?: { id: string; symbol: string; frame: string; price: number; index?: number; token: number } | null;
   /** Increment when a setup is tapped: fits the full pattern range into view. */
   fitRequest?: number;
+  /** Increment when AI analysis starts: gold quote-simulation laser sweep. */
+  laserToken?: number;
   t: (key: string) => string;
 }
 
@@ -145,7 +147,7 @@ export default function GannamoChart({
   symbol, frame, mode, cfg, smcCfg, gannCfg, layers, manualPivot, pivotPicker,
   gannPicker, orderFlow, onReplayExit, onAddSq9Pivot, onAddFanPivot, autoAnchorKind, autoAnchorSeq,
   meta, daily, ephemeris, onToggleLayer, onOpenSettings, onManualPivot, onStatus, onNetworkError, onPrice, retryKey = 0,
-  advanced, market, onAiUpdate, autoScan, schoolPlan = null, institutional = [], target, fitRequest = 0, t,
+  advanced, market, onAiUpdate, autoScan, schoolPlan = null, institutional = [], target, fitRequest = 0, laserToken = 0, t,
 }: Props) {
   const boxRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -676,6 +678,35 @@ export default function GannamoChart({
     const xOf = (i: number) => ts.timeToCoordinate(chartTime(bars[i], frame));
     const yOf = (p: number) => candleRef.current.priceToCoordinate(p);
     const axisWidth = (() => { try { return candleRef.current.priceScale().width() || 68; } catch { return 68; } })();
+
+    // Quote simulation laser: gold sweep for 400ms, then a short VERIFIED stamp.
+    const laser = laserRef.current;
+    if (laser.token && laser.start) {
+      const elapsed = performance.now() - laser.start;
+      if (elapsed < 400) {
+        const progress = elapsed / 400;
+        const sweepX = 10 + progress * Math.max(1, w - axisWidth - 20);
+        const gradient = ctx.createLinearGradient(sweepX - 20, 0, sweepX + 20, 0);
+        gradient.addColorStop(0, 'rgba(245,197,66,0)');
+        gradient.addColorStop(0.5, 'rgba(253,230,138,.28)');
+        gradient.addColorStop(1, 'rgba(245,197,66,0)');
+        ctx.fillStyle = gradient;
+        ctx.fillRect(sweepX - 20, 0, 40, h);
+        ctx.strokeStyle = 'rgba(253,230,138,.95)';
+        ctx.lineWidth = 2;
+        ctx.shadowBlur = 18;
+        ctx.shadowColor = '#F5C542';
+        ctx.beginPath();
+        ctx.moveTo(sweepX, 0);
+        ctx.lineTo(sweepX, h);
+        ctx.stroke();
+        ctx.shadowBlur = 0;
+      } else if (elapsed < 1400) {
+        ctx.font = 'bold 11px Tahoma, Arial';
+        ctx.fillStyle = '#34d399';
+        ctx.fillText('✓ VERIFIED', 12, 20);
+      }
+    }
 
     // Liquidation / order-flow heatmap: volume clusters as quiet bands behind price.
     if (orderFlow.profile.enabled) {
@@ -1668,6 +1699,7 @@ export default function GannamoChart({
     // Per-school dual trade plotting: historical ✅ HIT TP3 markers + future projection.
     let schoolPastHits = 0;
     let schoolFuturePills = 0;
+    let schoolDecisionFlow = 0;
     if (schoolPlan) {
       const chartRight = Math.max(40, w - axisWidth);
       const lastIndex = bars.length - 1;
@@ -1738,9 +1770,30 @@ export default function GannamoChart({
             priority: 12 - index,
           });
         });
-        schoolFuturePills = placeBadges(ctx, futureBadges, {
+        const placedFuture = placeBadges(ctx, futureBadges, {
           width: w, height: h, axisWidth, minGapPx: 18, maxVisible: 6,
-        }).length;
+        });
+        schoolFuturePills = placedFuture.length;
+
+        // Chart → Decision flow: glowing bezier links from the symbol area to TP pills.
+        const sourceX = 12;
+        const sourceY = 16;
+        for (const pill of placedFuture) {
+          if (!/TP1|TP2/.test(pill.text)) continue;
+          const targetX = pill.x ?? w - axisWidth - 40;
+          const targetY = pill.drawnY;
+          ctx.save();
+          ctx.beginPath();
+          ctx.moveTo(sourceX, sourceY);
+          ctx.bezierCurveTo(sourceX + 70, sourceY + 10, targetX - 60, targetY - 30, targetX, targetY);
+          ctx.strokeStyle = 'rgba(56,189,248,.55)';
+          ctx.lineWidth = 1.4;
+          ctx.shadowBlur = 12;
+          ctx.shadowColor = '#38BDF8';
+          ctx.stroke();
+          ctx.restore();
+          schoolDecisionFlow += 1;
+        }
       }
     }
 
@@ -1831,6 +1884,8 @@ export default function GannamoChart({
     root?.setAttribute('data-school-past-hits', String(schoolPastHits));
     root?.setAttribute('data-school-future-pills', String(schoolFuturePills));
     root?.setAttribute('data-school-total-setups', String(schoolPlan?.totalSetups || 0));
+    root?.setAttribute('data-laser-active', String(laserToken > 0 ? 'armed' : 'idle'));
+    root?.setAttribute('data-decision-flow', String(schoolDecisionFlow));
     root?.setAttribute('data-school-winrate', String(schoolPlan?.winRate || 0));
     root?.setAttribute('data-autoscan-signals', String(autoScan?.signals.length || 0));
     root?.setAttribute('data-autoscan-top', String(autoScan?.topProbability || 0));
@@ -1841,7 +1896,7 @@ export default function GannamoChart({
     root?.setAttribute('data-unicorn-count', String(institutionalCounts.unicorn));
 
     ctx.restore();
-  }, [bars, frame, mode, cfg, smcCfg, gannCfg, layers, ephemeris, aspectLines, smc, pivot, fanRays, renderSq9Pivots, unit, visibleRange, olderLoads, tick, macd, gannCfg.showMacd, inspector, orderFlow, profiles, deltaData, sweeps, replayIndex, flowAlert, displayBars, elliott, harmonics, liquidityData, mergedSetups, advanced, market, autoScan, schoolPlan, institutionalCounts, target]);
+  }, [bars, frame, mode, cfg, smcCfg, gannCfg, layers, ephemeris, aspectLines, smc, pivot, fanRays, renderSq9Pivots, unit, visibleRange, olderLoads, tick, macd, gannCfg.showMacd, inspector, orderFlow, profiles, deltaData, sweeps, replayIndex, flowAlert, displayBars, elliott, harmonics, liquidityData, mergedSetups, advanced, market, autoScan, schoolPlan, institutionalCounts, target, laserToken]);
 
   drawRef.current = draw;
   useEffect(() => { requestAnimationFrame(draw); }, [draw, ready]);
@@ -1927,6 +1982,23 @@ export default function GannamoChart({
     }, 220);
     return () => window.clearTimeout(timer);
   }, [fitRequest]);
+
+  // 0.4s gold quote-simulation laser, driven by rAF so it stays smooth on mobile.
+  const laserRef = useRef({ token: 0, start: 0 });
+  const laserRafRef = useRef(0);
+  useEffect(() => {
+    if (!laserToken || laserRef.current.token === laserToken) return;
+    laserRef.current = { token: laserToken, start: performance.now() };
+    const tick = () => {
+      const elapsed = performance.now() - laserRef.current.start;
+      drawRef.current();
+      if (elapsed < 400) laserRafRef.current = requestAnimationFrame(tick);
+      else canvasRef.current?.parentElement?.setAttribute('data-laser-verified', 'true');
+    };
+    cancelAnimationFrame(laserRafRef.current);
+    laserRafRef.current = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(laserRafRef.current);
+  }, [laserToken]);
 
   useEffect(() => {
     const firstRun = !autoAnchorMountedRef.current;

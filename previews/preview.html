@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8" />
+<title>AZ Chart.ai — Motion Preview</title>
+<style>
+  :root{
+    --gold:#F5C542; --gold2:#FDE68A; --deep:#78350F; --ink:#07090D;
+    --cyan:#22d3ee; --green:#34d399; --red:#fb7185;
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0; min-height:100vh; overflow:hidden;
+    background:
+      radial-gradient(900px 600px at 20% 10%, rgba(245,192,66,.16), transparent 60%),
+      radial-gradient(700px 500px at 85% 80%, rgba(34,211,238,.12), transparent 60%),
+      linear-gradient(180deg,#0E121A 0%,#07090D 100%);
+    color:#CBD5E1; font-family:Arial,Tahoma,sans-serif;
+  }
+  .stage{position:relative; height:100vh; display:grid; place-items:center}
+  .candle-field{position:absolute; inset:0; overflow:hidden; opacity:.5}
+  .candle{
+    position:absolute; bottom:-40px; width:6px; border-radius:4px;
+    background:linear-gradient(180deg,var(--cyan),rgba(34,211,238,.05));
+    box-shadow:0 0 14px rgba(34,211,238,.5);
+    animation:drift 7s ease-in-out infinite alternate;
+  }
+  .candle i{position:absolute; left:2px; top:-24px; width:2px; height:24px; background:inherit; opacity:.8}
+  @keyframes drift{ to{ transform:translateY(-26px) scaleY(1.18); filter:hue-rotate(140deg) } }
+
+  .emblem-wrap{position:relative; width:280px; height:280px; perspective:900px; z-index:2}
+  .emblem{
+    position:absolute; inset:20px; transform-style:preserve-3d;
+    animation:spin 9s linear infinite, tilt 5s ease-in-out infinite alternate;
+    filter:drop-shadow(0 0 32px rgba(245,192,66,.45));
+  }
+  @keyframes spin{ from{transform:rotateY(0) rotateX(8deg)} to{transform:rotateY(360deg) rotateX(8deg)} }
+  @keyframes tilt{ from{translate:0 -6px} to{translate:0 8px} }
+  .facet{position:absolute; inset:0; clip-path:polygon(50% 2%, 88% 26%, 74% 78%, 50% 98%, 22% 78%, 10% 26%); background:linear-gradient(135deg,#FEF3C7,#F59E0B 45%,#78350F); opacity:.95}
+  .facet.a{clip-path:polygon(50% 2%,88% 26%,50% 50%,10% 26%); background:linear-gradient(120deg,#FFFBEB,#F5C542); animation:reverse 6s ease-in-out infinite alternate}
+  .facet.b{clip-path:polygon(88% 26%,74% 78%,50% 50%); background:linear-gradient(200deg,#F59E0B,#78350F); animation:reverse 7s ease-in-out infinite alternate-reverse}
+  .facet.c{clip-path:polygon(74% 78%,50% 98%,50% 50%); background:linear-gradient(40deg,#FDE68A,#B45309); animation:reverse 8s ease-in-out infinite alternate}
+  .facet.d{clip-path:polygon(50% 98%,22% 78%,50% 50%); background:linear-gradient(160deg,#F5C542,#78350F); animation:reverse 6.5s ease-in-out infinite alternate-reverse}
+  .facet.e{clip-path:polygon(22% 78%,10% 26%,50% 50%); background:linear-gradient(300deg,#FFFBEB,#B45309); animation:reverse 7.5s ease-in-out infinite alternate}
+  @keyframes reverse{ to{ transform:rotateZ(6deg) scale(.96); filter:brightness(1.25) } }
+  .core{position:absolute; inset:38%; border-radius:50%; background:radial-gradient(circle at 35% 30%,#fff,#F5C542 45%,#78350F); box-shadow:0 0 40px #F5C542; animation:pulse 2.4s ease-in-out infinite}
+  @keyframes pulse{50%{box-shadow:0 0 70px #FDE68A; transform:scale(1.08)}}
+  .ring{position:absolute; inset:0; border:1px dashed rgba(34,211,238,.5); border-radius:50%; animation:ring 14s linear infinite}
+  @keyframes ring{to{transform:rotate(360deg)}}
+
+  .banner{
+    position:absolute; bottom:34px; width:min(880px,92vw); padding:18px 22px;
+    border:1px solid rgba(245,192,66,.45); border-radius:18px; z-index:3;
+    background:linear-gradient(120deg,rgba(20,15,8,.96),rgba(7,9,13,.94));
+    box-shadow:0 20px 60px rgba(0,0,0,.7),inset 0 1px 0 rgba(253,230,138,.18);
+    overflow:hidden;
+  }
+  .banner::after{content:""; position:absolute; inset:0; background:linear-gradient(105deg,transparent 30%,rgba(253,230,138,.22) 48%,transparent 66%); transform:translateX(-120%); animation:shimmer 3.2s linear infinite}
+  @keyframes shimmer{to{transform:translateX(120%)}}
+  .banner h1{margin:0 0 6px; color:var(--gold2); font-size:clamp(18px,2.4vw,30px); font-weight:900}
+  .banner p{margin:0; color:#94a3b8; font-size:12px}
+  .banner-row{display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin-top:12px}
+  .pill{padding:6px 12px; border-radius:999px; border:1px solid rgba(245,192,66,.35); color:var(--gold2); font-size:11px; font-weight:800}
+  .pill.cyan{color:#7dd3fc; border-color:rgba(34,211,238,.4)}
+  .cta{margin-inline-start:auto; padding:10px 18px; border:0; border-radius:10px; font-weight:900; font-size:12px; color:#1a1205; background:linear-gradient(120deg,#B45309,#F5C542,#FDE68A,#F59E0B); box-shadow:0 0 24px rgba(245,192,66,.35)}
+
+  .bubbles{position:absolute; top:18px; left:18px; display:flex; gap:10px; z-index:2}
+  .bubble{
+    width:62px; height:62px; border-radius:50%; display:grid; place-items:center;
+    border:1px solid rgba(245,192,66,.35); background:radial-gradient(circle at 30% 25%,rgba(245,192,66,.3),rgba(9,13,28,.85));
+    color:var(--gold2); font-size:10px; font-weight:900; box-shadow:0 0 20px rgba(245,192,66,.18);
+    animation:float 4s ease-in-out infinite alternate;
+  }
+  .bubble:nth-child(2){width:52px;height:52px;animation-delay:-1s;color:#7dd3fc}
+  .bubble:nth-child(3){width:70px;height:70px;animation-delay:-2s;color:var(--green)}
+  .bubble:nth-child(4){width:58px;height:58px;animation-delay:-3s}
+  @keyframes float{to{transform:translateY(-14px) scale(1.05)}}
+
+  .dock{position:absolute; right:18px; top:18px; width:330px; padding:10px; z-index:3; border-radius:18px; border:1px solid rgba(245,192,66,.4); background:rgba(9,13,28,.9); box-shadow:0 20px 50px rgba(0,0,0,.6)}
+  .dock-grid{display:grid; grid-template-columns:1fr 1fr 1fr; gap:6px}
+  .dock-cell{min-height:96px; border:1px solid rgba(148,163,184,.14); border-radius:12px; padding:8px; text-align:center}
+  .dock-cell b{display:block; color:var(--gold2); font-size:9px; letter-spacing:.06em}
+  .dock-cell small{color:#64748b; font-size:8px}
+  .main-bubble{width:46px;height:46px;margin:6px auto;border-radius:50%;display:grid;place-items:center;background:radial-gradient(circle at 35% 30%,#86efac,#16a34a);color:#052e16;font-weight:900;font-size:11px;animation:pulse 2s ease-in-out infinite}
+  .orbit{position:relative;height:48px}
+  .orbit span{position:absolute;width:20px;height:20px;border-radius:50%;display:grid;place-items:center;font-size:7px;border:1px solid rgba(245,192,66,.4);color:var(--gold2);animation:orb 5s linear infinite}
+  .orbit span:nth-child(2){animation-delay:-1.2s}.orbit span:nth-child(3){animation-delay:-2.5s}
+  @keyframes orb{to{transform:rotate(360deg) translateX(18px) rotate(-360deg)}}
+  .frames{display:flex; flex-wrap:wrap; gap:3px; justify-content:center; margin-top:6px}
+  .frames i{font-style:normal;font-size:8px;padding:3px 5px;border-radius:6px;border:1px solid rgba(245,192,66,.3);color:var(--gold2)}
+
+  @media (prefers-reduced-motion:reduce){*{animation:none!important}}
+</style>
+</head>
+<body>
+<div class="stage">
+  <div class="candle-field">
+    <div class="candle" style="left:8%;height:120px;animation-delay:-.3s"><i></i></div>
+    <div class="candle" style="left:18%;height:180px;animation-delay:-1.2s"><i></i></div>
+    <div class="candle" style="left:31%;height:150px;animation-delay:-2.1s"><i></i></div>
+    <div class="candle" style="left:44%;height:210px;animation-delay:-.8s"><i></i></div>
+    <div class="candle" style="left:57%;height:140px;animation-delay:-2.7s"><i></i></div>
+    <div class="candle" style="left:69%;height:190px;animation-delay:-1.7s"><i></i></div>
+    <div class="candle" style="left:81%;height:130px;animation-delay:-3.1s"><i></i></div>
+    <div class="candle" style="left:92%;height:170px;animation-delay:-.5s"><i></i></div>
+  </div>
+
+  <div class="bubbles">
+    <div class="bubble">BTC<br>+2.4%</div>
+    <div class="bubble">ETH<br>−0.8%</div>
+    <div class="bubble">SOL<br>+4.1%</div>
+    <div class="bubble">GOLD<br>+0.6%</div>
+  </div>
+
+  <div class="dock">
+    <div class="dock-grid">
+      <div class="dock-cell"><b>AI RESULT</b><small>Win 61%</small><small>PF 4.71</small><small>TP3 ✓</small></div>
+      <div class="dock-cell"><b>SYMBOL</b><div class="main-bubble">BTC</div><div class="orbit"><span>ETH</span><span>SOL</span><span>XAU</span></div></div>
+      <div class="dock-cell"><b>FRAME</b><div class="frames"><i>1D</i><i>4H</i><i>1H</i><i>15m</i></div><small>Omni ready</small></div>
+    </div>
+  </div>
+
+  <div class="emblem-wrap">
+    <div class="ring"></div>
+    <div class="emblem">
+      <div class="facet a"></div><div class="facet b"></div><div class="facet c"></div>
+      <div class="facet d"></div><div class="facet e"></div><div class="core"></div>
+    </div>
+  </div>
+
+  <div class="banner">
+    <h1>أول منصة عربية تجمع سبع مدارس تحليل في منظومة واحدة</h1>
+    <p>الألف الأول.. أسبوع VIP مجانًا — والقرار لك، والمسؤولية عليك.</p>
+    <div class="banner-row">
+      <span class="pill">FOUNDER #001 → #1000</span>
+      <span class="pill cyan">تبقّى 573 مقعد</span>
+      <span class="pill">05:23:14</span>
+      <button class="cta">احجز مقعدك في الألف الأول ↗</button>
+    </div>
+  </div>
+</div>
+</body>
+</html>

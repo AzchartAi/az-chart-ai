@@ -172,7 +172,7 @@ export default function AccountPage() {
     if (!user?.createdAt) return '—';
     const date = new Date(user.createdAt);
     if (Number.isNaN(date.getTime())) return '—';
-    return date.toLocaleDateString(lang === 'ar' ? 'ar-EG' : 'en-GB', { year: 'numeric', month: 'short', day: 'numeric' });
+    return date.toISOString().slice(0, 10);
   }, [user, lang]);
   const winRate = analytics.replay.sessions > 0
     ? Math.round((analytics.replay.wins / analytics.replay.sessions) * 100)

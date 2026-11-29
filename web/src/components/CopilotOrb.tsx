@@ -158,6 +158,9 @@ export default function CopilotOrb() {
 
   return (
     <div className="copilot-root" data-copilot-orch="true">
+      <span className="copilot-hex-shield" data-hex-shield="true" aria-hidden="true" style={{ right: pos.right, bottom: pos.bottom }}>
+        <span className="copilot-hex-core" />
+      </span>
       <button
         ref={orbRef}
         type="button"

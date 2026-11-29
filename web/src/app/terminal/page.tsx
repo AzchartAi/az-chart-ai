@@ -164,6 +164,7 @@ export default function Page() {
   const [analysisBoardOpen, setAnalysisBoardOpen] = useState(false);
   const [chartTarget, setChartTarget] = useState<{ id: string; symbol: string; frame: string; price: number; index?: number; token: number } | null>(null);
   const [fitRequest, setFitRequest] = useState(0);
+  const [laserToken, setLaserToken] = useState(0);
   const [alertsEnabled, setAlertsEnabled] = useState(false);
   const [islamicMode, setIslamicMode] = useState(false);
   const [morningBrief, setMorningBrief] = useState<{ generatedAt: number; lines: string[]; symbol: string; frame: string } | null>(null);
@@ -474,7 +475,11 @@ export default function Page() {
       setLayers((c) => ({ ...c, elliott: true }));
       return;
     }
-    if (id === 'ai') { setAiOpen(true); return; }
+    if (id === 'ai') {
+      setLaserToken((value) => value + 1);
+      window.setTimeout(() => setAiOpen(true), 400);
+      return;
+    }
     const layer = id as keyof StrategyLayers;
     setLayers((c) => ({ ...c, [layer]: !c[layer] }));
   }, [toggleFlow, layers, gannCfg, advanced, institutional, orderFlow]);
@@ -528,7 +533,8 @@ export default function Page() {
     if (setups[0]) recordSchoolActivation(setupSchool(setups[0].schools[0]?.school));
     setModal(null);
     setSolarOpen(false);
-    setAiOpen(true);
+    setLaserToken((value) => value + 1);
+    window.setTimeout(() => setAiOpen(true), 400);
     setActiveTab('chart');
   }, [mergedSetups]);
 
@@ -941,6 +947,7 @@ export default function Page() {
                     institutional={institutionalHits}
                     target={chartTarget}
                     fitRequest={fitRequest}
+                    laserToken={laserToken}
                     onManualPivot={handleManualPivot} onStatus={setStatus} onPrice={setLastPrice}
                     onNetworkError={setNetworkError} retryKey={retryKey} t={t}
                   />

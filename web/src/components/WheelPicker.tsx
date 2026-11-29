@@ -94,7 +94,9 @@ export default function WheelPicker({ symbol, frame, meta, onSymbol, onFrame }: 
   };
   return (
     <div className="wheel-picker four-d-card md:hidden" data-wheel-picker="true" dir="ltr">
-      <div className="rotary-dial" data-rotary-dial="true">
+      <div className="rotary-dial" data-rotary-dial="true" data-radar-pulse="true">
+        <span className="radar-pulse radar-pulse-1" aria-hidden="true" />
+        <span className="radar-pulse radar-pulse-2" aria-hidden="true" />
         <button type="button" className="rotary-ring rotary-outer" onClick={cycleSymbol} translate="no" aria-label="Cycle symbol">
           <span>{symbol.toUpperCase()}</span>
         </button>

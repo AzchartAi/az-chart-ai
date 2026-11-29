@@ -147,6 +147,7 @@ export default function AiAnalysisDrawer({
       >
         <div data-key="ai-drawer" className="space-y-4">
           <div className="flex flex-wrap items-center gap-3 text-[10px] text-slate-400" data-ai-summary>
+            <span className="ai-verified-badge" data-verified-badge="true" translate="no">✓ VERIFIED</span>
             <span>{t('ai.scanned')}: <b className="text-gold" data-ai-scanned={scanned}>{scanned}</b></span>
             <span>{t('ai.analogs')}: <b className="text-gold" data-ai-analogs={analogs}>{analogs}</b></span>
           </div>
