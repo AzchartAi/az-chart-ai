@@ -167,6 +167,14 @@ function detectSetups(school: SchoolId, frame: string, bars: BarLite[]): SchoolS
   const piv = pivots(bars);
   const max = 36;
 
+  // Omni must inherit every single-school detector so its performance card is
+  // never empty while the fused chart still shows all school overlays.
+  if (school === 'omni') {
+    const members: SchoolId[] = ['gann', 'smc', 'elliott', 'harmonics', 'priceAction', 'quant', 'volume'];
+    for (const member of members) found.push(...detectSetups(member, frame, bars));
+    return found.sort((a, b) => a.anchorIndex - b.anchorIndex).slice(0, max);
+  }
+
   if (school === 'gann' || school === 'harmonics' || school === 'elliott') {
     const step = school === 'elliott' ? 5 : school === 'harmonics' ? 4 : 2;
     for (let i = 0; i + step < piv.length && found.length < max; i += step) {
