@@ -9,4 +9,5 @@
   <url><loc>https://azchartai.vercel.app/app-next/privacy/</loc><priority>0.3</priority></url>
   <url><loc>https://azchartai.vercel.app/app-next/terms/</loc><priority>0.3</priority></url>
   <url><loc>https://azchartai.vercel.app/app-next/ads/</loc><priority>0.3</priority></url>
+  <url><loc>https://azchartai.vercel.app/app-next/moodboard/</loc><priority>0.6</priority></url>
 </urlset>
