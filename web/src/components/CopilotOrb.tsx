@@ -5,7 +5,7 @@ import { runAutoScan } from '@/lib/autoScan';
 import { loadMarketContext } from '@/lib/marketContext';
 import { useAuth } from '@/lib/auth';
 
-type ToolId = 'scan' | 'risk' | 'explain' | 'studio' | 'social' | 'share' | 'admin';
+type ToolId = 'chat' | 'scan' | 'risk' | 'explain' | 'studio' | 'social' | 'share' | 'admin';
 type ThemeId = 'gold' | 'neon' | 'pro';
 
 interface ScanCard {
@@ -20,6 +20,7 @@ interface ScanCard {
 }
 
 const TOOLS: { id: ToolId; icon: string; label: string }[] = [
+  { id: 'chat', icon: '✦', label: 'بحث AZ' },
   { id: 'scan', icon: '🎯', label: 'القناص الفوري' },
   { id: 'risk', icon: '🛡️', label: 'حاسبة المخاطر' },
   { id: 'explain', icon: '🧠', label: 'مُفسِّر المدارس' },
@@ -43,7 +44,7 @@ export default function CopilotOrb() {
   const orbRef = useRef<HTMLButtonElement>(null);
   const movedRef = useRef(false);
   const [open, setOpen] = useState(false);
-  const [tool, setTool] = useState<ToolId>('scan');
+  const [tool, setTool] = useState<ToolId>('chat');
   const [pos, setPos] = useState({ right: 16, bottom: 84 });
   const [symbol, setSymbol] = useState('btc');
   const [frame, setFrame] = useState('4h');
@@ -60,7 +61,7 @@ export default function CopilotOrb() {
     document.documentElement.setAttribute('data-chart-theme', theme);
   }, [theme]);
 
-  const runScan = useCallback(async () => {
+  const runScan = useCallback(async (): Promise<ScanCard | null> => {
     setBusy(true);
     try {
       const market = await loadMarketContext();
@@ -69,11 +70,12 @@ export default function CopilotOrb() {
         (signal.symbolKey === symbol || signal.symbol === symbol)
         && (signal.chartFrame === frame || signal.frame === frame || signal.timeframe === frame))
         ?? scan.signals[0];
+      let result: ScanCard;
       if (match) {
         const entry = match.entry ? (match.entry.low + match.entry.high) / 2 : match.price;
         const sl = match.sl ?? entry * (match.direction === 'long' ? 0.988 : 1.012);
         const reward = Math.abs(entry - sl);
-        setCard({
+        result = {
           direction: match.direction === 'long' ? 'صعود' : 'هبوط',
           school: match.label || match.school,
           confluence: match.probability,
@@ -81,7 +83,7 @@ export default function CopilotOrb() {
           tp1: match.tp1 ?? entry + reward,
           tp2: match.tp2 ?? entry + reward * 2,
           tp3: entry + reward * 3 * (match.direction === 'long' ? 1 : -1),
-        });
+        };
       } else {
         const series = market.series.find((item) => item.symbol === symbol || item.symbol.toLowerCase() === symbol);
         const bars = series?.bars ?? [];
@@ -90,7 +92,7 @@ export default function CopilotOrb() {
         const price = last?.c ?? 1;
         const up = !prev || last.c >= prev.c;
         const reward = price * 0.012;
-        setCard({
+        result = {
           direction: up ? 'صعود' : 'هبوط',
           school: 'Gann / Price Action',
           confluence: 78,
@@ -99,14 +101,38 @@ export default function CopilotOrb() {
           tp1: price + reward * (up ? 1 : -1),
           tp2: price + reward * 2 * (up ? 1 : -1),
           tp3: price + reward * 3 * (up ? 1 : -1),
-        });
+        };
       }
+      setCard(result);
+      return result;
     } catch {
       setCard(null);
+      return null;
     } finally {
       setBusy(false);
     }
   }, [symbol, frame]);
+
+  const [chatInput, setChatInput] = useState('');
+  const [chatMessages, setChatMessages] = useState<{ role: 'user' | 'az'; text: string }[]>([
+    { role: 'az', text: 'أهلاً بك في محرك AZ. اسأل عن أي أصل، مدرسة، أو إعداد وسأفحصه لك فورًا.' },
+  ]);
+
+  const askAZ = useCallback(async () => {
+    const question = chatInput.trim();
+    if (!question) return;
+    setChatMessages((messages) => [...messages, { role: 'user', text: question }]);
+    setChatInput('');
+    const result = await runScan();
+    const lower = question.toLowerCase();
+    let answer: string;
+    if (!result) answer = 'تعذّر فحص السوق الآن. جرّب مرة تانية بعد لحظة.';
+    else if (/tp|هدف|target/.test(lower)) answer = `أهداف ${symbol.toUpperCase()} على ${frame}: TP1 ${fmt(result.tp1)} · TP2 ${fmt(result.tp2)} · TP3 ${fmt(result.tp3)}. وقاية الـ SL عند ${fmt(result.sl)}.`;
+    else if (/غان|gann|فلك|astro|زمن/.test(lower)) answer = `المدرسة المهيمنة حاليًا: ${result.school}. التقارب ${result.confluence}% — المدرسة الزمنية/الفلكية بتتأكد من مفاصل الزمن قبل السعر.`;
+    else if (/smc|مال|سيولة| liquidity/.test(lower)) answer = `قراءة السيولة: ${result.direction} بتقارب ${result.confluence}%، دخول ${fmt(result.entry)}. ابحث عن تجمعات السيولة قبل TP1.`;
+    else answer = `${symbol.toUpperCase()} · ${frame}: اتجاه ${result.direction} بتقارب ${result.confluence}% عبر ${result.school}. الدخول ${fmt(result.entry)} والوقاية ${fmt(result.sl)}.`;
+    setChatMessages((messages) => [...messages, { role: 'az', text: answer }]);
+  }, [chatInput, runScan, symbol, frame]);
 
   const riskAmount = balance * Math.max(0, riskPct) / 100;
   const slDistancePct = card ? Math.abs(card.entry - card.sl) / Math.max(card.entry, 1) * 100 : 1.2;
@@ -161,29 +187,38 @@ export default function CopilotOrb() {
 
   return (
     <div className="copilot-root" data-copilot-orch="true">
-      <span className="copilot-hex-shield" data-hex-shield="true" aria-hidden="true" style={{ right: pos.right, bottom: pos.bottom }}>
-        <span className="copilot-hex-core" />
-      </span>
       <button
         ref={orbRef}
         type="button"
-        className="copilot-orb"
+        className="copilot-orb copilot-fingerprint-orb"
         data-copilot-orb="true"
-        aria-label="AZ AI Copilot"
+        data-hex-shield="removed"
+        aria-label="AZ AI Search"
         style={{ right: pos.right, bottom: pos.bottom }}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
         onPointerCancel={onPointerUp}
       >
-        <span className="copilot-orb-core">✦</span>
-        <span className="copilot-orb-ring" aria-hidden="true" />
+        <span className="copilot-orb-glass" aria-hidden="true" />
+        <span className="copilot-orb-flame" aria-hidden="true" />
+        <span className="copilot-orb-halo copilot-orb-halo-a" aria-hidden="true" />
+        <span className="copilot-orb-halo copilot-orb-halo-b" aria-hidden="true" />
+        <svg className="copilot-fingerprint" viewBox="0 0 64 64" aria-hidden="true">
+          <circle cx="32" cy="32" r="25" fill="none" stroke="rgba(253,230,138,.75)" strokeWidth="1" strokeDasharray="2 4" />
+          <circle cx="32" cy="32" r="19" fill="none" stroke="rgba(245,192,66,.85)" strokeWidth="1.4" strokeDasharray="16 5" />
+          <circle cx="32" cy="32" r="13" fill="none" stroke="rgba(56,189,248,.8)" strokeWidth="1.2" strokeDasharray="8 4" />
+          <circle cx="32" cy="32" r="7" fill="none" stroke="rgba(253,230,138,.9)" strokeWidth="1.5" />
+          <circle cx="32" cy="32" r="2.5" fill="#FDE68A" />
+          <circle cx="51" cy="20" r="1.8" fill="#38BDF8" />
+          <circle cx="15" cy="41" r="1.8" fill="#F5C542" />
+        </svg>
       </button>
 
       {open && (
         <section className="copilot-hub glass-3d" data-copilot-hub="true" style={{ right: Math.min(pos.right, 24), bottom: Math.min(pos.bottom + 56, 420) }}>
           <div className="copilot-hub-head">
-            <strong translate="no">AZ AI Copilot</strong>
+            <strong translate="no">AZ AI Search · محرك الذكاء</strong>
             <button type="button" onClick={() => setOpen(false)} aria-label="close">✕</button>
           </div>
           <div className="copilot-tool-grid">
@@ -213,6 +248,27 @@ export default function CopilotOrb() {
           </div>
 
           <div className="copilot-body" data-copilot-panel={tool}>
+            {tool === 'chat' && (
+              <>
+                <div className="az-chat-log" data-az-chat-log="true">
+                  {chatMessages.map((message, index) => (
+                    <div key={index} className={message.role === 'user' ? 'az-chat-user' : 'az-chat-az'}>
+                      {message.text}
+                    </div>
+                  ))}
+                </div>
+                <div className="copilot-row">
+                  <input
+                    aria-label="اسأل AZ"
+                    value={chatInput}
+                    onChange={(event) => setChatInput(event.target.value)}
+                    onKeyDown={(event) => { if (event.key === 'Enter') void askAZ(); }}
+                    placeholder="اسأل عن BTC أو غان أو الأهداف..."
+                  />
+                  <button type="button" onClick={() => void askAZ()} disabled={busy}>{busy ? '…' : 'ابحث'}</button>
+                </div>
+              </>
+            )}
             {tool === 'scan' && (
               <>
                 <div className="copilot-row">

@@ -2206,3 +2206,173 @@ canvas { display: block; }
   color: #FDE68A;
   box-shadow: inset 0 1px 0 rgba(253, 230, 138, .12);
 }
+
+/* ---------- Unified fingerprint AI orb (replaces hex shield) ---------- */
+
+.copilot-fingerprint-orb {
+  width: 62px;
+  height: 62px;
+  border-radius: 50%;
+  border: 1px solid rgba(245, 192, 66, .6);
+  background: radial-gradient(circle at 34% 28%, rgba(254, 243, 199, .95), rgba(245, 158, 11, .6) 48%, rgba(7, 9, 13, .9));
+  box-shadow: 0 0 28px rgba(245, 192, 66, .45), 0 0 60px rgba(56, 189, 248, .22), inset 0 1px 0 rgba(255, 255, 255, .5);
+}
+.copilot-fingerprint-orb > * { pointer-events: none; }
+.copilot-orb-glass {
+  position: absolute;
+  inset: 3px;
+  border-radius: 50%;
+  background: rgba(7, 9, 13, .35);
+  backdrop-filter: blur(6px);
+  border: 1px solid rgba(253, 230, 138, .2);
+}
+.copilot-orb-flame {
+  position: absolute;
+  inset: 9px;
+  border-radius: 50%;
+  background: conic-gradient(from 0deg, rgba(56,189,248,.1), rgba(245,192,66,.75), rgba(251,113,133,.35), rgba(56,189,248,.1));
+  filter: blur(7px);
+  opacity: .8;
+  animation: orb-flame 4s linear infinite;
+}
+@keyframes orb-flame { to { transform: rotate(360deg); } }
+.copilot-orb-halo {
+  position: absolute;
+  inset: -8px;
+  border-radius: 50%;
+  border: 1px dashed rgba(245, 192, 66, .55);
+  animation: orb-halo 11s linear infinite;
+}
+.copilot-orb-halo-b {
+  inset: -15px;
+  border-style: dotted;
+  border-color: rgba(56, 189, 248, .5);
+  animation: orb-halo 15s linear infinite reverse;
+}
+@keyframes orb-halo { to { transform: rotate(360deg); } }
+.copilot-fingerprint {
+  position: relative;
+  z-index: 2;
+  width: 52px;
+  height: 52px;
+  animation: fingerprint-spin 20s linear infinite;
+  filter: drop-shadow(0 0 6px rgba(245, 192, 66, .7));
+}
+@keyframes fingerprint-spin { to { transform: rotate(360deg); } }
+
+/* ---------- AZ AI chat log ---------- */
+
+.az-chat-log {
+  max-height: 160px;
+  overflow-y: auto;
+  display: grid;
+  gap: 6px;
+  padding: 8px;
+  border: 1px solid rgba(148, 163, 184, .16);
+  border-radius: 10px;
+  background: rgba(3, 6, 12, .55);
+}
+.az-chat-user, .az-chat-az {
+  max-width: 90%;
+  padding: 7px 9px;
+  border-radius: 10px;
+  font-size: 10px;
+  line-height: 1.7;
+}
+.az-chat-user { margin-inline-start: auto; background: rgba(245, 192, 66, .12); color: #FDE68A; }
+.az-chat-az { margin-inline-end: auto; background: rgba(56, 189, 248, .09); color: #CBD5E1; }
+
+@media (prefers-reduced-motion: reduce) {
+  .copilot-orb-flame, .copilot-orb-halo, .copilot-fingerprint { animation: none; }
+}
+
+/* ---------- Hero motion layer: fingerprint + astrolabe + bubbles ---------- */
+
+.obsidian-hero { position: relative; isolation: isolate; }
+.obsidian-hero > *:not(.hero-motion-layer) { position: relative; z-index: 1; }
+
+.hero-motion-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+  --hero-shift-x: 0px;
+  --hero-shift-y: 0px;
+  --hero-warp: 0;
+}
+.hero-fingerprint {
+  position: absolute;
+  left: 44%;
+  top: 46%;
+  width: min(760px, 78vw);
+  height: min(760px, 78vw);
+  transform: translate(calc(-50% + var(--hero-shift-x)), calc(-50% + var(--hero-shift-y) + var(--hero-warp-y, 0px)));
+  opacity: .72;
+}
+.hero-fp-ring { transform-origin: 250px 250px; animation: hero-fp-spin 26s linear infinite; }
+@keyframes hero-fp-spin { to { transform: rotate(360deg); } }
+
+.hero-astrolabe {
+  position: absolute;
+  right: 6%;
+  top: 6%;
+  width: min(420px, 42vw);
+  height: min(420px, 42vw);
+  transform: translate(var(--hero-shift-x), var(--hero-shift-y));
+  opacity: .55;
+  animation: hero-astro-spin 34s linear infinite reverse;
+}
+@keyframes hero-astro-spin { to { transform: rotate(-360deg); } }
+
+.hero-bubble {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  animation: hero-bubble-float 5s ease-in-out infinite alternate;
+}
+.hero-bubble i { position: absolute; inset: 22%; border-radius: 50%; border: 1px solid currentColor; opacity: .6; }
+.hero-bubble-glass {
+  color: #7dd3fc;
+  border: 1px solid rgba(125,211,252,.45);
+  background: radial-gradient(circle at 34% 28%, rgba(255,255,255,.5), rgba(56,189,248,.18) 45%, rgba(9,13,28,.7));
+  box-shadow: inset 0 0 14px rgba(56,189,248,.3), 0 0 20px rgba(56,189,248,.2);
+  backdrop-filter: blur(4px);
+}
+.hero-bubble-atomic {
+  color: #F5C542;
+  border: 1px dashed rgba(245,192,66,.6);
+  background: conic-gradient(from 40deg, rgba(245,192,66,.5), rgba(56,189,248,.2), rgba(245,192,66,.5));
+  box-shadow: 0 0 22px rgba(245,192,66,.3);
+}
+.hero-bubble-burning {
+  color: #fb7185;
+  border: 1px solid rgba(251,113,133,.55);
+  background: conic-gradient(from 90deg, rgba(251,113,133,.7), rgba(245,158,11,.5), rgba(56,189,248,.2), rgba(251,113,133,.7));
+  box-shadow: 0 0 28px rgba(251,113,133,.35);
+}
+@keyframes hero-bubble-float {
+  to { transform: translate(-50%, calc(-50% - 18px)) scale(1.06); }
+}
+
+.hero-gesture {
+  position: absolute;
+  height: 1px;
+  width: 34%;
+  background: linear-gradient(90deg, transparent, rgba(245,192,66,.75), rgba(56,189,248,.6), transparent);
+  filter: drop-shadow(0 0 8px rgba(245,192,66,.5));
+  animation: hero-gesture 3.2s ease-in-out infinite alternate;
+}
+.hero-gesture-1 { left: 8%; top: 38%; transform: rotate(-14deg); }
+.hero-gesture-2 { right: 10%; bottom: 26%; transform: rotate(12deg); animation-delay: -1.6s; }
+@keyframes hero-gesture { to { opacity: .3; transform: rotate(-14deg) translateX(18px); } }
+
+@media (max-width: 767px) {
+  .hero-fingerprint { left: 50%; width: 110vw; height: 110vw; opacity: .5; }
+  .hero-astrolabe { width: 60vw; height: 60vw; opacity: .35; }
+  .hero-bubble:nth-child(n+5) { display: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero-fp-ring, .hero-astrolabe, .hero-bubble, .hero-gesture { animation: none; }
+}

@@ -5,6 +5,7 @@ import type { CSSProperties, PointerEvent as ReactPointerEvent, TouchEvent as Re
 import AuthModal from '@/components/AuthModal';
 import MotionBackdrop from '@/components/MotionBackdrop';
 import QuantumEmblem from '@/components/QuantumEmblem';
+import HeroMotionLayer from '@/components/HeroMotionLayer';
 import RevenueSections from '@/components/RevenueSections';
 import { signInDemo, signOut, useAuth, type AuthMode } from '@/lib/auth';
 import type { DailyMap, MetaMap } from '@/lib/data';
@@ -751,6 +752,7 @@ export default function Page() {
 
       <main>
         <section className="obsidian-hero" id="top">
+          <HeroMotionLayer />
           <div className="obsidian-hero-copy">
             <div className="obsidian-eyebrow hero-copy-line hero-float" style={{ '--hero-i': 0 } as CSSProperties}><i className="pulse-dot" />{t('hero.eyebrow')}</div>
             <h1 className="hero-copy-line hero-float" style={{ '--hero-i': 1 } as CSSProperties}>
