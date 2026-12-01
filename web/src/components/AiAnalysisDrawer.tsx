@@ -11,6 +11,7 @@ type Translator = (key: string) => string;
 interface Props {
   open: boolean;
   onClose: () => void;
+  onBack?: () => void;
   t: Translator;
   setups: AiSetup[];
   config: AiConfig;
@@ -106,7 +107,7 @@ function setupFromSignal(signal: AutoScanSignal): AiSetup {
 }
 
 export default function AiAnalysisDrawer({
-  open, onClose, t, setups, config, onConfig, onRescan, market, status, focus, scan, onJump,
+  open, onClose, onBack, t, setups, config, onConfig, onRescan, market, status, focus, scan, onJump,
 }: Props) {
   const effectiveScan = useMemo(() => scan ?? (market ? runAutoScan(market) : null), [scan, market]);
   const scanned = market?.scanned ?? 0;
@@ -141,6 +142,7 @@ export default function AiAnalysisDrawer({
       <SettingsDrawer
         open={open}
         onClose={onClose}
+        onBack={onBack}
         title={t('ai.title')}
         t={t}
         focusSection={typeof focus === 'string' ? focus : focus?.section}

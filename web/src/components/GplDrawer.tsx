@@ -9,6 +9,7 @@ type Translator = (key: string) => string;
 interface Props {
   open: boolean;
   onClose: () => void;
+  onBack?: () => void;
   cfg: GplConfig;
   unit: number;
   onChange: (next: GplConfig) => void;
@@ -28,7 +29,7 @@ const UNITS: { value: UnitPreset; label: string }[] = [
 const ACTIVE_BUTTON_STYLE = 'flex min-h-9 min-w-9 w-full items-center justify-between rounded-lg border border-blue bg-blue/10 px-3 py-2 text-[11px] text-blue';
 const INACTIVE_BUTTON_STYLE = 'flex min-h-9 min-w-9 w-full items-center justify-between rounded-lg border border-line px-3 py-2 text-[11px] text-slate-400';
 
-export default function GplDrawer({ open, onClose, cfg, unit, onChange, t, focus }: Props) {
+export default function GplDrawer({ open, onClose, onBack, cfg, unit, onChange, t, focus }: Props) {
   const patch = (p: Partial<GplConfig>) => onChange({ ...cfg, ...p });
   const commitPairs = (pairs: PlanetAspectKey[], template = 'custom') => {
     const unique = [...new Set(pairs)];
@@ -52,7 +53,7 @@ export default function GplDrawer({ open, onClose, cfg, unit, onChange, t, focus
   };
 
   return (
-    <SettingsDrawer open={open} onClose={onClose} title={t('settings.title')} subtitle={`${t('settings.gpl')} · ${t('gann')}`} t={t} focusSection={focus?.section} focusSeq={focus?.seq}>
+    <SettingsDrawer open={open} onClose={onClose} onBack={onBack} title={t('settings.title')} subtitle={`${t('settings.gpl')} · ${t('gann')}`} t={t} focusSection={focus?.section} focusSeq={focus?.seq}>
       <div data-section="gpl-matrix">
         <h3 className="mb-2 text-[11px] font-bold text-slate-300">{t('settings.planets')} × {t('settings.aspects')}</h3>
         <div className="overflow-x-auto rounded-xl border border-line" dir="ltr">

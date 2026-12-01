@@ -5,9 +5,9 @@ import AdSlot from '@/components/AdSlot';
 type Translate = (key: string) => string;
 
 const PARTNERS = [
-  { id: 'binance', label: 'BINANCE', url: 'https://www.binance.com/en/affiliate' },
-  { id: 'bybit', label: 'BYBIT', url: 'https://www.bybit.com/en-US/affiliate' },
-  { id: 'okx', label: 'OKX', url: 'https://www.okx.com/affiliate' },
+  { id: 'binance', label: 'BINANCE', rank: '01', logo: '/app-next/partners/binance.svg', url: 'https://www.binance.com/en/affiliate' },
+  { id: 'bybit', label: 'BYBIT', rank: '02', logo: '/app-next/partners/bybit.svg', url: 'https://www.bybit.com/en-US/affiliate' },
+  { id: 'okx', label: 'OKX', rank: '03', logo: '/app-next/partners/okx.svg', url: 'https://www.okx.com/affiliate' },
 ];
 
 const CRYPTO = ['USDT', 'BTC', 'ETH', 'BNB'];
@@ -22,20 +22,24 @@ export default function RevenueSections({ t }: { t: Translate }) {
           <h2>{t('rev.affiliate.title')}</h2>
           <p>{t('rev.affiliate.subtitle')}</p>
         </div>
-        <div className="revenue-grid" data-affiliate-links="true">
-          {PARTNERS.map((partner) => (
-            <a
-              key={partner.id}
-              className="revenue-card glass-3d tilt-card"
-              data-affiliate={partner.id}
-              href={partner.url}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              <b translate="no">{partner.label}</b>
-              <span translate="no">↗</span>
-            </a>
-          ))}
+        <div className="partner-marquee" data-affiliate-links="true">
+          <div className="partner-track">
+            {[...PARTNERS, ...PARTNERS].map((partner, index) => (
+              <a
+                key={`${partner.id}-${index}`}
+                className="partner-bubble glass-3d"
+                data-affiliate={partner.id}
+                href={partner.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-label={partner.label}
+              >
+                <img src={partner.logo} alt={partner.label} width="64" height="64" />
+                <span className="partner-rank" translate="no">{partner.rank}</span>
+                <span className="partner-name" translate="no">{partner.label}</span>
+              </a>
+            ))}
+          </div>
         </div>
         <p className="revenue-disclosure" translate="no" data-affiliate-disclosure="true">{t('rev.disclosure')}</p>
       </section>

@@ -58,6 +58,13 @@ const ALL_LAYERS_ON: StrategyLayers = {
   smt: true, powerOfThree: true, unicorn: true,
 };
 
+/** Beginner view: candles + structure only; advanced engines are hidden but never deleted. */
+const SIMPLE_LAYERS: StrategyLayers = {
+  gpl: false, structure: true, orderBlocks: false, fvg: false, equal: false, strength: false,
+  elliott: false, harmonic: false, liquidity: false, manipulation: false,
+  smt: false, powerOfThree: false, unicorn: false,
+};
+
 const SMC_LAYERS: (keyof StrategyLayers)[] = ['structure', 'orderBlocks', 'fvg', 'equal', 'strength'];
 
 const LAYER_SCHOOL: Record<keyof StrategyLayers, SchoolKey> = {
@@ -166,11 +173,26 @@ export default function Page() {
   const [fitRequest, setFitRequest] = useState(0);
   const [laserToken, setLaserToken] = useState(0);
   const [proMode, setProMode] = useState(true);
+  const [settingsFromHub, setSettingsFromHub] = useState(false);
   const [alertsEnabled, setAlertsEnabled] = useState(false);
   const [islamicMode, setIslamicMode] = useState(false);
   const [morningBrief, setMorningBrief] = useState<{ generatedAt: number; lines: string[]; symbol: string; frame: string } | null>(null);
   const [alertToast, setAlertToast] = useState('');
   const targetSeqRef = useRef(0);
+  const modeSnapshotRef = useRef<{
+    layers: StrategyLayers;
+    orderFlow: OrderFlowConfig;
+    institutional: InstitutionalConfig;
+    advanced: AdvancedConfig;
+    activeSchool: SchoolId;
+  } | null>(null);
+  const fusionSnapshotRef = useRef<{
+    layers: StrategyLayers;
+    orderFlow: OrderFlowConfig;
+    institutional: InstitutionalConfig;
+    advanced: AdvancedConfig;
+    activeSchool: SchoolId;
+  } | null>(null);
   const alertThrottleRef = useRef(0);
   const replayStartPrice = useRef<number | null>(null);
   const { user, refresh: refreshAuth } = useAuth();
@@ -324,6 +346,20 @@ export default function Page() {
     powerOfThree: layers.powerOfThree && institutional.modules.powerOfThree,
     unicorn: layers.unicorn && institutional.modules.unicorn,
   };
+
+  /** Small badges on the gear buttons: current state + a useful count where available. */
+  const settingsBadges = useMemo<Partial<Record<ControlId, string>>>(() => {
+    const base = Object.fromEntries(
+      Object.entries(activeControls).map(([id, on]) => [id, on ? 'ON' : 'OFF']),
+    ) as Partial<Record<ControlId, string>>;
+    base.gplLines = `${cfg.activePairs.length}`;
+    base.gann = `${gannCfg.sq9Pivots.length + gannCfg.fanPivots.length}`;
+    base.profile = orderFlow.profile.enabled ? 'POC' : 'OFF';
+    base.delta = orderFlow.delta.enabled ? 'Δ' : 'OFF';
+    base.ai = `${mergedSetups.length}`;
+    return base;
+  }, [activeControls, cfg.activePairs.length, gannCfg.sq9Pivots.length, gannCfg.fanPivots.length, orderFlow.profile.enabled, orderFlow.delta.enabled, mergedSetups.length]);
+
   const activeTool = solarOpen ? 'solarTiming'
     : modal === 'flow' ? flowSection
       : modal === 'gpl' ? 'gplLines'
@@ -485,13 +521,57 @@ export default function Page() {
     setLayers((c) => ({ ...c, [layer]: !c[layer] }));
   }, [toggleFlow, layers, gannCfg, advanced, institutional, orderFlow]);
 
-  const openSettingsFor = useCallback((id: ControlId) => {
+  const doOpenSettings = useCallback((id: ControlId, fromHub = false) => {
     const target = CONTROL_SETTINGS[id];
     setFocus({ modal: target.modal, section: target.section, seq: Date.now() });
     setModal(target.modal);
     setSolarOpen(false);
+    setSettingsFromHub(fromHub);
     setActiveTab('chart');
   }, []);
+
+  const openSettingsFor = useCallback((id: ControlId) => doOpenSettings(id, false), [doOpenSettings]);
+  const openSettingsFromHub = useCallback((id: ControlId) => doOpenSettings(id, true), [doOpenSettings]);
+  const settingsBack = useCallback(() => {
+    setModal(null);
+    setAiOpen(false);
+    setSettingsFromHub(false);
+    setActiveTab('strategies');
+  }, []);
+
+  /** Simple = beginner view (no advanced power overlays). Pro = full workspace. */
+  const applyProMode = useCallback((pro: boolean) => {
+    if (pro) {
+      const snapshot = modeSnapshotRef.current;
+      if (snapshot) {
+        setLayers(snapshot.layers);
+        setOrderFlow(snapshot.orderFlow);
+        setInstitutional(snapshot.institutional);
+        setAdvanced(snapshot.advanced);
+        setActiveSchool(snapshot.activeSchool);
+      } else {
+        setLayers(ALL_LAYERS);
+      }
+      setInsight('تم تفعيل الوضع المتقدم · كل الأدوات متاحة');
+    } else {
+      modeSnapshotRef.current = { layers, orderFlow, institutional, advanced, activeSchool };
+      setLayers({ ...SIMPLE_LAYERS });
+      setOrderFlow((current) => ({
+        ...current,
+        sniper: false,
+        profile: { ...current.profile, enabled: false },
+        delta: { ...current.delta, enabled: false },
+        sweep: { ...current.sweep, enabled: false },
+        replay: { ...current.replay, enabled: false },
+      }));
+      setInstitutional((current) => ({ ...current, enabled: false }));
+      setAdvanced((current) => ({ ...current, elliott: { ...current.elliott, aiAutoComplete: false, showAiPath: false } }));
+      setActiveSchool('gann');
+      setInsight('الوضع المبسط · شموع + دخول/أهداف فقط');
+    }
+    setProMode(pro);
+    setActiveTab('chart');
+  }, [layers, orderFlow, institutional, advanced, activeSchool]);
 
   const openFamilySettings = useCallback((id: SchoolId) => {
     openSettingsFor(FAMILY_SETTINGS[id] ?? 'aiComplete');
@@ -670,8 +750,23 @@ export default function Page() {
     });
   }, [meta, livePrice, currentMeta]);
 
-  /** One tap = one school. Every foreign overlay is hidden; Omni re-enables all seven. */
+  /** One tap = one school. Tapping the Fusion button again restores the previous setup. */
   const applySchool = useCallback((id: SchoolId) => {
+    if (id === 'omni' && activeSchool === 'omni' && fusionSnapshotRef.current) {
+      const snapshot = fusionSnapshotRef.current;
+      fusionSnapshotRef.current = null;
+      setActiveSchool(snapshot.activeSchool);
+      setLayers(snapshot.layers);
+      setOrderFlow(snapshot.orderFlow);
+      setInstitutional(snapshot.institutional);
+      setAdvanced(snapshot.advanced);
+      setInsight('تم إلغاء الدمج والعودة للإعداد السابق');
+      setActiveTab('chart');
+      return;
+    }
+    if (id === 'omni' && activeSchool !== 'omni') {
+      fusionSnapshotRef.current = { layers, orderFlow, institutional, advanced, activeSchool };
+    }
     setActiveSchool(id);
     setLayers(isolationLayers(id));
     const flow = isolationFlow(id);
@@ -694,7 +789,7 @@ export default function Page() {
     }
     recordSchoolActivation(toAnalyticsKey(id));
     setActiveTab('chart');
-  }, []);
+  }, [activeSchool, layers, orderFlow, institutional, advanced]);
 
   const onJumpSchoolSetup = useCallback((setup: SchoolSetup) => {
     const price = setup.entry > 0 ? setup.entry : (livePrice || currentMeta?.last || 1);
@@ -916,10 +1011,10 @@ export default function Page() {
 
             <main className="four-d-chart-stage flex min-h-0 flex-col gap-0 p-0 md:p-3">
               <div className="mode-switch" data-mode-switch="true" role="tablist" aria-label="Chart mode">
-                <button type="button" data-mode="simple" aria-pressed={!proMode} onClick={() => setProMode(false)}>
+                <button type="button" data-mode="simple" aria-pressed={!proMode} onClick={() => applyProMode(false)}>
                   الوضع المبسط · Simple 1-Click
                 </button>
-                <button type="button" data-mode="pro" aria-pressed={proMode} onClick={() => setProMode(true)}>
+                <button type="button" data-mode="pro" aria-pressed={proMode} onClick={() => applyProMode(true)}>
                   الوضع المتقدم · Advanced Pro
                 </button>
               </div>
@@ -930,7 +1025,6 @@ export default function Page() {
                   <StrategyControls active={activeControls} onToggle={toggleControl} onSettings={openSettingsFor} onCustomize={() => setCustomizeOpen(true)} onAutoDraw={runAi} t={t} compact />
                 </div>
               </aside>
-
               <section className="flex min-h-0 flex-1 flex-col overflow-hidden bg-panel shadow-2xl md:rounded-xl md:border md:border-line">
                 <div className="hidden items-center justify-between border-b border-line px-4 py-2 md:flex" dir="rtl">
                   <div className="flex items-center gap-2 text-xs">
@@ -1022,7 +1116,15 @@ export default function Page() {
             lang={lang === 'en' ? 'en' : 'ar'}
             stats={subSchoolStats}
           />
-          <StrategyControls active={activeControls} onToggle={toggleControl} onSettings={openSettingsFor} onCustomize={() => setCustomizeOpen(true)} onAutoDraw={runAi} t={t} />
+          <StrategyControls
+            active={activeControls}
+            onToggle={toggleControl}
+            onSettings={openSettingsFromHub}
+            settingsBadges={settingsBadges}
+            onCustomize={() => setCustomizeOpen(true)}
+            onAutoDraw={runAi}
+            t={t}
+          />
         </div>
       )}
 
@@ -1057,14 +1159,14 @@ export default function Page() {
         onSelectSymbol={selectSymbol} islamicMode={islamicMode} t={t}
       />
 
-      <GplDrawer open={modal === 'gpl'} onClose={closeModal} cfg={cfg} unit={unit} onChange={setCfg} t={t}
+      <GplDrawer open={modal === 'gpl'} onClose={closeModal} onBack={settingsFromHub ? settingsBack : undefined} cfg={cfg} unit={unit} onChange={setCfg} t={t}
         focus={focus?.modal === 'gpl' ? { section: focus.section, seq: focus.seq } : undefined} />
-      <SmcSettingsDrawer open={modal === 'smc'} onClose={closeModal} cfg={smcCfg} onChange={setSmcCfg} t={t}
+      <SmcSettingsDrawer open={modal === 'smc'} onClose={closeModal} onBack={settingsFromHub ? settingsBack : undefined} cfg={smcCfg} onChange={setSmcCfg} t={t}
         focus={focus?.modal === 'smc' ? { section: focus.section, seq: focus.seq } : undefined} />
-      <GannSettingsDrawer open={modal === 'gann'} onClose={closeModal} cfg={gannCfg} pivot={pivot} section={gannSection} onChange={setGannCfg} onAddPivot={beginGannPicker} onAutoAnchor={autoAnchor} t={t}
+      <GannSettingsDrawer open={modal === 'gann'} onClose={closeModal} onBack={settingsFromHub ? settingsBack : undefined} cfg={gannCfg} pivot={pivot} section={gannSection} onChange={setGannCfg} onAddPivot={beginGannPicker} onAutoAnchor={autoAnchor} t={t}
         focus={focus?.modal === 'gann' ? { section: focus.section, seq: focus.seq } : undefined} />
       <OrderFlowSettingsDrawer
-        open={modal === 'flow'} onClose={closeModal}
+        open={modal === 'flow'} onClose={closeModal} onBack={settingsFromHub ? settingsBack : undefined}
         section={flowSection} onSection={setFlowSection}
         cfg={orderFlow} onChange={setOrderFlow} t={t}
         focus={focus?.modal === 'flow' ? { section: focus.section, seq: focus.seq } : undefined}
@@ -1073,6 +1175,7 @@ export default function Page() {
       <AdvancedSettingsDrawer
         open={modal === 'advanced'}
         onClose={closeModal}
+        onBack={settingsFromHub ? settingsBack : undefined}
         cfg={advanced}
         onChange={setAdvanced}
         onRescan={() => { retry(); openAi(); }}
@@ -1082,6 +1185,7 @@ export default function Page() {
       <InstitutionalSettingsDrawer
         open={modal === 'institutional'}
         onClose={closeModal}
+        onBack={settingsFromHub ? settingsBack : undefined}
         cfg={institutional}
         onChange={setInstitutional}
         onRescan={runAutoScanPro}
@@ -1091,7 +1195,8 @@ export default function Page() {
       />
       <AiAnalysisDrawer
         open={aiOpen || modal === 'ai'}
-        onClose={() => { setAiOpen(false); setModal(null); }}
+        onClose={() => { setAiOpen(false); setModal(null); setSettingsFromHub(false); }}
+        onBack={settingsFromHub ? settingsBack : undefined}
         setups={mergedSetups}
         config={advanced.ai}
         onConfig={(config) => setAdvanced((c) => ({ ...c, ai: config }))}

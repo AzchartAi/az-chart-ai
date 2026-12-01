@@ -10,6 +10,7 @@ interface Props {
   onAutoDraw: () => void;
   t: (key: string) => string;
   compact?: boolean;
+  settingsBadges?: Partial<Record<ControlId, string>>;
 }
 
 const QUICK: ControlId[] = ['sniper'];
@@ -22,11 +23,13 @@ const INSTITUTIONAL: ControlId[] = ['smt', 'powerOfThree', 'unicorn'];
 const GEAR_CLASS = 'flex h-7 min-h-7 w-7 min-w-7 shrink-0 items-center justify-center rounded-lg border border-line bg-card text-[10px] text-slate-400 hover:border-gold hover:text-gold';
 
 export default function StrategyControls({
-  active, onToggle, onSettings, onCustomize, onAutoDraw, t, compact = false,
+  active, onToggle, onSettings, onCustomize, onAutoDraw, t, compact = false, settingsBadges = {},
 }: Props) {
   const renderRow = (id: ControlId) => {
     const label = t(CONTROL_LABELS[id]);
     const isActive = active[id];
+    const institutional = INSTITUTIONAL.includes(id);
+    const badge = settingsBadges[id];
     return (
       <div key={id} data-control-row={id} data-flow-row={FLOW.includes(id) ? id : undefined} className="flex items-center gap-1">
         <button
@@ -38,15 +41,23 @@ export default function StrategyControls({
         >
           <span translate="no">{CONTROL_GLYPHS[id]}</span>
           <span>{label}</span>
-          {isActive && <span className="text-[8px] text-gold" translate="no">●</span>}
+          {institutional && (
+            <span className={`inst-state ${isActive ? 'inst-on' : 'inst-off'}`} data-inst-state={isActive ? 'on' : 'off'}>
+              {isActive ? t('common.on') : t('common.off')}
+            </span>
+          )}
+          {!institutional && isActive && <span className="text-[8px] text-gold" translate="no">●</span>}
         </button>
         <button
           data-settings={id}
-          aria-label={`${label} ⚙️`}
-          title={t('flow.settings')}
+          aria-label={`${label} ⚙️${badge ? ` ${badge}` : ''}`}
+          title={`${t('flow.settings')}${badge ? ` · ${badge}` : ''}`}
           onClick={(e) => { e.stopPropagation(); onSettings(id); }}
           className={GEAR_CLASS}
-        >⚙️</button>
+        >
+          <span translate="no">⚙️</span>
+          {badge && <em data-settings-badge="true">{badge}</em>}
+        </button>
       </div>
     );
   };

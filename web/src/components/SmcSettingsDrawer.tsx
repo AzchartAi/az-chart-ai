@@ -8,6 +8,7 @@ type Translator = (key: string) => string;
 interface Props {
   open: boolean;
   onClose: () => void;
+  onBack?: () => void;
   cfg: SmcConfig;
   onChange: (next: SmcConfig) => void;
   t: Translator;
@@ -23,12 +24,12 @@ const COLORS: { key: keyof SmcConfig['colors']; label: string }[] = [
   { key: 'equal', label: 'color.equal' },
 ];
 
-export default function SmcSettingsDrawer({ open, onClose, cfg, onChange, t, focus }: Props) {
+export default function SmcSettingsDrawer({ open, onClose, onBack, cfg, onChange, t, focus }: Props) {
   const patch = (p: Partial<SmcConfig>) => onChange({ ...cfg, ...p });
   const patchColor = (key: keyof SmcConfig['colors'], value: string) => onChange({ ...cfg, colors: { ...cfg.colors, [key]: value } });
 
   return (
-    <SettingsDrawer open={open} onClose={onClose} title={t('settings.smc')} subtitle={t('settings.title')} t={t} focusSection={focus?.section} focusSeq={focus?.seq}>
+    <SettingsDrawer open={open} onClose={onClose} onBack={onBack} title={t('settings.smc')} subtitle={t('settings.title')} t={t} focusSection={focus?.section} focusSeq={focus?.seq}>
       <Group title={t('pill.structure')} dataKey="smc-structure" section="smc-structure">
         <Toggle label={t('pill.structure')} value={cfg.showStructure} onChange={(v) => patch({ showStructure: v })} t={t} />
       </Group>

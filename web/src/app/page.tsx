@@ -6,6 +6,7 @@ import AuthModal from '@/components/AuthModal';
 import MotionBackdrop from '@/components/MotionBackdrop';
 import QuantumEmblem from '@/components/QuantumEmblem';
 import HeroMotionLayer from '@/components/HeroMotionLayer';
+import FingerprintLogo from '@/components/FingerprintLogo';
 import RevenueSections from '@/components/RevenueSections';
 import { signInDemo, signOut, useAuth, type AuthMode } from '@/lib/auth';
 import type { DailyMap, MetaMap } from '@/lib/data';
@@ -117,19 +118,19 @@ const WORDS: Record<Lang, Record<string, string>> = {
     'feature.3.desc': 'فعّل أو أوقف كل أداة، واضبط الإعدادات المتقدمة، واحفظ مساحة عملك.',
     'feature.4.title': 'تجربة سلسة على كل جهاز',
     'feature.4.desc': 'واجهة متجاوبة، دعم اللمس، وإمكانية التثبيت كتطبيق على شاشتك الرئيسية.',
-    'install.title': 'احمل المنصة معك أينما كنت',
+    'install.title': 'امتلك المنصة أينما كنت',
     'install.desc': 'ثبّت AZ Chart.ai على هاتفك أو حاسوبك وافتح الشارت بضغطة واحدة.',
     'install.hint': 'للتثبيت يدوياً: افتح قائمة المتصفح ثم اختر «إضافة إلى الشاشة الرئيسية» أو «تثبيت التطبيق».',
     'install.ready': 'التطبيق جاهز للتثبيت على هذا الجهاز',
     'install.action': '📲 تثبيت التطبيق',
     'how.title': 'ثلاث خطوات من الفكرة إلى القرار',
-    'how.subtitle': 'من اختيار المدرسة إلى رؤية الإعداد الكامل.. كل شيء في مسار واحد واضح.',
-    'how.1.title': 'اختر مدرستك',
-    'how.1.desc': 'سبع مدارس مستقلة أو وضع الدمج الشامل؛ كل مدرسة تعزل بقية الطبقات فوراً.',
-    'how.2.title': 'امسح التاريخ الكامل',
-    'how.2.desc': 'يحلل المحرك كل الشمعات المحمّلة ويحسب نسبة الفوز وعامل الربح قبل أي توقع.',
-    'how.3.title': 'شاهد التوقع وارتقِ بالقرار',
-    'how.3.desc': 'Entry وSL وTP1–TP3 على الشارت مع قفزة سريعة إلى الإعداد كاملاً.',
+    'how.subtitle': 'من اختيار المدرسة إلى خطة مكتملة.. مسار واحد واضح يوصلك للقرار بثقة.',
+    'how.1.title': 'اختر مدرستك.. أو فعّل الدمج الذكي',
+    'how.1.desc': 'سبع مدارس مستقلة أو تقارب شامل؛ كل اختيار يعزل بقية الطبقات فوراً.',
+    'how.2.title': 'امسح التاريخ.. واحصل على أرقام حقيقية',
+    'how.2.desc': 'فحص كل الشمعات يظهر عدد الإعدادات ونسبة الفوز وعامل الربح قبل أي توقع.',
+    'how.3.title': 'استلم الخطة.. وانطلق بثقة',
+    'how.3.desc': 'Entry وSL وTP1–TP3 مرسومة على الشارت، بضغطة واحدة للقفز للإعداد كامل.',
     'faq.title': 'أسئلة شائعة',
     'faq.subtitle': 'إجابات مختصرة عن أكثر ما يسأل عنه المستخدمون.',
     'faq.1.q': 'هل المدارس تعمل معاً أم بشكل منفصل؟',
@@ -142,6 +143,14 @@ const WORDS: Record<Lang, Record<string, string>> = {
     'faq.4.a': 'اضغط «افتح الشارت الحي الآن» أو جرّب الحساب التجريبي؛ لا تحتاج إلى أي تحميل.',
     'faq.5.q': 'هل المنصة متوافقة مع الضوابط الشرعية؟',
     'faq.5.a': 'نعم؛ المنصة أداة تحليل لأسواق Spot والأسهم والسلع، ولا تتعامل مع الرافعة الربوية أو العقود المحرمة. لا تفتح المنصة صفقة، والقرار والمسؤولية على المستخدم.',
+    'faq.6.q': 'هل بياناتي محفوظة على جهازي؟',
+    'faq.6.a': 'نعم؛ إعداداتك وتفضيلاتك تُحفظ محلياً في متصفحك. لا نطلب بيانات حساسة أو مفاتيح خاصة، ويمكنك مسحها من إعدادات المتصفح في أي وقت.',
+    'faq.7.q': 'كيف أبدأ بالنسخة المجانية؟',
+    'faq.7.a': 'اضغط «حساب تجريبي» لتفعيل VIP DEMO فوراً، أو افتح الشارت الحي مباشرة. لا تحتاج بطاقة ائتمان للبدء.',
+    'faq.8.q': 'هل أستطيع تصدير الشارت؟',
+    'faq.8.a': 'نعم؛ من أدوات Copilot اختر «استوديو المظهر» ثم «تصدير لقطة HD» لتنزيل صورة عالية الجودة تحمل علامة AZ Chart.ai.',
+    'faq.9.q': 'هل توجد تنبيهات؟',
+    'faq.9.a': 'نعم؛ تنبيهات GPL والاقتران الذكي متاحة من قائمة التنبيهات أعلى الشارت، ويمكن تشغيلها أو إيقافها من إعدادات الحساب.',
     'footer.disclaimer': 'إخلاء مسؤولية مالية: AZ Chart.ai أداة تحليل تقني وتعليمية؛ لا تقدّم نصيحة مالية أو توصية تداول. الأداء السابق لا يضمن نتائج مستقبلية، والقرار ومسؤوليته تقع على المستخدم وحده.',
     'cta.sticky': 'افتح الشارت الحي الآن',
     'rev.affiliate.title': 'تداول مع شركائنا',
@@ -266,19 +275,19 @@ const WORDS: Record<Lang, Record<string, string>> = {
     'feature.3.desc': 'Toggle any tool, tune advanced settings and save your own workspace.',
     'feature.4.title': 'Seamless on every device',
     'feature.4.desc': 'Responsive layout, touch support and installable as a home-screen app.',
-    'install.title': 'Carry the platform with you',
+    'install.title': 'Own the platform wherever you are',
     'install.desc': 'Install AZ Chart.ai on your phone or desktop and open the chart in one tap.',
     'install.hint': 'To install manually: open your browser menu and choose “Add to Home Screen” or “Install App”.',
     'install.ready': 'This device can install the app',
     'install.action': '📲 Install App',
     'how.title': 'Three steps from idea to decision',
-    'how.subtitle': 'From picking a school to seeing the full setup — one clear path.',
-    'how.1.title': 'Pick a school',
-    'how.1.desc': 'Seven isolated schools or one omni mode; each selection hides every foreign overlay instantly.',
-    'how.2.title': 'Scan the full history',
-    'how.2.desc': 'The engine walks every loaded candle and computes win rate and profit factor before projecting.',
-    'how.3.title': 'Read the projection',
-    'how.3.desc': 'Entry, SL and TP1–TP3 sit on the chart with one tap to jump into the full setup.',
+    'how.subtitle': 'From choosing a school to a complete plan — one clear path to confident decisions.',
+    'how.1.title': 'Pick your school.. or enable smart fusion',
+    'how.1.desc': 'Seven isolated schools or total confluence; every choice hides foreign overlays instantly.',
+    'how.2.title': 'Scan history.. get real numbers',
+    'how.2.desc': 'The engine walks every candle and surfaces setup count, win rate and profit factor before projecting.',
+    'how.3.title': 'Receive the plan.. move with confidence',
+    'how.3.desc': 'Entry, SL and TP1–TP3 sit on the chart, with one tap to jump into the full setup.',
     'faq.title': 'Frequently asked questions',
     'faq.subtitle': 'Short answers to what people ask most.',
     'faq.1.q': 'Do the schools run together or separately?',
@@ -291,6 +300,14 @@ const WORDS: Record<Lang, Record<string, string>> = {
     'faq.4.a': 'Tap “Open Live Chart” or try the demo; nothing needs to be downloaded.',
     'faq.5.q': 'Is the platform Sharia-compliant?',
     'faq.5.a': 'It is an analysis tool for Spot, stocks and commodities — no leverage or prohibited contracts. The platform never opens a trade; the decision remains with you.',
+    'faq.6.q': 'Is my data stored on my device?',
+    'faq.6.a': 'Yes. Preferences and settings are stored locally in your browser. We never ask for sensitive data or private keys, and you can clear them from browser settings anytime.',
+    'faq.7.q': 'How do I start for free?',
+    'faq.7.a': 'Tap “Demo Account” to activate VIP DEMO instantly, or open the live chart directly. No credit card is needed to start.',
+    'faq.8.q': 'Can I export the chart?',
+    'faq.8.a': 'Yes. Open Copilot → Visual Studio → Export HD Snapshot to download a high-res image watermarked with AZ Chart.ai.',
+    'faq.9.q': 'Are there alerts?',
+    'faq.9.a': 'Yes. GPL and AI confluence alerts are available from the top bar and can be toggled in account settings.',
     'footer.disclaimer': 'Financial disclaimer: AZ Chart.ai is a technical-analysis and education tool. It does not provide financial advice or trading recommendations. Past performance does not guarantee future results; the user bears full responsibility for every decision.',
     'cta.sticky': 'Open Live Chart Now',
     'rev.affiliate.title': 'Trade with our partners',
@@ -707,7 +724,7 @@ export default function Page() {
       <header className="obsidian-nav">
         <div className="obsidian-nav-inner">
           <a className="obsidian-brand" href="#top" aria-label={t('brand.name')}>
-            <span className="obsidian-emblem gold-3d" aria-hidden="true"><span className="obsidian-emblem-core" /></span>
+            <FingerprintLogo size={44} />
             <span className="obsidian-brand-copy">
               <strong>{t('brand.name')}</strong>
               <small>{t('brand.tagline')}</small>
@@ -782,6 +799,7 @@ export default function Page() {
             aria-label={lang === 'ar' ? 'كرة ذهبية ثلاثية الأبعاد بأوجه جواهر وشموع يابانية ومدارات' : '3D metallic gold sphere with jewel facets, candlesticks and planetary rings'}
           >
             <QuantumEmblem />
+            <FingerprintLogo hero />
             <div className="obsidian-scene bullion-sphere">
               <span className="bullion-halo" aria-hidden="true" />
               {[0, 1, 2].map((ring) => (
@@ -867,19 +885,25 @@ export default function Page() {
             <h2>{t('pulse.title')}</h2>
             <p>{t('pulse.subtitle')}</p>
           </div>
-          <div className="pulse-ticker" aria-hidden="true">
-            <div className="pulse-ticker-track">
-              {[...pulseItems, ...pulseItems].map((item, index) => (
-                <span className="pulse-ticker-item" key={`${item.code}-${index}`} translate="no">
-                  <b>{item.code}</b>
-                  <span>${item.priceText}</span>
-                  <em className={item.change >= 0 ? 'pulse-up' : 'pulse-down'}>{item.change >= 0 ? '+' : ''}{item.change.toFixed(2)}%</em>
-                </span>
-              ))}
+          <div className="pulse-shell glass-3d" data-pulse-panel="true">
+            <div className="pulse-shell-head">
+              <span translate="no">COINGLASS-STYLE LIQUIDITY PULSE</span>
+              <span className="pulse-shell-live" translate="no"><i /> LIVE</span>
             </div>
-          </div>
-          <div className="pulse-grid">
-            {pulseItems.map((item) => <PulseCard item={item} t={t} key={item.code} />)}
+            <div className="pulse-ticker" aria-hidden="true">
+              <div className="pulse-ticker-track">
+                {[...pulseItems, ...pulseItems].map((item, index) => (
+                  <span className="pulse-ticker-item" key={`${item.code}-${index}`} translate="no">
+                    <b>{item.code}</b>
+                    <span>${item.priceText}</span>
+                    <em className={item.change >= 0 ? 'pulse-up' : 'pulse-down'}>{item.change >= 0 ? '+' : ''}{item.change.toFixed(2)}%</em>
+                  </span>
+                ))}
+              </div>
+            </div>
+            <div className="pulse-grid">
+              {pulseItems.map((item) => <PulseCard item={item} t={t} key={item.code} />)}
+            </div>
           </div>
         </section>
 
@@ -919,7 +943,7 @@ export default function Page() {
             <p>{t('faq.subtitle')}</p>
           </div>
           <div className="faq-list" data-faq-list="true">
-            {[1, 2, 3, 4, 5].map((item) => {
+            {[1, 2, 3, 4, 5, 6, 7, 8, 9].map((item) => {
               const open = openFaq === item;
               return (
                 <div className={`faq-item glass-3d ${open ? 'faq-open' : ''}`} key={item} data-faq-item={item}>
@@ -969,7 +993,7 @@ export default function Page() {
 
       <footer className="obsidian-footer">
         <div className="obsidian-footer-brand">
-          <span className="obsidian-emblem gold-3d" aria-hidden="true"><span className="obsidian-emblem-core" /></span>
+          <FingerprintLogo size={44} />
           <div>
             <strong>{t('brand.name')}</strong>
             <p>{t('footer.tagline')}</p>

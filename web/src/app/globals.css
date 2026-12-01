@@ -2376,3 +2376,166 @@ canvas { display: block; }
 @media (prefers-reduced-motion: reduce) {
   .hero-fp-ring, .hero-astrolabe, .hero-bubble, .hero-gesture { animation: none; }
 }
+
+/* ---------- Strategy drawer clarity ---------- */
+
+.inst-state {
+  margin-inline-start: auto;
+  padding: 2px 5px;
+  border-radius: 999px;
+  font-size: 8px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+.inst-state.inst-on { background: rgba(52, 211, 153, .14); color: #6ee7b7; }
+.inst-state.inst-off { background: rgba(148, 163, 184, .12); color: #94a3b8; }
+
+button[data-settings] {
+  position: relative;
+  flex-direction: column;
+  gap: 0;
+  line-height: 1;
+}
+button[data-settings] em[data-settings-badge] {
+  margin-top: 1px;
+  font-size: 7px;
+  font-style: normal;
+  font-weight: 900;
+  color: #F5C542;
+}
+[data-settings-back] { white-space: nowrap; }
+
+/* ---------- CoinGlass-style pulse panel ---------- */
+
+.pulse-shell {
+  padding: 14px;
+  border-radius: 20px;
+  background: linear-gradient(145deg, rgba(14, 18, 26, .96), rgba(7, 9, 13, .9));
+  border: 1px solid rgba(245, 158, 11, .24);
+  box-shadow: 0 20px 60px rgba(0, 0, 0, .45), inset 0 1px 0 rgba(253, 230, 138, .1);
+}
+.pulse-shell-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+  color: #F5C542;
+  font-size: 9px;
+  font-weight: 900;
+  letter-spacing: .12em;
+}
+.pulse-shell-live { display: inline-flex; align-items: center; gap: 5px; color: #6ee7b7; }
+.pulse-shell-live i { width: 6px; height: 6px; border-radius: 50%; background: #34d399; box-shadow: 0 0 10px #34d399; animation: obsidian-pulse 1.8s ease-in-out infinite; }
+.pulse-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); justify-items: center; gap: 14px; }
+.pulse-card {
+  width: 100%;
+  max-width: 158px;
+  aspect-ratio: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  padding: 12px;
+  text-align: center;
+}
+.pulse-card-top, .pulse-card-mid, .pulse-card-bottom { width: 100%; justify-content: center; flex-wrap: wrap; }
+.pulse-symbol { font-size: 10px; }
+.pulse-price { font-size: clamp(12px, 2.4vw, 18px); line-height: 1.2; margin-top: 6px; }
+.pulse-card-mid { font-size: 9px; gap: 6px; }
+.pulse-card-bottom { margin-top: 8px; padding-top: 8px; }
+.pulse-badge, .pulse-unit { font-size: 8px !important; }
+
+/* ---------- Partner logo marquee (to the right) ---------- */
+
+.partner-marquee {
+  position: relative;
+  width: 100%;
+  overflow: hidden;
+  padding: 14px 0;
+  mask-image: linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent);
+}
+.partner-track {
+  display: flex;
+  width: max-content;
+  gap: 18px;
+  animation: partner-marquee 24s linear infinite;
+}
+@keyframes partner-marquee {
+  from { transform: translateX(-50%); }
+  to { transform: translateX(0); }
+}
+.partner-bubble {
+  position: relative;
+  flex: 0 0 auto;
+  width: 118px;
+  height: 118px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 4px;
+  border: 1px solid rgba(245, 192, 66, .35);
+  background: radial-gradient(circle at 34% 28%, rgba(245, 192, 66, .15), rgba(9, 13, 28, .92));
+  transition: transform .2s ease, border-color .2s ease;
+}
+.partner-bubble:hover { transform: scale(1.06); border-color: #F5C542; }
+.partner-bubble img { width: 54px; height: 54px; object-fit: contain; }
+.partner-rank {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  color: #F5C542;
+  font-size: 8px;
+  font-weight: 900;
+}
+.partner-name { color: #FDE68A; font-size: 9px; font-weight: 900; letter-spacing: .06em; }
+
+@media (max-width: 767px) {
+  .pulse-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .pulse-card { max-width: 100%; padding: 10px; }
+  .pulse-price { font-size: 12px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .partner-track { animation: none; }
+}
+
+/* ---------- Gold fingerprint emblem ---------- */
+
+.fingerprint-logo {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 auto;
+  --fp-x: 0deg;
+  --fp-y: 0deg;
+  transform: perspective(600px) rotateX(var(--fp-y)) rotateY(var(--fp-x));
+  transition: transform .18s ease-out;
+  filter: drop-shadow(0 0 10px rgba(245, 192, 66, .45));
+}
+.fingerprint-logo svg { position: relative; z-index: 2; width: 100%; height: 100%; animation: fp-spin 24s linear infinite; }
+.fp-ring {
+  position: absolute;
+  inset: 6%;
+  border-radius: 50%;
+  border: 1px dashed rgba(245, 192, 66, .45);
+  animation: fp-ring 12s linear infinite;
+}
+.fp-ring-b { inset: -6%; border-style: dotted; border-color: rgba(56, 189, 248, .4); animation-duration: 17s; animation-direction: reverse; }
+.fp-ring-c { inset: -14%; border-color: rgba(245, 192, 66, .22); animation-duration: 22s; }
+@keyframes fp-spin { to { transform: rotate(360deg); } }
+@keyframes fp-ring { to { transform: rotate(360deg); } }
+.fingerprint-logo-hero {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%) perspective(900px) rotateX(var(--fp-y)) rotateY(var(--fp-x));
+  opacity: .48;
+  pointer-events: none;
+  z-index: 2;
+}
+@media (prefers-reduced-motion: reduce) {
+  .fingerprint-logo svg, .fp-ring { animation: none; }
+}

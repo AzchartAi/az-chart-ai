@@ -61,6 +61,7 @@ export function migrateInstitutionalConfig(raw: unknown): InstitutionalConfig {
 interface Props {
   open: boolean;
   onClose: () => void;
+  onBack?: () => void;
   t: Translator;
   cfg: InstitutionalConfig;
   onChange: (cfg: InstitutionalConfig) => void;
@@ -110,7 +111,7 @@ function NumberField({ label, value, min, max, step, onChange }: {
 }
 
 export default function InstitutionalSettingsDrawer({
-  open, onClose, t, cfg, onChange, onRescan, signals = [], focus,
+  open, onClose, onBack, t, cfg, onChange, onRescan, signals = [], focus,
 }: Props) {
   const [openCards, setOpenCards] = useState<Record<string, boolean>>(() =>
     Object.fromEntries(CARD_IDS.map((id) => [id, true])));
@@ -161,7 +162,7 @@ export default function InstitutionalSettingsDrawer({
   );
 
   return (
-    <SettingsDrawer open={open} onClose={onClose} title={t('institution.settings')} t={t}
+    <SettingsDrawer open={open} onClose={onClose} onBack={onBack} title={t('institution.settings')} t={t}
       focusSection={focusSection} focusSeq={focusSeq}>
       <div className="space-y-3" data-institution-drawer>
         <Toggle label={t('institution.enabled')} value={cfg.enabled} onChange={(value) => patch({ enabled: value })} />

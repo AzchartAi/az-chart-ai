@@ -12,6 +12,7 @@ export type GannSection = 'pivot' | 'sq9' | 'fan';
 interface Props {
   open: boolean;
   onClose: () => void;
+  onBack?: () => void;
   cfg: GannConfig;
   pivot: ManualPivot | null;
   section?: GannSection;
@@ -59,6 +60,7 @@ function formatPrice(value: number): string {
 export default function GannSettingsDrawer({
   open,
   onClose,
+  onBack,
   cfg,
   pivot,
   section = 'pivot',
@@ -126,7 +128,7 @@ export default function GannSettingsDrawer({
   );
 
   return (
-    <SettingsDrawer open={open} onClose={onClose} title={t('tool.gann')} subtitle={t('gann.unifiedHint')} t={t} focusSection={focus?.section} focusSeq={focus?.seq}>
+    <SettingsDrawer open={open} onClose={onClose} onBack={onBack} title={t('tool.gann')} subtitle={t('gann.unifiedHint')} t={t} focusSection={focus?.section} focusSeq={focus?.seq}>
       <div className="grid grid-cols-2 gap-2" data-group="gann-tabs">
         <button
           type="button"

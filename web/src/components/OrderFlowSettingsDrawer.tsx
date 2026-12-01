@@ -8,6 +8,7 @@ type Translator = (key: string) => string;
 interface Props {
   open: boolean;
   onClose: () => void;
+  onBack?: () => void;
   section: FlowSettingsSection;
   onSection: (section: FlowSettingsSection) => void;
   cfg: OrderFlowConfig;
@@ -32,7 +33,7 @@ const TAB_BUTTON = 'min-h-9 min-w-9 rounded-xl border px-2 py-2 text-[11px] font
 const TAB_ACTIVE = 'border-purple-400 bg-purple-500/20 text-purple-100';
 const TAB_IDLE = 'border-line bg-card text-slate-400 hover:border-purple-400/60';
 
-export default function OrderFlowSettingsDrawer({ open, onClose, section, onSection, cfg, onChange, t, focus }: Props) {
+export default function OrderFlowSettingsDrawer({ open, onClose, onBack, section, onSection, cfg, onChange, t, focus }: Props) {
   const patchProfile = (next: Partial<OrderFlowConfig['profile']>) =>
     onChange({ ...cfg, profile: { ...cfg.profile, ...next } });
   const patchDelta = (next: Partial<OrderFlowConfig['delta']>) =>
@@ -41,7 +42,7 @@ export default function OrderFlowSettingsDrawer({ open, onClose, section, onSect
     onChange({ ...cfg, sweep: { ...cfg.sweep, ...next } });
 
   return (
-    <SettingsDrawer open={open} onClose={onClose} title={t('flow.settings')} subtitle={t('flow.hint')} t={t} focusSection={focus?.section} focusSeq={focus?.seq}>
+    <SettingsDrawer open={open} onClose={onClose} onBack={onBack} title={t('flow.settings')} subtitle={t('flow.hint')} t={t} focusSection={focus?.section} focusSeq={focus?.seq}>
       <div className="grid grid-cols-3 gap-2" data-group="flow-tabs">
         {TABS.map((tab) => (
           <button

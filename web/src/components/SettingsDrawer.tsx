@@ -13,9 +13,10 @@ interface Props {
   children: React.ReactNode;
   focusSection?: string;
   focusSeq?: number;
+  onBack?: () => void;
 }
 
-export default function SettingsDrawer({ open, onClose, title, subtitle, t, children, focusSection, focusSeq }: Props) {
+export default function SettingsDrawer({ open, onClose, title, subtitle, t, children, focusSection, focusSeq, onBack }: Props) {
   const asideRef = useRef<HTMLElement>(null);
 
   useEffect(() => {
@@ -37,6 +38,18 @@ export default function SettingsDrawer({ open, onClose, title, subtitle, t, chil
     };
   }, [open, focusSection, focusSeq]);
 
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.stopPropagation();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [open, onClose]);
+
   if (!open) return null;
   return (
     <div className="fixed inset-0 z-50 flex justify-end" role="dialog" aria-modal="true" aria-label={title}>
@@ -47,7 +60,18 @@ export default function SettingsDrawer({ open, onClose, title, subtitle, t, chil
             <h2 className="text-sm font-bold text-gold">{title}</h2>
             {subtitle && <p className="text-[10px] text-slate-500">{subtitle}</p>}
           </div>
-          <button onClick={onClose} className="rounded-lg border border-line px-3 py-1 text-xs text-slate-300 hover:border-gold">{t('common.close')} ✕</button>
+          <div className="flex items-center gap-2">
+            {onBack && (
+              <button
+                onClick={onBack}
+                data-settings-back="true"
+                className="rounded-lg border border-gold/40 px-3 py-1 text-xs text-gold hover:border-gold"
+              >
+                ← {t('hub.strategies') || 'الاستراتيجيات'}
+              </button>
+            )}
+            <button onClick={onClose} className="rounded-lg border border-line px-3 py-1 text-xs text-slate-300 hover:border-gold">{t('common.close')} ✕</button>
+          </div>
         </header>
         <section className="space-y-4 p-4">{children}</section>
       </aside>

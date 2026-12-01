@@ -48,6 +48,7 @@ export const DEFAULT_ADVANCED: AdvancedConfig = {
 interface Props {
   open: boolean;
   onClose: () => void;
+  onBack?: () => void;
   t: Translator;
   focus?: string | { section: string; seq?: number };
   cfg: AdvancedConfig;
@@ -63,7 +64,7 @@ const CARD_IDS = [
 ] as const;
 type CardId = typeof CARD_IDS[number];
 
-export default function AdvancedSettingsDrawer({ open, onClose, t, focus, cfg, onChange, onRescan }: Props) {
+export default function AdvancedSettingsDrawer({ open, onClose, onBack, t, focus, cfg, onChange, onRescan }: Props) {
   const [openCards, setOpenCards] = useState<Record<string, boolean>>(() =>
     Object.fromEntries(CARD_IDS.map((id) => [id, true])));
   const focusSection = typeof focus === 'string' ? focus : focus?.section;
@@ -110,6 +111,7 @@ export default function AdvancedSettingsDrawer({ open, onClose, t, focus, cfg, o
     <SettingsDrawer
       open={open}
       onClose={onClose}
+      onBack={onBack}
       title={t('hub.advanced')}
       t={t}
       focusSection={focusSection}
