@@ -34,7 +34,11 @@ export default function RevenueSections({ t }: { t: Translate }) {
                 rel="noopener noreferrer"
                 aria-label={partner.label}
               >
+                <span className="partner-solar-halo" aria-hidden="true" />
                 <img src={partner.logo} alt={partner.label} width="64" height="64" />
+                <svg className="partner-spark" viewBox="0 0 54 16" aria-hidden="true" preserveAspectRatio="none">
+                  <polyline points="0,12 8,9 16,11 24,5 32,7 40,3 48,6 54,2" fill="none" stroke={index % 2 ? '#34d399' : '#f5c542'} strokeWidth="1.4" />
+                </svg>
                 <span className="partner-rank" translate="no">{partner.rank}</span>
                 <span className="partner-name" translate="no">{partner.label}</span>
               </a>

@@ -12,7 +12,8 @@ import { computeDelta, computeVolumeProfile, detectSweeps, type OrderFlowConfig 
 import { autoAnchorPivots, buildFanRays, buildFanSeries, computeMacd, normalizeManualPivot, resolvePivot, sq9Levels, type GannConfig, type ManualPivot, type Sq9Pivot } from '@/lib/gannTools';
 import { SQ9_ANGLES, solarDegreeMarks } from '@/utils/gannGeometry';
 import { mergeLiveBar, useBinanceLive } from '@/lib/useBinanceLive';
-import { detectElliottWaves } from '@/lib/elliott';
+import { detectElliottWaves, ELLIOTT_STRUCTURE_COLORS } from '@/lib/elliott';
+import { buildLevelLadder, nearestAnchors, type LadderLevel } from '@/lib/levels';
 import { detectHarmonics } from '@/lib/harmonics';
 import { detectLiquidity } from '@/lib/liquidity';
 import { buildFusionSetups, mergeAiSetups, scoreConfluence, type AiSetup } from '@/lib/aiConfluence';
@@ -37,8 +38,9 @@ const fmt = (n: number | null | undefined, u = 1) => n == null || !Number.isFini
 
 const frameSeconds: Record<string, number> = {
   '1m': 60, '5m': 300, '15m': 900, '30m': 1800,
-  '1h': 3600, '1H': 3600, '4h': 14400, '4H': 14400,
-  '1D': 86400, '1W': 604800,
+  '1h': 3600, '1H': 3600, '2h': 7200, '4h': 14400, '4H': 14400,
+  '6h': 21600, '12h': 43200, '1D': 86400, '3D': 259200,
+  '1W': 604800, '1M': 2592000,
 };
 
 const countdownText = (frame: string): string => {
@@ -188,6 +190,7 @@ export default function GannamoChart({
   const [replayPlaying, setReplayPlaying] = useState(false);
   const [replaySpeed, setReplaySpeed] = useState(1);
   const [flowAlert, setFlowAlert] = useState('');
+  const [levelFocus, setLevelFocus] = useState<string | null>(null);
 
   barsRef.current = bars;
   autoAnchorRef.current = { kind: autoAnchorKind, onAddSq9Pivot, onAddFanPivot };
@@ -273,8 +276,15 @@ export default function GannamoChart({
     () => detectLiquidity(displayBars, smc, profileRows, deltaData, macd, { ...advanced.liquidity, enabled: advanced.liquidity.enabled || layers.liquidity || layers.manipulation }),
     [displayBars, smc, profileRows, deltaData, macd, advanced.liquidity, layers.liquidity, layers.manipulation],
   );
+  const ladder = useMemo(
+    () => buildLevelLadder(symbol, frame, daily[symbol] || [], cleanBars, last?.c || 0),
+    [symbol, frame, daily, cleanBars, last?.c],
+  );
+  const ladderAnchors = useMemo(() => nearestAnchors(ladder), [ladder]);
   const gannAnchorPrices = useMemo(() => [
     ...aspectLines.map((l) => ({ label: l.name, price: l.price })),
+    ...ladder.levels.filter((l) => l.kind === 'close' && Math.abs(l.distancePct) < 1.5)
+      .map((l) => ({ label: `LADDER ${l.frame}`, price: l.price })),
     ...renderSq9Pivots.flatMap((p) => sq9Levels(p.price, gannCfg)
       .map((l) => ({ label: `SQ9 ${l.degree}°`, price: l.price }))),
   ], [aspectLines, renderSq9Pivots, gannCfg]);
@@ -1143,11 +1153,36 @@ export default function GannamoChart({
       return base + (index - capped) * spacing;
     };
 
+    // Full-history level ladder: all conditions recompute from the loaded series + live price.
+    const ladderRows = ladder.levels.filter((level) => Math.abs(level.distancePct) < 60).slice(0, 16);
+    ctx.save();
+    ctx.font = '9px Tahoma, Arial';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    for (const level of ladderRows) {
+      const y = yOf(level.price);
+      if (y == null || y < 0 || y > h) continue;
+      const focused = levelFocus === level.key;
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(w - axisWidth, y);
+      ctx.strokeStyle = level.color;
+      ctx.globalAlpha = focused ? 0.9 : 0.22;
+      ctx.lineWidth = focused ? 1.6 : 0.8;
+      ctx.setLineDash(level.kind === 'close' ? [2, 5] : [6, 4]);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.globalAlpha = focused ? 1 : 0.65;
+      ctx.fillStyle = level.color;
+      ctx.fillText(`${level.frame} ${level.label}`, 4, y - 6);
+      ctx.globalAlpha = 1;
+    }
+    ctx.restore();
+
     if (layers.elliott) {
-      const colorOf = (structure: string) => structure.startsWith('diagonal') ? '#a78bfa'
-        : structure.startsWith('triangle') ? '#f0b930'
-          : structure.startsWith('flat') || structure.startsWith('complex') ? '#94a3b8' : '#4a9eff';
-      const dashedFor = (structure: string) => /^(diagonal|triangle|complex)/.test(structure);
+      const colorOf = (structure: string) => ELLIOTT_STRUCTURE_COLORS[structure as keyof typeof ELLIOTT_STRUCTURE_COLORS]
+        ?? (structure.startsWith('diagonal') ? '#a78bfa' : structure.startsWith('triangle') ? '#f0b930' : '#4a9eff');
+      const dashedFor = (structure: string) => /^(diagonal|triangle|complex|flat-running)/.test(structure);
       ctx.save();
       for (const sequence of elliott.sequences) {
         const color = colorOf(sequence.structure);
@@ -1227,11 +1262,16 @@ export default function GannamoChart({
       }
 
       const invalidSeen = new Set<number>();
+      // Simple mode keeps at most one cancellation line; Pro keeps three.
+      const invalidLimit = simpleMode ? 1 : 3;
+      let invalidCount = 0;
       for (const projection of elliott.projections) {
         if (projection.type !== 'invalid' || !Number.isFinite(projection.price)) continue;
+        if (invalidCount >= invalidLimit) break;
         const key = Math.round(projection.price * 1000);
         if (invalidSeen.has(key)) continue;
         invalidSeen.add(key);
+        invalidCount += 1;
         const y = yOf(projection.price);
         if (y == null || y < 0 || y > h) continue;
         ctx.beginPath();
@@ -1347,11 +1387,25 @@ export default function GannamoChart({
             else ctx.lineTo(point.x as number, point.y as number);
           });
           ctx.closePath();
-          ctx.fillStyle = 'rgba(34,211,238,.14)';
+          ctx.fillStyle = 'rgba(34,211,238,.06)';
           ctx.fill();
           ctx.strokeStyle = '#22d3ee';
-          ctx.lineWidth = 1.5;
+          ctx.lineWidth = 1.2;
+          ctx.setLineDash([4, 4]);
           ctx.stroke();
+          ctx.setLineDash([]);
+          // Upper frame stays crisp and dashed; lower body remains a thin border.
+          ctx.beginPath();
+          const upper = [...visible].sort((a, b) => (a.y as number) - (b.y as number)).slice(0, 2);
+          if (upper.length > 1) {
+            ctx.moveTo(upper[0].x as number, upper[0].y as number);
+            ctx.lineTo(upper[1].x as number, upper[1].y as number);
+            ctx.strokeStyle = 'rgba(125,211,252,.9)';
+            ctx.lineWidth = 1;
+            ctx.setLineDash([4, 4]);
+            ctx.stroke();
+            ctx.setLineDash([]);
+          }
         }
         ctx.font = '9px Tahoma, Arial';
         ctx.fillStyle = 'rgba(125,211,252,.95)';
@@ -1870,8 +1924,19 @@ export default function GannamoChart({
       .map((line) => yOf(line.price))
       .find((y): y is number => y != null && y > 24 && y < (canvasRef.current?.clientHeight || 600) - 24);
     root?.setAttribute('data-inspector-target-y', String(visibleLineY ?? 0));
+    root?.setAttribute('data-level-ladder-rows', String(ladder.levels.length));
+    root?.setAttribute('data-level-condition', ladder.condition);
+    root?.setAttribute('data-level-bias', ladder.bias);
+    root?.setAttribute('data-level-from', ladder.from);
+    root?.setAttribute('data-level-scanned', String(ladder.scannedBars));
+    root?.setAttribute('data-level-sl', String(ladderAnchors.sl));
+    root?.setAttribute('data-level-tp', String(ladderAnchors.tp));
     root?.setAttribute('data-elliott-sequences', String(elliott.sequences.length));
     root?.setAttribute('data-elliott-structures', JSON.stringify(elliott.sequences.map((s) => s.structure)));
+    root?.setAttribute('data-elliott-scenarios', JSON.stringify(elliott.scenarios.map((s) => ({
+      label: s.label, role: s.role, color: s.color, invalidation: s.invalidation, rare: s.rare,
+    }))));
+    root?.setAttribute('data-elliott-label-issues', JSON.stringify(elliott.labelIssues));
     root?.setAttribute('data-elliott-ai-path', String(Boolean(elliott.aiPath?.active)));
     root?.setAttribute('data-elliott-path-points', String(elliott.aiPath?.path.length || 0));
     root?.setAttribute('data-elliott-invalidation', String(elliott.aiPath?.invalidation || 0));
@@ -1902,7 +1967,7 @@ export default function GannamoChart({
     root?.setAttribute('data-unicorn-count', String(institutionalCounts.unicorn));
 
     ctx.restore();
-  }, [bars, frame, mode, cfg, smcCfg, gannCfg, layers, ephemeris, aspectLines, smc, pivot, fanRays, renderSq9Pivots, unit, visibleRange, olderLoads, tick, macd, gannCfg.showMacd, inspector, orderFlow, profiles, deltaData, sweeps, replayIndex, flowAlert, displayBars, elliott, harmonics, liquidityData, mergedSetups, advanced, market, autoScan, schoolPlan, institutionalCounts, target, laserToken, simpleMode]);
+  }, [bars, frame, mode, cfg, smcCfg, gannCfg, layers, ephemeris, aspectLines, smc, pivot, fanRays, renderSq9Pivots, unit, visibleRange, olderLoads, tick, macd, gannCfg.showMacd, inspector, orderFlow, profiles, deltaData, sweeps, replayIndex, flowAlert, displayBars, elliott, harmonics, liquidityData, mergedSetups, advanced, market, autoScan, schoolPlan, institutionalCounts, target, laserToken, simpleMode, ladder, ladderAnchors, levelFocus]);
 
   drawRef.current = draw;
   useEffect(() => { requestAnimationFrame(draw); }, [draw, ready]);
@@ -2059,6 +2124,49 @@ export default function GannamoChart({
       >
         {countdown}
       </div>
+      <div className="level-ladder-panel" data-level-ladder-panel="true" dir="rtl">
+        <div className="mb-1 flex items-center justify-between gap-2">
+          <span className="text-[9px] font-bold text-gold">سلم المستويات</span>
+          <span className="text-[8px] text-slate-400" translate="no">{ladder.bias.toUpperCase()} · {ladder.scannedBars}B</span>
+        </div>
+        <div className="level-ladder-scroll">
+          {ladder.levels.slice(0, 18).map((level) => (
+            <button
+              key={level.key}
+              type="button"
+              data-level-row={level.key}
+              data-level-condition={level.condition}
+              onClick={() => {
+                setLevelFocus((current) => current === level.key ? null : level.key);
+                onStatus?.(`${level.label} $${fmt(level.price, unit)} · SL ${fmt(level.sl, unit)} · TP ${fmt(level.tp, unit)}`);
+              }}
+              className={`level-ladder-row ${levelFocus === level.key ? 'level-ladder-focus' : ''}`}
+              translate="no"
+            >
+              <span className="level-dot" style={{ background: level.color }} />
+              <span className="level-frame">{level.frame}</span>
+              <span className="level-name">{level.label}</span>
+              <b className="level-price">{fmt(level.price, unit)}</b>
+              {level.rare && <span className="level-rare">RARE</span>}
+            </button>
+          ))}
+        </div>
+        <div className="mt-1 flex justify-between text-[8px] text-slate-400" translate="no">
+          <span>SL {fmt(ladderAnchors.sl, unit)}</span>
+          <span>TP {fmt(ladderAnchors.tp, unit)}</span>
+        </div>
+      </div>
+      {elliott.scenarios.length > 0 && (
+        <div className="elliott-scenario-legend" data-elliott-scenario-legend="true" dir="rtl">
+          {elliott.scenarios.map((scenario) => (
+            <span key={scenario.id} data-scenario-role={scenario.role} title={`Invalidation ${fmt(scenario.invalidation, unit)}`}>
+              <i style={{ background: scenario.color }} />
+              <b>{scenario.role === 'primary' ? 'الأساسي' : 'البديل'}</b>
+              {scenario.rare && <em>RARE</em>}
+            </span>
+          ))}
+        </div>
+      )}
       {institutionalHits.length > 0 && (
         <div
           data-institution-strip="true"

@@ -49,6 +49,25 @@ export default function FingerprintLogo({ size = 44, hero = false }: Props) {
         <circle cx="50" cy="50" r="30" fill="none" stroke="rgba(253,230,138,.8)" strokeWidth="1.4" strokeDasharray="16 5" />
         <circle cx="50" cy="50" r="22" fill="none" stroke="rgba(56,189,248,.7)" strokeWidth="1.2" strokeDasharray="7 4" />
         <circle cx="50" cy="50" r="14" fill={`url(#${hero ? 'fp-core-hero' : 'fp-core'})`} opacity=".9" />
+        {/* Inner-gold micro circuitry + fingerprint whorls inspired by the supplied magic-fingerprint image. */}
+        <g fill="none" stroke="#FFF3C4" strokeWidth=".6" opacity=".85">
+          <path d="M50 64 C41 60 39 51 43 44 C47 37 57 36 61 42 C65 48 61 56 55 57 C50 58 47 54 49 50" />
+          <path d="M50 70 C36 65 33 52 39 41 C45 30 61 29 69 39 C77 49 72 65 60 71" />
+          <path d="M50 76 C31 70 27 52 35 37 C43 22 65 22 75 36 C85 50 79 72 64 79" />
+        </g>
+        <g fill="none" stroke="#F5C542" strokeWidth=".55" opacity=".75">
+          <path d="M12 50 H26 L30 46 H38" />
+          <path d="M12 58 H24 L28 62 H36" />
+          <path d="M88 50 H74 L70 46 H62" />
+          <path d="M88 58 H76 L72 62 H64" />
+          <path d="M50 12 V26 L46 30 V38" />
+          <path d="M50 88 V74 L54 70 V62" />
+        </g>
+        <g fill="#FFE9A8">
+          {[ [26,50], [24,58], [74,50], [76,58], [50,26], [50,74], [46,38], [54,62] ].map(([cx, cy], i) => (
+            <circle key={`node-${i}`} cx={cx} cy={cy} r={i % 2 ? 1.1 : 1.6} />
+          ))}
+        </g>
         <circle cx="50" cy="50" r="4" fill="#FDE68A" />
         {[0, 1, 2, 3, 4, 5, 6, 7].map((index) => {
           const angle = (index / 8) * Math.PI * 2;

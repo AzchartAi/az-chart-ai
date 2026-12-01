@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<title>لوحة النظام البصري</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{font-family:"Segoe UI",Tahoma,Arial,sans-serif;background:#050910;color:#E8EEF8;padding:48px 56px}
+  .wrap{max-width:1400px;margin:auto}
+  header{display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid rgba(232,200,126,.18);padding-bottom:20px;margin-bottom:28px}
+  .tag{font-size:11px;letter-spacing:2px;color:#D9B45F;border:1px solid rgba(232,200,126,.35);padding:7px 12px;border-radius:20px}
+  h1{font-size:38px;margin-bottom:8px} h1 span{color:#E8C87E}
+  .lead{color:#9FB0C9;font-size:15px;line-height:1.9;max-width:900px;margin-bottom:26px}
+  h2{font-size:18px;color:#F2D08A;margin:30px 0 14px}
+  .grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+  .panel{background:linear-gradient(145deg,#0C1424,#070C15);border:1px solid rgba(255,255,255,.08);border-radius:16px;padding:18px}
+  .panel h3{font-size:13px;color:#F2D08A;margin-bottom:12px}
+  .bubble-wrap{height:230px;display:grid;place-items:center;position:relative;background:radial-gradient(circle at 50% 50%,rgba(232,200,126,.06),transparent 70%)}
+  .bub{position:absolute;width:104px;height:104px;border-radius:50%;display:grid;place-items:center;text-align:center;box-shadow:0 0 45px rgba(232,200,126,.18)}
+  .bub::before{content:"";position:absolute;inset:-11px;border-radius:50%;border:1px solid rgba(232,200,126,.22);box-shadow:0 0 30px rgba(232,200,126,.10)}
+  .bub.up{background:radial-gradient(circle at 35% 28%,#1C3A2E,#0A1A14 60%,#06100C);border:1px solid rgba(52,211,153,.5)}
+  .bub.down{background:radial-gradient(circle at 35% 28%,#3A1C24,#1A0A10 60%,#100609);border:1px solid rgba(255,92,108,.5)}
+  .bub.gold{background:radial-gradient(circle at 35% 28%,#3A3018,#181207 60%,#0C0904);border:1px solid rgba(232,200,126,.55)}
+  .bub b{font-size:13px;display:block;color:#E8EEF8}
+  .bub small{font-size:10px;color:#9FB0C9}
+  .spark{display:block;width:54px;height:18px;margin:3px auto 0}
+  .win{background:#080E18;border:1px solid rgba(255,255,255,.08);border-radius:12px;padding:12px;position:relative;margin-bottom:10px}
+  .win.fixed{border-right:3px solid #E8C87E}
+  .win.float{border-right:3px solid #4ED8D8;background:linear-gradient(145deg,#0E1A26,#08101A)}
+  .win .head{display:flex;justify-content:space-between;font-size:11px;color:#F2D08A;margin-bottom:8px}
+  .close{width:18px;height:18px;border-radius:50%;border:1px solid rgba(255,255,255,.2);display:grid;place-items:center;font-size:10px;color:#B9C6D9}
+  .win p{font-size:10.5px;color:#8D9CB4;line-height:1.8}
+  .gear{width:76px;height:76px;margin:2px auto 14px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#F2D08A,#8A6A22 60%,#2B210C);display:grid;place-items:center;color:#171105;font-size:34px;box-shadow:0 0 36px rgba(232,200,126,.32)}
+  .badges{display:flex;flex-wrap:wrap;gap:6px}
+  .bd{font-size:10px;padding:5px 8px;border-radius:8px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.09);color:#B9C6D9}
+  .bd.g{border-color:rgba(232,200,126,.35);color:#F2D08A}
+  .partner{display:flex;gap:6px;flex-wrap:wrap;margin-top:12px}
+  .partner span{font-size:10px;font-weight:700;padding:5px 9px;border-radius:7px;border:1px solid rgba(255,255,255,.12);color:#D6DEEA}
+  .orb-wrap{height:250px;display:grid;place-items:center;position:relative}
+  .orb{width:120px;height:120px;border-radius:50%;background:radial-gradient(circle at 34% 28%,#FFF2C9,#D9B45F 42%,#5A4215 78%,#251B08);box-shadow:0 0 60px rgba(232,200,126,.38);display:grid;place-items:center;position:relative}
+  .orb::before,.orb::after{content:"";position:absolute;border-radius:50%;border:1px dashed rgba(232,200,126,.35)}
+  .orb::before{inset:-16px;animation:spin 14s linear infinite}
+  .orb::after{inset:-30px;border-style:solid;opacity:.22}
+  @keyframes spin{to{transform:rotate(360deg)}}
+  .orb span{font-size:44px;color:#251B08}
+  .prompts{display:flex;flex-wrap:wrap;gap:7px;margin-top:12px}
+  .prompt{font-size:10px;padding:6px 9px;border-radius:20px;background:rgba(78,216,216,.08);border:1px solid rgba(78,216,216,.25);color:#7FE3E3}
+  .fusion{display:flex;align-items:center;gap:10px;font-size:11px;color:#A9B7CC;margin-top:12px}
+  .toggle{width:46px;height:25px;border-radius:20px;background:#1B2637;border:1px solid rgba(255,255,255,.12);position:relative}
+  .toggle i{position:absolute;width:19px;height:19px;border-radius:50%;top:2px;right:2px;background:#E8C87E;transition:.3s}
+  .toggle.off i{right:23px;background:#66758B}
+  .note{font-size:10.5px;color:#7F8FA7;margin-top:10px;line-height:1.8}
+  footer{margin-top:28px;border-top:1px solid rgba(255,255,255,.08);padding-top:14px;font-size:11px;color:#6F7E96;display:flex;justify-content:space-between}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div style="font-weight:700">AZ Chart.ai <span style="color:#8D9CB4;font-weight:400">/ reference board 03</span></div>
+    <div class="tag">SYSTEM · BUBBLES · WINDOWS · AI</div>
+  </header>
+
+  <h1>النظام البصري <span>اللي بي evolving</span></h1>
+  <p class="lead">فقاعات السوق، نوافذ ثابتة وعائمة، إعدادات بلوجوهات مهنية، والـ AI orb كخبير تحليل حقيقي — كل ده بحركة متوسطة وبدون تنفيذ صفقات.</p>
+
+  <div class="grid3">
+    <div class="panel">
+      <h3>فقاعات السوق · هالة شمسية + سببارك لاين</h3>
+      <div class="bubble-wrap">
+        <div class="bub up" style="top:18%;left:14%"><div><b>BTC</b><small style="color:#6EE7B7">+2.4%</small><svg class="spark" viewBox="0 0 54 18"><polyline points="0,14 9,10 18,12 27,5 36,7 45,3 54,4" fill="none" stroke="#6EE7B7" stroke-width="1.6"/></svg></div></div>
+        <div class="bub down" style="bottom:16%;left:30%"><div><b>ETH</b><small style="color:#FF8E9B">−1.2%</small><svg class="spark" viewBox="0 0 54 18"><polyline points="0,4 9,7 18,5 27,11 36,9 45,14 54,15" fill="none" stroke="#FF8E9B" stroke-width="1.6"/></svg></div></div>
+        <div class="bub gold" style="top:24%;right:14%"><div><b>XAU</b><small style="color:#F2D08A">+0.6%</small><svg class="spark" viewBox="0 0 54 18"><polyline points="0,12 9,11 18,8 27,9 36,6 45,7 54,5" fill="none" stroke="#F2D08A" stroke-width="1.6"/></svg></div></div>
+      </div>
+      <div class="note">اللون بالسعر الحي · هالة ذهبية · SPARKLINE جوّه الفقاعة · تنافر ناعم باللمس/المouse.</div>
+    </div>
+
+    <div class="panel">
+      <h3>نوافذ ثابتة + نوافذ عائمة</h3>
+      <div class="win fixed">
+        <div class="head"><span>دراج ثابت · الاستراتيجيات</span><span class="close">×</span></div>
+        <p>القائمة الرئيسية ما تتحركش. الإغلاق موجود دايمًا. فتح: scale 0.96 → 1 · 320ms.</p>
+      </div>
+      <div class="win float">
+        <div class="head"><span>نافذة عائمة · مربع التسعة</span><span class="close">×</span></div>
+        <p>تظهر عند قمة/قيعان، تُسحب بحرية، وتُغلق بـ persistent close. مناسبة للأدوات اليدوية.</p>
+      </div>
+      <div class="note">كل النوافذ: زر إغلاق دايم · حركة متوسطة · لا حركة مبالغ فيها.</div>
+    </div>
+
+    <div class="panel">
+      <h3>الإعدادات · لوجوهات مهنية</h3>
+      <div class="gear">⚙</div>
+      <div class="badges">
+        <span class="bd g">GPL 7</span><span class="bd g">Profile</span><span class="bd">21 badge</span>
+        <span class="bd">ON / OFF</span><span class="bd">Esc إغلاق</span>
+      </div>
+      <div class="partner"><span>Binance</span><span>Bybit</span><span>OKX</span></div>
+      <div class="note">أزواج GPL counting · حالة الملف الشخصي · شركاء محليين SVG في فقاعات الشريط.</div>
+    </div>
+  </div>
+
+  <div class="grid3" style="margin-top:16px">
+    <div class="panel">
+      <h3>AI orb · خبير AZ مش مجرد زر</h3>
+      <div class="orb-wrap"><div class="orb"><span>✦</span></div></div>
+      <div class="prompts">
+        <span class="prompt">حلل الشارت الحالي</span>
+        <span class="prompt">قارن إليوت بالتوافقيات</span>
+        <span class="prompt">إيه النماذج النادرة؟</span>
+        <span class="prompt">إحصائيات BTC 4H</span>
+      </div>
+      <div class="note">بصمة ذهبية + هالة مدارية · يشتغل chat عن المدارس والاستراتيجيات والماضي/المستقبل والإحصاء. <b style="color:#F2D08A">مفيش تنفيذ تداول</b>.</div>
+    </div>
+
+    <div class="panel">
+      <h3>AI Fusion · زر عادي</h3>
+      <div class="fusion"><span>متوقف</span><div class="toggle off" id="t"><i></i></div><span>مفعّل</span></div>
+      <div class="fusion"><span>يتفعل بضغطة ويتلغى بضغطة — زي أي زر تاني.</span></div>
+      <div class="note">الـ snapshot القديم اتلغى. مفيش رجوع للإعدادات السابقة.</div>
+    </div>
+
+    <div class="panel">
+      <h3>الوضعان</h3>
+      <div class="badges">
+        <span class="bd g">Simple · مستخدم عادي</span>
+        <span class="bd">بدون نقاط القوة</span>
+        <span class="bd g">Advanced Pro · كامل</span>
+        <span class="bd">كل الأدوات</span>
+      </div>
+      <div class="note">Simple يخفي إليوت/توافقيات/مؤسسات/سيولة. Pro يرجّع كل حاجة بحالة محفوظة.</div>
+    </div>
+  </div>
+
+  <footer><span>solar bubbles · fixed/floating windows · pro icons · AI orb · fusion toggle</span><span>AZ Chart.ai · previews/board-system.png</span></footer>
+</div>
+<script>
+  const t=document.getElementById('t');
+  t.addEventListener('click',()=>t.classList.toggle('off'));
+</script>
+</body>
+</html>

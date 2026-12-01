@@ -87,12 +87,73 @@ export interface ElliottSequence {
   thrust?: number;
 }
 
+export interface ElliottScenario {
+  id: string;
+  label: string;
+  structure: ElliottStructure;
+  direction: 'bull' | 'bear';
+  color: string;
+  invalidation: number;
+  completion: number;
+  rare: boolean;
+  role: 'primary' | 'alternate';
+}
+
 export interface ElliottResult {
   sequences: ElliottSequence[];
   active: ElliottSequence | null;
   links: ElliottLink[];
   projections: ElliottProjection[];
   aiPath: ElliottAiPath | null;
+  /** Primary + alternate wave counts with their own colour and cancellation price. */
+  scenarios: ElliottScenario[];
+  /** Strict counting warnings (e.g. a lone W/Y label outside a W-X-Y complex). */
+  labelIssues: string[];
+}
+
+/** One stable colour family per structure; alternate scenarios reuse the hue with a lighter tone. */
+export const ELLIOTT_STRUCTURE_COLORS: Record<ElliottStructure, string> = {
+  impulse: '#4a9eff',
+  'diagonal-leading': '#a78bfa',
+  'diagonal-ending': '#c084fc',
+  'triangle-contracting': '#f0b930',
+  'triangle-expanding': '#fbbf24',
+  'flat-regular': '#94a3b8',
+  'flat-expanded': '#cbd5e1',
+  'flat-running': '#e2e8f0',
+  'complex-double': '#64748b',
+  'complex-triple': '#475569',
+};
+
+export const RARE_ELLIOTT_STRUCTURES: ElliottStructure[] = [
+  'diagonal-ending', 'triangle-expanding', 'flat-running', 'complex-triple',
+];
+
+export function isRareElliott(structure: ElliottStructure): boolean {
+  return RARE_ELLIOTT_STRUCTURES.includes(structure);
+}
+
+/** Reject common counting traps: W/X/Y belong to complex corrections only. */
+export function validateElliottLabels(result: ElliottResult): string[] {
+  const issues: string[] = [];
+  for (const sequence of result.sequences) {
+    const labels = sequence.waves.map((wave) => wave.label);
+    const complex = sequence.structure.startsWith('complex');
+    const hasWxy = labels.some((label) => label === 'W' || label === 'X' || label === 'Y' || label === 'Z');
+    if (hasWxy && !complex) {
+      issues.push(`${sequence.id}: W/X/Y outside W-X-Y complex`);
+    }
+    if (complex) {
+      const order = labels.filter((label) => ['W', 'X', 'Y', 'Z'].includes(label)).join('');
+      if (!order.startsWith('WX') || (order.includes('Y') && order.indexOf('Y') < order.indexOf('X'))) {
+        issues.push(`${sequence.id}: invalid W-X-Y sequence`);
+      }
+    }
+    if (labels.includes('W') && labels.filter((label) => label === 'W').length > 1) {
+      issues.push(`${sequence.id}: duplicated W degree`);
+    }
+  }
+  return issues;
 }
 
 export interface ElliottConfig {
@@ -325,7 +386,9 @@ export function detectElliottWaves(
   cfg: ElliottConfig = DEFAULT_ELLIOTT,
   signals: ElliottSignals | null = null,
 ): ElliottResult {
-  const emptyResult = (): ElliottResult => ({ sequences: [], active: null, links: [], projections: [], aiPath: null });
+  const emptyResult = (): ElliottResult => ({
+    sequences: [], active: null, links: [], projections: [], aiPath: null, scenarios: [], labelIssues: [],
+  });
   try {
     const config = migrateElliottConfig(cfg);
     if (!config.enabled) return emptyResult();
@@ -786,7 +849,28 @@ export function detectElliottWaves(
       }
     }
 
-    return { sequences: limited, active, links, projections, aiPath };
+    const scenarios: ElliottScenario[] = limited.slice(0, 2).map((sequence, index) => {
+      const invalidation = invalidationLevel(sequence);
+      const completion = sequence.targets[sequence.targets.length - 1]?.price
+        ?? sequence.waves[sequence.waves.length - 1]?.endPrice
+        ?? lastPrice;
+      return {
+        id: `${sequence.id}-scenario`,
+        label: index === 0 ? 'السيناريو الأساسي' : 'السيناريو البديل',
+        structure: sequence.structure,
+        direction: sequence.direction,
+        color: ELLIOTT_STRUCTURE_COLORS[sequence.structure],
+        invalidation: invalidation.price,
+        completion,
+        rare: isRareElliott(sequence.structure),
+        role: index === 0 ? 'primary' : 'alternate',
+      };
+    });
+    const result: ElliottResult = {
+      sequences: limited, active, links, projections, aiPath, scenarios, labelIssues: [],
+    };
+    result.labelIssues = validateElliottLabels(result);
+    return result;
   } catch {
     return emptyResult();
   }

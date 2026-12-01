@@ -22,6 +22,14 @@ const INSTITUTIONAL: ControlId[] = ['smt', 'powerOfThree', 'unicorn'];
 
 const GEAR_CLASS = 'flex h-7 min-h-7 w-7 min-w-7 shrink-0 items-center justify-center rounded-lg border border-line bg-card text-[10px] text-slate-400 hover:border-gold hover:text-gold';
 
+/** Professional identity glyphs for the settings gear badges. */
+const SETTING_GLYPHS: Partial<Record<ControlId, string>> = {
+  gplLines: '◎', gann: '✧', solarTiming: '☉', sniper: '⌖',
+  profile: '◉', delta: 'Δ', sweep: '≋', replay: '↺',
+  elliott: '∿', harmonic: '◇', liquidity: '◈', manipulation: '⚠',
+  aiComplete: '✦', ai: '✧', smt: '⇄', powerOfThree: '◭', unicorn: '✵',
+};
+
 export default function StrategyControls({
   active, onToggle, onSettings, onCustomize, onAutoDraw, t, compact = false, settingsBadges = {},
 }: Props) {
@@ -55,7 +63,7 @@ export default function StrategyControls({
           onClick={(e) => { e.stopPropagation(); onSettings(id); }}
           className={GEAR_CLASS}
         >
-          <span translate="no">⚙️</span>
+          <span className="setting-glyph" translate="no" data-setting-glyph={SETTING_GLYPHS[id] || '⚙'}>{SETTING_GLYPHS[id] || '⚙'}</span>
           {badge && <em data-settings-badge="true">{badge}</em>}
         </button>
       </div>

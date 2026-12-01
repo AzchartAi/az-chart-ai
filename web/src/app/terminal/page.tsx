@@ -13,6 +13,7 @@ import SchoolPerformanceCard from '@/components/SchoolPerformanceCard';
 import SchoolSelector from '@/components/SchoolSelector';
 import SchoolsAccordion from '@/components/SchoolsAccordion';
 import WheelPicker from '@/components/WheelPicker';
+import ResearchCard from '@/components/ResearchCard';
 import YAxisCountdown from '@/components/YAxisCountdown';
 import GannamoChart, { type AiChartUpdate } from '@/components/GannamoChart';
 import GannSettingsDrawer, { type GannSection } from '@/components/GannSettingsDrawer';
@@ -180,13 +181,6 @@ export default function Page() {
   const [alertToast, setAlertToast] = useState('');
   const targetSeqRef = useRef(0);
   const modeSnapshotRef = useRef<{
-    layers: StrategyLayers;
-    orderFlow: OrderFlowConfig;
-    institutional: InstitutionalConfig;
-    advanced: AdvancedConfig;
-    activeSchool: SchoolId;
-  } | null>(null);
-  const fusionSnapshotRef = useRef<{
     layers: StrategyLayers;
     orderFlow: OrderFlowConfig;
     institutional: InstitutionalConfig;
@@ -750,22 +744,22 @@ export default function Page() {
     });
   }, [meta, livePrice, currentMeta]);
 
-  /** One tap = one school. Tapping the Fusion button again restores the previous setup. */
+  /** Fusion is a normal on/off toggle: tapping again simply returns to the previous single school. */
   const applySchool = useCallback((id: SchoolId) => {
-    if (id === 'omni' && activeSchool === 'omni' && fusionSnapshotRef.current) {
-      const snapshot = fusionSnapshotRef.current;
-      fusionSnapshotRef.current = null;
-      setActiveSchool(snapshot.activeSchool);
-      setLayers(snapshot.layers);
-      setOrderFlow(snapshot.orderFlow);
-      setInstitutional(snapshot.institutional);
-      setAdvanced(snapshot.advanced);
-      setInsight('تم إلغاء الدمج والعودة للإعداد السابق');
+    if (id === 'omni' && activeSchool === 'omni') {
+      setActiveSchool('elliott');
+      setLayers(isolationLayers('elliott'));
+      setOrderFlow((current) => ({
+        ...current,
+        sniper: isolationFlow('elliott').sniper,
+        profile: { ...current.profile, enabled: isolationFlow('elliott').profile },
+        delta: { ...current.delta, enabled: isolationFlow('elliott').delta },
+        replay: { ...current.replay, enabled: false },
+      }));
+      setInstitutional((current) => ({ ...current, enabled: isolationInstitutional('elliott') }));
+      setInsight('تم إلغاء الدمج · إليوت فقط');
       setActiveTab('chart');
       return;
-    }
-    if (id === 'omni' && activeSchool !== 'omni') {
-      fusionSnapshotRef.current = { layers, orderFlow, institutional, advanced, activeSchool };
     }
     setActiveSchool(id);
     setLayers(isolationLayers(id));
@@ -1085,6 +1079,7 @@ export default function Page() {
           <>
             <div className="px-1 pb-1 md:px-3" data-school-performance-dock="true">
               <SchoolPerformanceCard plan={schoolPlan} onJump={onJumpSchoolSetup} />
+              <ResearchCard />
             </div>
             <StrategyDock
               layers={layers}

@@ -2482,6 +2482,18 @@ button[data-settings] em[data-settings-badge] {
 }
 .partner-bubble:hover { transform: scale(1.06); border-color: #F5C542; }
 .partner-bubble img { width: 54px; height: 54px; object-fit: contain; }
+.partner-solar-halo {
+  position: absolute;
+  inset: -9px;
+  border-radius: 50%;
+  border: 1px solid rgba(245, 192, 66, .2);
+  box-shadow: 0 0 26px rgba(245, 192, 66, .18), inset 0 0 18px rgba(245, 192, 66, .08);
+  pointer-events: none;
+  animation: fp-ring 16s linear infinite;
+}
+.partner-spark { position: absolute; bottom: 16px; width: 58px; height: 16px; opacity: .85; }
+.partner-bubble:nth-child(2n) .partner-spark { transform: scaleY(-1); }
+.setting-glyph { font-size: 12px; line-height: 1; color: #d9b45f; }
 .partner-rank {
   position: absolute;
   top: 10px;
@@ -2538,4 +2550,165 @@ button[data-settings] em[data-settings-badge] {
 }
 @media (prefers-reduced-motion: reduce) {
   .fingerprint-logo svg, .fp-ring { animation: none; }
+}
+
+/* ---------- Full-history multi-frame level ladder ---------- */
+
+.level-ladder-panel {
+  position: absolute;
+  top: 28px;
+  right: 8px;
+  z-index: 25;
+  width: 178px;
+  max-height: 214px;
+  overflow: hidden;
+  padding: 6px;
+  border-radius: 10px;
+  border: 1px solid rgba(232, 200, 126, .28);
+  background: rgba(7, 12, 21, .92);
+  box-shadow: 0 0 20px rgba(0, 0, 0, .45);
+  backdrop-filter: blur(8px);
+}
+.level-ladder-scroll { max-height: 160px; overflow-y: auto; }
+.level-ladder-scroll::-webkit-scrollbar { width: 3px; }
+.level-ladder-scroll::-webkit-scrollbar-thumb { background: rgba(232, 200, 126, .35); border-radius: 3px; }
+.level-ladder-row {
+  width: 100%;
+  min-height: 22px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 3px;
+  border-radius: 5px;
+  color: #d6dfec;
+  font-size: 9px;
+  transition: background .28s ease-out, transform .28s ease-out;
+}
+.level-ladder-row:hover { background: rgba(255, 255, 255, .05); }
+.level-ladder-focus { background: rgba(232, 200, 126, .14); transform: translateX(-3px); }
+.level-dot { width: 6px; height: 6px; border-radius: 50%; flex: 0 0 auto; box-shadow: 0 0 6px currentColor; }
+.level-frame { min-width: 22px; color: #8d9cb4; font-family: ui-monospace, monospace; font-size: 8px; }
+.level-name { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: left; }
+.level-price { color: #eef3fb; font-family: ui-monospace, monospace; font-size: 9px; }
+.level-rare { color: #0b0f18; background: #e8c87e; border-radius: 4px; padding: 0 3px; font-size: 7px; font-weight: 900; }
+
+.elliott-scenario-legend {
+  position: absolute;
+  bottom: 30px;
+  left: 8px;
+  z-index: 25;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  max-width: 55%;
+  padding: 4px 6px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, .08);
+  background: rgba(7, 12, 21, .88);
+}
+.elliott-scenario-legend span { display: inline-flex; align-items: center; gap: 3px; font-size: 8px; color: #b9c6d9; }
+.elliott-scenario-legend i { width: 7px; height: 7px; border-radius: 50%; display: inline-block; }
+.elliott-scenario-legend b { color: #e8eef8; }
+.elliott-scenario-legend em { color: #e8c87e; font-style: normal; font-size: 7px; font-weight: 900; }
+
+@media (max-width: 767px) {
+  .level-ladder-panel { width: 138px; max-height: 150px; top: 24px; }
+  .level-ladder-scroll { max-height: 104px; }
+  .elliott-scenario-legend { max-width: 46%; }
+}
+
+/* ---------- Fixed + floating window roles ---------- */
+
+.az-window {
+  position: relative;
+  border-radius: 12px;
+  border: 1px solid rgba(232, 200, 126, .25);
+  background: linear-gradient(145deg, rgba(13, 20, 36, .96), rgba(7, 11, 20, .96));
+  box-shadow: 0 14px 40px rgba(0, 0, 0, .5);
+  animation: az-window-in .32s ease-out both;
+}
+.az-window-floating { position: absolute; z-index: 60; }
+.az-window-close {
+  width: 22px; height: 22px; min-height: 22px;
+  display: grid; place-items: center;
+  border-radius: 50%; border: 1px solid rgba(255, 255, 255, .18);
+  color: #b9c6d9; font-size: 11px;
+}
+.az-window-close:hover { border-color: #e8c87e; color: #e8c87e; }
+@keyframes az-window-in {
+  from { opacity: 0; transform: scale(.96) translateY(-12px); }
+  to { opacity: 1; transform: scale(1) translateY(0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .az-window { animation: none; }
+  .level-ladder-row { transition: none; }
+}
+
+/* ---------- Circular market dial ---------- */
+
+.rotary-dial { position: relative; transition: transform .32s ease-out; }
+.rotary-dial-open { transform: scale(1.04); }
+.orbit-symbol {
+  position: absolute;
+  z-index: 5;
+  min-width: 30px;
+  min-height: 20px;
+  padding: 2px 4px;
+  border-radius: 20px;
+  border: 1px solid rgba(232, 200, 126, .45);
+  background: rgba(7, 12, 21, .94);
+  color: #f2d08a;
+  font-size: 8px;
+  font-family: ui-monospace, monospace;
+  box-shadow: 0 0 10px rgba(232, 200, 126, .18);
+  animation: az-window-in .32s ease-out both;
+}
+.orbit-symbol-1 { top: -12px; left: 50%; transform: translateX(-50%); }
+.orbit-symbol-2 { top: 12px; right: -30px; }
+.orbit-symbol-3 { bottom: 6px; right: -22px; }
+.orbit-symbol-4 { bottom: 6px; left: -22px; }
+.orbit-symbol-5 { top: 12px; left: -30px; }
+.orbit-symbol-6 { top: -24px; left: 8px; }
+.dial-time-rail {
+  position: absolute;
+  left: 50%;
+  bottom: 52px;
+  z-index: 8;
+  display: grid;
+  gap: 2px;
+  transform: translateX(-50%);
+  padding: 4px;
+  border-radius: 10px;
+  border: 1px solid rgba(232, 200, 126, .35);
+  background: rgba(7, 12, 21, .96);
+  animation: az-window-in .32s ease-out both;
+}
+.dial-time-rail button {
+  min-height: 22px;
+  padding: 0 10px;
+  border-radius: 5px;
+  color: #8d9cb4;
+  font-size: 8px;
+  font-family: ui-monospace, monospace;
+}
+.dial-time-rail button.dial-time-active { background: rgba(232, 200, 126, .16); color: #f2d08a; }
+
+.az-quick-prompts { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 8px; }
+.az-quick-prompts button {
+  min-height: 24px;
+  padding: 3px 8px;
+  border-radius: 20px;
+  border: 1px solid rgba(78, 216, 216, .28);
+  background: rgba(78, 216, 216, .07);
+  color: #7fe3e3;
+  font-size: 9px;
+  transition: transform .3s ease-out, border-color .3s ease-out;
+}
+.az-quick-prompts button:hover { transform: translateY(-2px); border-color: rgba(232, 200, 126, .6); color: #f2d08a; }
+
+.research-card { margin-top: 6px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .rotary-dial, .orbit-symbol, .dial-time-rail, .az-quick-prompts button { animation: none; transition: none; }
 }

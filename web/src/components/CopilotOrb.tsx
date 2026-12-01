@@ -118,8 +118,8 @@ export default function CopilotOrb() {
     { role: 'az', text: 'أهلاً بك في محرك AZ. اسأل عن أي أصل، مدرسة، أو إعداد وسأفحصه لك فورًا.' },
   ]);
 
-  const askAZ = useCallback(async () => {
-    const question = chatInput.trim();
+  const askAZ = useCallback(async (preset?: string) => {
+    const question = (preset ?? chatInput).trim();
     if (!question) return;
     setChatMessages((messages) => [...messages, { role: 'user', text: question }]);
     setChatInput('');
@@ -255,6 +255,18 @@ export default function CopilotOrb() {
                     <div key={index} className={message.role === 'user' ? 'az-chat-user' : 'az-chat-az'}>
                       {message.text}
                     </div>
+                  ))}
+                </div>
+                <div className="az-quick-prompts" data-az-quick-prompts="true">
+                  {['حلل الشارت', 'قارن المدارس', 'النماذج النادرة', 'إحصائيات BTC'].map((prompt) => (
+                    <button
+                      key={prompt}
+                      type="button"
+                      data-quick-prompt={prompt}
+                      onClick={() => { setChatInput(prompt); void askAZ(prompt); }}
+                    >
+                      {prompt}
+                    </button>
                   ))}
                 </div>
                 <div className="copilot-row">

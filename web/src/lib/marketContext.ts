@@ -207,7 +207,15 @@ export async function loadMarketContext(base?: string): Promise<MarketContextRes
     ]);
     const metaRecord = asRecord(meta) ?? {};
     const dailyRecord = asRecord(daily) ?? {};
-    const keys = Object.keys(metaRecord).length ? Object.keys(metaRecord) : Object.keys(dailyRecord);
+    const allKeys = Object.keys(metaRecord).length ? Object.keys(metaRecord) : Object.keys(dailyRecord);
+    // Auto-scan stays on the original 13 core markets; extended forex/stock
+    // fixtures are available on demand from the chart and market dial only.
+    const CORE_SCAN_KEYS = new Set([
+      'btc', 'eth', 'sol', 'bnb', 'xrp', 'ada', 'avax', 'link', 'dot',
+      'gold', 'silver', 'us500', 'nas100',
+    ]);
+    const coreKeys = allKeys.filter((key) => CORE_SCAN_KEYS.has(key));
+    const keys = coreKeys.length ? coreKeys : allKeys;
     if (!keys.length) return EMPTY;
 
     const series: MarketSeries[] = [];

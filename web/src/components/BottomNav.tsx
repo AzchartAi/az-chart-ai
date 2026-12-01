@@ -98,7 +98,11 @@ export default function BottomNav({
     }
   };
 
-  const entries = Object.entries(meta).filter(([key]) => !islamicMode || meta[key]?.tradableSpot !== false);
+  // Core 13 tradable/indicative markets stay in the quick watchlist; extended
+  // forex/stock fixtures remain reachable from the chart search and market dial.
+  const CORE_MARKETS = new Set(['btc', 'eth', 'sol', 'bnb', 'xrp', 'ada', 'avax', 'link', 'dot', 'gold', 'silver', 'us500', 'nas100']);
+  const entries = Object.entries(meta).filter(([key]) =>
+    CORE_MARKETS.has(key) && (!islamicMode || meta[key]?.tradableSpot !== false));
 
   const watchlistCard = watchlistOpen ? (
         <div

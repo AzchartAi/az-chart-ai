@@ -1,9 +1,9 @@
 'use client';
 
-import { useEffect, useMemo, useRef } from 'react';
-import type { MarketMeta } from '@/lib/data';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { ALL_TIMEFRAMES, type MarketMeta } from '@/lib/data';
 
-const FRAMES = ['1m', '5m', '15m', '30m', '1h', '4h', '1D', '1W'] as const;
+const FRAMES = ALL_TIMEFRAMES;
 
 interface Props {
   symbol: string;
@@ -82,6 +82,11 @@ export default function WheelPicker({ symbol, frame, meta, onSymbol, onFrame }: 
     [meta, symbol],
   );
   const frames = [...FRAMES];
+  const [dialOpen, setDialOpen] = useState(false);
+  const neighbours = useMemo(() => {
+    const index = Math.max(0, symbols.indexOf(symbol));
+    return [1, 2, 3, -1, -2, -3].map((offset) => symbols[(index + offset + symbols.length) % symbols.length]).filter(Boolean);
+  }, [symbols, symbol]);
   const cycleSymbol = () => {
     const index = symbols.indexOf(symbol);
     bump();
@@ -94,15 +99,51 @@ export default function WheelPicker({ symbol, frame, meta, onSymbol, onFrame }: 
   };
   return (
     <div className="wheel-picker four-d-card md:hidden" data-wheel-picker="true" dir="ltr">
-      <div className="rotary-dial" data-rotary-dial="true" data-radar-pulse="true">
+      <div className={`rotary-dial ${dialOpen ? 'rotary-dial-open' : ''}`} data-rotary-dial="true" data-radar-pulse="true" data-dial-open={dialOpen ? 'true' : 'false'}>
         <span className="radar-pulse radar-pulse-1" aria-hidden="true" />
         <span className="radar-pulse radar-pulse-2" aria-hidden="true" />
-        <button type="button" className="rotary-ring rotary-outer" onClick={cycleSymbol} translate="no" aria-label="Cycle symbol">
+        {dialOpen && neighbours.map((item, index) => (
+          <button
+            key={item}
+            type="button"
+            data-orbit-symbol={item}
+            className={`orbit-symbol orbit-symbol-${index + 1}`}
+            onClick={() => { bump(); onSymbol(item); setDialOpen(false); }}
+            translate="no"
+          >
+            {item.toUpperCase()}
+          </button>
+        ))}
+        <button
+          type="button"
+          className="rotary-ring rotary-outer"
+          onClick={() => setDialOpen((open) => !open)}
+          onDoubleClick={cycleSymbol}
+          translate="no"
+          aria-label="Toggle symbol orbit"
+          data-market-dial="true"
+        >
           <span>{symbol.toUpperCase()}</span>
         </button>
         <button type="button" className="rotary-ring rotary-inner" onClick={cycleFrame} translate="no" aria-label="Cycle timeframe">
           <span>{frame.toUpperCase()}</span>
         </button>
+        {dialOpen && (
+          <div className="dial-time-rail" data-dial-time-rail="true">
+            {frames.slice(-5).map((item) => (
+              <button
+                key={item}
+                type="button"
+                data-dial-frame={item}
+                className={item === frame ? 'dial-time-active' : ''}
+                onClick={() => { bump(); onFrame(item); }}
+                translate="no"
+              >
+                {item.toUpperCase()}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
       <Drum values={symbols} value={symbol} onChange={onSymbol} label="SYMBOL" wide />
       <span className="wheel-divider" />

@@ -2,7 +2,7 @@ import type { Bar } from './gann';
 
 const BASE = process.env.NEXT_PUBLIC_BASE_PATH || '/app-next';
 
-export type AssetClass = 'Crypto' | 'Gold/Metals' | 'US Indices';
+export type AssetClass = 'Crypto' | 'Gold/Metals' | 'US Indices' | 'Forex' | 'US Stocks';
 
 export interface MarketMeta {
   symbol: string;
@@ -42,8 +42,13 @@ export function isBinanceLiveSymbol(value: string): boolean {
 }
 
 export const TIMEFRAME_INTERVAL: Record<string, string> = {
-  '1m': '1m', '5m': '5m', '15m': '15m', '30m': '30m', '1h': '1h', '4h': '4h', '1D': '1d', '1W': '1w',
+  '1m': '1m', '5m': '5m', '15m': '15m', '30m': '30m', '1h': '1h', '2h': '2h', '4h': '4h',
+  '6h': '6h', '12h': '12h', '1D': '1d', '3D': '3d', '1W': '1w', '1M': '1M',
 };
+
+export const ALL_TIMEFRAMES = [
+  '1m', '5m', '15m', '30m', '1h', '2h', '4h', '6h', '12h', '1D', '3D', '1W', '1M',
+] as const;
 
 async function json<T>(url: string): Promise<T> {
   const res = await fetch(url, { cache: 'force-cache' });

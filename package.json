@@ -7,6 +7,8 @@
     "data:daily": "node scripts/generate-data.mjs",
     "data:binance": "node scripts/generate-binance-daily.mjs",
     "data:tf": "node scripts/generate-timeframes.mjs",
+    "data:assets": "node scripts/generate-extra-assets.mjs && node scripts/generate-extra-scan.mjs",
+    "research": "node scripts/research.mjs",
     "test": "node scripts/smoke.mjs",
     "test:visual": "node scripts/visual-test.mjs",
     "test:pixels": "node scripts/pixel-check.mjs",

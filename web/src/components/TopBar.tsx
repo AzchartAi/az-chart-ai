@@ -13,9 +13,10 @@ export type ToolId = 'gplLines' | 'smc' | 'gann' | 'solarTiming' | FlowToolId;
 export type AdvancedToolId = 'elliott' | 'harmonic' | 'liquidity' | 'manipulation' | 'aiComplete' | 'ai';
 export type AdvancedToggleId = Exclude<AdvancedToolId, 'ai'>;
 
-const FRAMES = ['1m', '5m', '15m', '30m', '1h', '4h', '1D', '1W'];
+const FRAMES = ['1m', '5m', '15m', '30m', '1h', '2h', '4h', '6h', '12h', '1D', '3D', '1W'];
 const SYMBOL_KEYS = [
   'btc', 'eth', 'sol', 'bnb', 'xrp', 'ada', 'avax', 'link', 'dot', 'gold', 'silver', 'us500', 'nas100',
+  'eurusd', 'gbpusd', 'usdjpy', 'aapl', 'nvda', 'tsla',
 ] as const;
 const PRESET_IDS = ['conj-fwd', 'conj-rev', 'square-fwd', 'square-rev', 'trine-fwd', 'trine-rev', 'helio-f+r'] as const;
 
