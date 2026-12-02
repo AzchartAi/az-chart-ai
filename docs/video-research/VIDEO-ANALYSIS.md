@@ -114,6 +114,15 @@ Live video has no subtitles; audio download is still running. No claim of full s
 
 ---
 
+## Live frame notes (internal visual check)
+From 144p frames extracted every 5 minutes:
+
+- Frame 001: presenter only, no chart. No price data.
+- Frame 005: chart with a V-shaped decline then rise + presenter webcam. Confirms the discussion is about a bottom/reversal.
+- Frame 010: chart with an up swing followed by a decline + small Arabic overlay. Confirms wave-count discussion, but text is too small to trust at this resolution.
+
+These frames support the topic, not exact numbers. The Arabic speech transcript remains the source for levels/rules.
+
 ## Next steps
 1. Finish live audio/transcript for `YbEVE9zOoNE` using tiny model + 600s chunks; do not rely on description only.
 2. Convert each verified insight into internal rules in `PLATFORM-RULES.md`.
