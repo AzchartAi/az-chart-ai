@@ -114,6 +114,11 @@ Live video has no subtitles; audio download is still running. No claim of full s
 
 ---
 
+## Live transcript progress
+- Source: `YbEVE9zOoNE.live.ar.json` (partial, tiny model, first 600s only at this point).
+- Quality: noisy. Confirmed topic words: scanner, currencies, opportunities, percentage/rate, gold/silver discussion.
+- Do NOT quote numbers from this partial transcript yet.
+
 ## Live frame notes (internal visual check)
 From 144p frames extracted every 5 minutes:
 
