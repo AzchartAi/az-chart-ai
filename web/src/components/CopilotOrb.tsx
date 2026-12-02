@@ -4,8 +4,10 @@ import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPoi
 import { runAutoScan } from '@/lib/autoScan';
 import { loadMarketContext } from '@/lib/marketContext';
 import { useAuth } from '@/lib/auth';
+import { askProviders, loadByokKeys, localDeterministicAnswer, saveByokKeys, type ProviderId } from '@/lib/aiProviders';
+import { generateImage } from '@/lib/imageGen';
 
-type ToolId = 'chat' | 'scan' | 'risk' | 'info' | 'explain' | 'studio' | 'social' | 'share' | 'admin';
+type ToolId = 'chat' | 'scan' | 'risk' | 'info' | 'explain' | 'studio' | 'providers' | 'social' | 'share' | 'admin';
 
 interface InfoContext {
   title: string;
@@ -34,6 +36,7 @@ const TOOLS: { id: ToolId; icon: string; label: string }[] = [
   { id: 'info', icon: 'ⓘ', label: 'شرح العنصر' },
   { id: 'explain', icon: '🧠', label: 'مُفسِّر المدارس' },
   { id: 'studio', icon: '🎨', label: 'استوديو المظهر' },
+  { id: 'providers', icon: '🔌', label: 'مصادر الذكاء' },
   { id: 'social', icon: '📣', label: 'صانع المحتوى' },
   { id: 'share', icon: '🔗', label: 'المشاركة الذكية' },
 ];
@@ -111,12 +114,22 @@ export default function CopilotOrb() {
   const [theme, setTheme] = useState<ThemeId>('gold');
   const [copied, setCopied] = useState(false);
   const [info, setInfo] = useState<InfoContext | null>(null);
+  const [byok, setByok] = useState<Partial<Record<ProviderId, string>>>({});
+  const [proxyEndpoint, setProxyEndpoint] = useState('');
+  const [providerStatus, setProviderStatus] = useState('local');
+  const [imagePrompt, setImagePrompt] = useState('Golden circuit fingerprint, dark navy fintech card, Arabic RTL, glassmorphism');
+  const [generatedImage, setGeneratedImage] = useState('');
   const { user } = useAuth();
   const isAdmin = String(user?.role || '').toUpperCase().includes('ADMIN');
 
   useEffect(() => {
     document.documentElement.setAttribute('data-chart-theme', theme);
   }, [theme]);
+
+  useEffect(() => {
+    setByok(loadByokKeys());
+    setProxyEndpoint(String(process.env.NEXT_PUBLIC_AI_PROXY_ENDPOINT || window.localStorage.getItem('az-ai-proxy-v1') || ''));
+  }, []);
 
   useEffect(() => {
     const onInfo = (event: Event) => {
@@ -192,16 +205,26 @@ export default function CopilotOrb() {
     if (!question) return;
     setChatMessages((messages) => [...messages, { role: 'user', text: question }]);
     setChatInput('');
+    setBusy(true);
     const result = await runScan();
-    const lower = question.toLowerCase();
     let answer: string;
-    if (!result) answer = 'تعذّر فحص السوق الآن. جرّب مرة تانية بعد لحظة.';
-    else if (/tp|هدف|target/.test(lower)) answer = `أهداف ${symbol.toUpperCase()} على ${frame}: TP1 ${fmt(result.tp1)} · TP2 ${fmt(result.tp2)} · TP3 ${fmt(result.tp3)}. وقاية الـ SL عند ${fmt(result.sl)}.`;
-    else if (/غان|gann|فلك|astro|زمن/.test(lower)) answer = `المدرسة المهيمنة حاليًا: ${result.school}. التقارب ${result.confluence}% — المدرسة الزمنية/الفلكية بتتأكد من مفاصل الزمن قبل السعر.`;
-    else if (/smc|مال|سيولة| liquidity/.test(lower)) answer = `قراءة السيولة: ${result.direction} بتقارب ${result.confluence}%، دخول ${fmt(result.entry)}. ابحث عن تجمعات السيولة قبل TP1.`;
-    else answer = `${symbol.toUpperCase()} · ${frame}: اتجاه ${result.direction} بتقارب ${result.confluence}% عبر ${result.school}. الدخول ${fmt(result.entry)} والوقاية ${fmt(result.sl)}.`;
+    let providerLabel = 'local';
+    try {
+      const reply = await askProviders({
+        messages: [{ role: 'user', content: question }],
+        proxyEndpoint,
+        byokKeys: byok,
+      });
+      answer = reply.text;
+      providerLabel = `${reply.provider}:${reply.model}`;
+    } catch {
+      answer = localDeterministicAnswer(question, result, symbol, frame);
+      providerLabel = 'local:deterministic';
+    }
+    setProviderStatus(providerLabel);
     setChatMessages((messages) => [...messages, { role: 'az', text: answer }]);
-  }, [chatInput, runScan, symbol, frame]);
+    setBusy(false);
+  }, [chatInput, runScan, symbol, frame, byok, proxyEndpoint]);
 
   const riskAmount = balance * Math.max(0, riskPct) / 100;
   const slDistancePct = card ? Math.abs(card.entry - card.sl) / Math.max(card.entry, 1) * 100 : 1.2;
@@ -439,6 +462,75 @@ export default function CopilotOrb() {
                   ))}
                 </div>
                 <button type="button" className="copilot-action" onClick={snapshot}>📸 تصدير لقطة HD</button>
+                <label className="az-provider-field">
+                  <span>Image prompt · صورة فقط</span>
+                  <textarea
+                    value={imagePrompt}
+                    onChange={(event) => setImagePrompt(event.target.value)}
+                    rows={2}
+                    data-image-prompt="true"
+                  />
+                </label>
+                <button
+                  type="button"
+                  className="copilot-action"
+                  disabled={busy}
+                  onClick={async () => {
+                    setBusy(true);
+                    try {
+                      const url = await generateImage({
+                        prompt: imagePrompt,
+                        proxyEndpoint,
+                        cfAccountId: String(process.env.NEXT_PUBLIC_CF_ACCOUNT_ID || ''),
+                        cfToken: String(byok.cloudflare || ''),
+                      });
+                      setGeneratedImage(url);
+                      setProviderStatus('cloudflare:flux-1-schnell');
+                    } catch (error) {
+                      setProviderStatus(`image fallback: ${String(error).slice(0, 60)}`);
+                    } finally { setBusy(false); }
+                  }}
+                >
+                  🖼️ ولّد صورة PNG
+                </button>
+                {generatedImage && <img className="az-generated-image" src={generatedImage} alt="AZ generated preview" data-generated-image="true" />}
+              </>
+            )}
+            {tool === 'providers' && (
+              <>
+                <label className="az-provider-field">
+                  <span>Proxy Endpoint</span>
+                  <input
+                    value={proxyEndpoint}
+                    onChange={(event) => {
+                      const value = event.target.value;
+                      setProxyEndpoint(value);
+                      try { window.localStorage.setItem('az-ai-proxy-v1', value); } catch { /* optional */ }
+                    }}
+                    placeholder="https://az-ai-proxy.workers.dev"
+                    translate="no"
+                    data-provider-proxy="true"
+                  />
+                </label>
+                {(['openrouter', 'groq', 'requesty', 'gemini'] as ProviderId[]).map((id) => (
+                  <label className="az-provider-field" key={id}>
+                    <span>{id}</span>
+                    <input
+                      type="password"
+                      value={byok[id] || ''}
+                      onChange={(event) => {
+                        const next = { ...byok, [id]: event.target.value };
+                        setByok(next);
+                        saveByokKeys(next);
+                      }}
+                      placeholder={id === 'openrouter' ? 'sk-or-...' : 'API key (device only)'}
+                      translate="no"
+                      data-provider-key={id}
+                    />
+                  </label>
+                ))}
+                <p className="az-provider-note">المفاتيح بتتخزن على جهازك فقط. لو في Proxy، استخدمه وما تحطش مفاتيح هنا.</p>
+                <div className="az-provider-status" data-provider-status="true" translate="no">{providerStatus}</div>
               </>
             )}
             {tool === 'social' && (

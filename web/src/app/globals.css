@@ -2410,6 +2410,28 @@ button[data-settings] em[data-settings-badge] {
 .az-info-row > p { color: #cbd5e1; line-height: 1.6; margin: 0; }
 .az-info-note { color: #64748b; font-size: 8px; margin-top: 2px; }
 
+.az-generated-image {
+  width: 100%;
+  max-height: 180px;
+  object-fit: contain;
+  border-radius: 8px;
+  border: 1px solid rgba(232, 200, 126, .25);
+  background: #03060c;
+}
+
+.az-provider-field { display: grid; gap: 2px; font-size: 8px; color: #7fe3e3; }
+.az-provider-field input {
+  min-height: 26px;
+  padding: 4px 7px;
+  border-radius: 6px;
+  border: 1px solid rgba(148,163,184,.2);
+  background: rgba(148,163,184,.06);
+  color: #e2e8f0;
+  font-size: 9px;
+}
+.az-provider-note { color: #64748b; font-size: 8px; line-height: 1.5; }
+.az-provider-status { color: #f2d08a; font-size: 8px; font-family: ui-monospace, monospace; }
+
 .az-quick-prompts { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 8px; }
 .az-quick-prompts button {
   min-height: 24px;

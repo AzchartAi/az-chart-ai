@@ -1,0 +1,174 @@
+export type ProviderId = 'local' | 'openrouter' | 'groq' | 'requesty' | 'gemini' | 'cloudflare';
+
+export interface ChatMessage {
+  role: 'user' | 'assistant' | 'system';
+  content: string;
+}
+
+export interface ProviderResult {
+  text: string;
+  provider: ProviderId;
+  model: string;
+  latencyMs: number;
+  usedFallback?: boolean;
+}
+
+export interface ProviderCallOptions {
+  messages: ChatMessage[];
+  proxyEndpoint?: string;
+  byokKeys?: Partial<Record<ProviderId, string>>;
+  cfAccountId?: string;
+  signal?: AbortSignal;
+}
+
+export interface ProviderSpec {
+  id: ProviderId;
+  label: string;
+  model: string;
+  baseUrl: string;
+  rpm: number;
+  daily: number;
+  note: string;
+}
+
+/** Free-tier facts verified from official docs on 2026-12-02. */
+export const PROVIDERS: ProviderSpec[] = [
+  { id: 'local', label: 'AZ المحلي', model: 'deterministic-engine', baseUrl: '', rpm: Infinity, daily: Infinity, note: 'حسابات الشارت بدون أي مفتاح' },
+  { id: 'openrouter', label: 'OpenRouter', model: 'openrouter/free', baseUrl: 'https://openrouter.ai/api/v1', rpm: 20, daily: 50, note: '50/day، أو 1000/day بعد 10 credits' },
+  { id: 'groq', label: 'Groq', model: 'openai/gpt-oss-20b', baseUrl: 'https://api.groq.com/openai/v1', rpm: 30, daily: 1000, note: '30 RPM · 1000 RPD · 8K TPM' },
+  { id: 'requesty', label: 'Requesty', model: 'openai/gpt-oss-20b', baseUrl: 'https://router.requesty.ai/v1', rpm: 20, daily: 200, note: '200/day · routing + fallback' },
+  { id: 'gemini', label: 'Gemini', model: 'gemini-2.0-flash', baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai', rpm: 15, daily: 200, note: 'Free tier حسب الموديل' },
+  { id: 'cloudflare', label: 'Cloudflare AI', model: '@cf/openai/gpt-oss-20b', baseUrl: 'https://api.cloudflare.com/client/v4/accounts', rpm: 60, daily: 10000, note: '10,000 Neurons/day' },
+];
+
+export const FALLBACK_ORDER: ProviderId[] = ['openrouter', 'groq', 'requesty', 'gemini', 'cloudflare'];
+
+function systemPrompt(): ChatMessage {
+  return {
+    role: 'system',
+    content: 'أنت AZ Chart.ai، مساعد تحليل فني عربي. اشرح بإيجاز، استخدم مصطلحات مالية عربية، ولا تقدم نصيحة استثمار ولا تدّعي تنفيذ صفقات. كل الأرقام من بيانات تاريخية محمّلة. أجب بالعربية.',
+  };
+}
+
+async function fetchChat(
+  provider: ProviderSpec,
+  messages: ChatMessage[],
+  apiKey: string,
+  options: ProviderCallOptions,
+): Promise<ProviderResult> {
+  const started = Date.now();
+  const isGemini = provider.id === 'gemini';
+
+  if (isGemini) {
+    const url = `${provider.baseUrl}/chat/completions?key=${encodeURIComponent(apiKey)}`;
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ model: provider.model, messages: [systemPrompt(), ...messages], temperature: 0.3 }),
+      signal: options.signal,
+    });
+    if (!res.ok) throw new Error(`${provider.id} ${res.status}`);
+    const json = await res.json();
+    const text = String(json?.choices?.[0]?.message?.content || '').trim();
+    if (!text) throw new Error(`${provider.id} empty`);
+    return { text, provider: provider.id, model: provider.model, latencyMs: Date.now() - started };
+  }
+
+  if (provider.id === 'cloudflare') {
+    const account = String(options.cfAccountId || '').trim();
+    if (!account) throw new Error('cloudflare account missing');
+    const url = `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(account)}/ai/run/${encodeURIComponent(provider.model)}`;
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ messages: [systemPrompt(), ...messages], max_tokens: 600 }),
+      signal: options.signal,
+    });
+    if (!res.ok) throw new Error(`${provider.id} ${res.status}`);
+    const json = await res.json();
+    const text = String(json?.result?.response || '').trim();
+    if (!text) throw new Error(`${provider.id} empty`);
+    return { text, provider: provider.id, model: provider.model, latencyMs: Date.now() - started };
+  }
+
+  const url = `${provider.baseUrl}/chat/completions`;
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      'Content-Type': 'application/json',
+      ...(provider.id === 'openrouter' ? { 'HTTP-Referer': 'https://azchartai.vercel.app', 'X-Title': 'AZ Chart.ai' } : {}),
+    },
+    body: JSON.stringify({ model: provider.model, messages: [systemPrompt(), ...messages], temperature: 0.3, max_tokens: 700 }),
+    signal: options.signal,
+  });
+  if (!res.ok) throw new Error(`${provider.id} ${res.status}`);
+  const json = await res.json();
+  const text = String(json?.choices?.[0]?.message?.content || '').trim();
+  if (!text) throw new Error(`${provider.id} empty`);
+  return { text, provider: provider.id, model: provider.model, latencyMs: Date.now() - started };
+}
+
+async function callProxy(provider: ProviderSpec, messages: ChatMessage[], options: ProviderCallOptions): Promise<ProviderResult> {
+  const started = Date.now();
+  const res = await fetch(`${String(options.proxyEndpoint).replace(/\/$/, '')}/chat`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ provider: provider.id, messages: [systemPrompt(), ...messages] }),
+    signal: options.signal,
+  });
+  if (!res.ok) throw new Error(`proxy ${res.status}`);
+  const json = await res.json();
+  const text = String(json?.text || json?.choices?.[0]?.message?.content || '').trim();
+  if (!text) throw new Error('proxy empty');
+  return { text, provider: provider.id, model: String(json?.model || provider.model), latencyMs: Date.now() - started };
+}
+
+/**
+ * Call the first available provider. Proxy is preferred (secrets stay server-side),
+ * then BYOK keys stored only on the user's device, then local deterministic fallback.
+ */
+export async function askProviders(options: ProviderCallOptions): Promise<ProviderResult> {
+  const proxy = String(options.proxyEndpoint || '').trim();
+  for (const id of FALLBACK_ORDER) {
+    const provider = PROVIDERS.find((item) => item.id === id)!;
+    try {
+      if (proxy) return await callProxy(provider, options.messages, options);
+      const key = String(options.byokKeys?.[id] || '').trim();
+      if (!key) continue;
+      return await fetchChat(provider, options.messages, key, options);
+    } catch {
+      // Try next provider silently.
+    }
+  }
+  throw new Error('no provider available');
+}
+
+export function localDeterministicAnswer(question: string, card: { direction: string; school: string; confluence: number; entry: number; sl: number; tp1: number; tp2: number; tp3: number } | null, symbol: string, frame: string): string {
+  const lower = String(question || '').toLowerCase();
+  const fmtValue = (value: number) => Number.isFinite(value) && value > 0
+    ? value.toLocaleString('en-US', { maximumFractionDigits: value < 10 ? 4 : 2 })
+    : '—';
+  if (!card) return 'تعذّر فحص السوق الآن. جرّب مرة تانية بعد لحظة.';
+  if (/r\s*\/\s*s|ما معنى r|مضاعف|risk/.test(lower)) return 'R = مضاعف المخاطرة. لو مسافة الوقف 100 نقطة، فـ 1R = 100 و2R = 200 و5R = 500. مستوى R/S في البطاقة بيوضّح المخاطرة مقابل العائد.';
+  if (/tp|هدف|target/.test(lower)) return `أهداف ${symbol.toUpperCase()} على ${frame}: TP1 ${fmtValue(card.tp1)} · TP2 ${fmtValue(card.tp2)} · TP3 ${fmtValue(card.tp3)}. الوقاية ${fmtValue(card.sl)}. TP4 وTP5 مضافين في البحث كأهداف ممتدة.`;
+  if (/rare|نادرة/.test(lower)) return 'RARE يعني إن النمط أو المستوى ظهر مرة لثلاث مرات بس في البيانات المحمّلة. ده observed مش نسبة فوز موثوقة.';
+  if (/غان|gann|فلك|astro|زمن/.test(lower)) return `المدرسة المهيمنة حاليًا: ${card.school}. التقارب ${card.confluence}% — الخطوط الفلكية بتتحسب من الدرجة × وحدة السعر + دورات 360°.`;
+  if (/smc|مال|سيولة|liquidity/.test(lower)) return `قراءة السيولة: ${card.direction} بتقارب ${card.confluence}%، دخول ${fmtValue(card.entry)}. ابحث عن تجمعات السيولة قبل TP1.`;
+  return `${symbol.toUpperCase()} · ${frame}: اتجاه ${card.direction} بتقارب ${card.confluence}% عبر ${card.school}. الدخول ${fmtValue(card.entry)} والوقاية ${fmtValue(card.sl)}.`;
+}
+
+export function loadByokKeys(): Partial<Record<ProviderId, string>> {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = window.localStorage.getItem('az-ai-byok-v1');
+    return raw ? JSON.parse(raw) : {};
+  } catch {
+    return {};
+  }
+}
+
+export function saveByokKeys(keys: Partial<Record<ProviderId, string>>): void {
+  if (typeof window === 'undefined') return;
+  try { window.localStorage.setItem('az-ai-byok-v1', JSON.stringify(keys)); } catch { /* storage optional */ }
+}
