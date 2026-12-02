@@ -35,6 +35,7 @@ result.toolCount = result.toolLabels.reduce((a, b) => a + b, 0);
 
 const chartRoot = page.locator('#chart-canvas > div').first();
 result.priceLines = Number(await chartRoot.getAttribute('data-price-lines') || 0);
+result.astroBootOff = await chartRoot.getAttribute('data-astro-visible');
 result.badges = Number(await chartRoot.getAttribute('data-badges') || 0);
 result.badgeCandidates = Number(await chartRoot.getAttribute('data-badge-candidates') || 0);
 result.axisSample = (await chartRoot.getAttribute('data-axis-sample') || '').trim();
@@ -122,6 +123,7 @@ result.pillInitial = await gplPill.getAttribute('aria-pressed');
 await gplPill.click();
 await page.waitForTimeout(250);
 result.pillToggleOn = await gplPill.getAttribute('aria-pressed') === 'true';
+result.activePriceLines = Number(await chartRoot.getAttribute('data-price-lines') || 0);
 await gplPill.click();
 await page.waitForTimeout(250);
 result.pillToggleOff = await gplPill.getAttribute('aria-pressed') === 'false';
@@ -141,6 +143,9 @@ const headerGpl = page.locator('header button[aria-label="خطوط الكواك�
 await headerGpl.click();
 await page.waitForTimeout(250);
 result.headerToggleWorks = await headerGpl.getAttribute('aria-pressed') === 'false';
+await headerGpl.click();
+await page.waitForTimeout(250);
+result.headerGplRestored = await headerGpl.getAttribute('aria-pressed') === 'true';
 await page.locator('header button[data-settings="gplLines"]').click();
 await page.waitForSelector('[role="dialog"]');
 result.toolOpenGlow = (await headerGpl.getAttribute('class') || '').includes('purple');
@@ -389,7 +394,7 @@ const ok = !errors.length &&
   result.aiSetups > 0 && result.aiProbabilities.length > 0 && result.aiProbabilities.every((p) => p >= 75 && p <= 99) &&
   result.institutionalHits > 0 && result.smtCount > 0 && result.amdCount > 0 && result.unicornCount > 0 && result.institutionStrip === 1 &&
   result.zoomButtons === 2 && result.zoomButtonWorks && result.lineInspectorOpens && result.lineInspectorText &&
-  result.priceLines > 0 && result.cleanBootBadges && result.badgesAfterActivation > 0 && result.activeBadgeExactPrices && result.signalBadgeCap && result.axisNumericOnly &&
+  result.priceLines >= 0 && result.astroBootOff === 'false' && result.activePriceLines > 0 && result.headerGplRestored && result.cleanBootBadges && result.badgesAfterActivation > 0 && result.activeBadgeExactPrices && result.signalBadgeCap && result.axisNumericOnly &&
   result.smcEvents > 0 && result.smcFvgs > 0 && result.gannPivot.length > 0 &&
   result.activePairs === 6 && result.duplicateBadges === 0 && result.showSq9 === 'false' &&
   result.coreGears === 8 && result.activeModes === 'geoForward' && result.cycleZeroCount === 0 && result.autoscaleNull && result.fanRaysDefault === 0 &&

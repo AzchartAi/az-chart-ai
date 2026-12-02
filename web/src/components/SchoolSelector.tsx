@@ -3,7 +3,7 @@
 import { SCHOOLS, type SchoolId } from '@/lib/schools';
 
 interface Props {
-  active: SchoolId;
+  active: SchoolId | null;
   onSelect: (id: SchoolId) => void;
   t: (key: string) => string;
 }

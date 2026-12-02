@@ -8,6 +8,8 @@ interface ResearchRow {
   setups: number;
   winRate: number;
   avgR: number;
+  tp5Observed?: number;
+  tp5Rate?: number;
   best?: { symbol: string; frame: string } | null;
 }
 
@@ -46,6 +48,9 @@ export default function ResearchCard() {
           <span className="rounded border border-gold/40 bg-gold/10 px-1.5 py-0.5 text-gold">{top.label}</span>
           <b>{top.winRate}%</b>
           <span>avg {top.avgR}R</span>
+          {typeof top.tp5Rate === 'number' && (
+            <span className="text-gold" data-tp5-rate="true" translate="no">TP5 {top.tp5Rate}% · {top.tp5Observed}</span>
+          )}
           <span className="text-slate-500">{top.best ? `${top.best.symbol} ${top.best.frame}` : ''}</span>
         </div>
       )}

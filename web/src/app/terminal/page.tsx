@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import ar from '@/i18n/ar.json';
 import en from '@/i18n/en.json';
 import AdvancedSettingsDrawer, { DEFAULT_ADVANCED, type AdvancedConfig } from '@/components/AdvancedSettingsDrawer';
@@ -60,6 +61,12 @@ const ALL_LAYERS_ON: StrategyLayers = {
 };
 
 /** Beginner view: candles + structure only; advanced engines are hidden but never deleted. */
+/** خوليو في اي بي: كل المدارس والاستراتيجيات ما عدا القسم الفلكي ورسمه. */
+const JULIUS_VIP_LAYERS: StrategyLayers = {
+  ...ALL_LAYERS_ON,
+  gpl: false,
+};
+
 const SIMPLE_LAYERS: StrategyLayers = {
   gpl: false, structure: true, orderBlocks: false, fvg: false, equal: false, strength: false,
   elliott: false, harmonic: false, liquidity: false, manipulation: false,
@@ -145,6 +152,7 @@ export default function Page() {
   const [flowSection, setFlowSection] = useState<FlowSettingsSection>('profile');
   const [layers, setLayers] = useState<StrategyLayers>(ALL_LAYERS);
   const [activeSchool, setActiveSchool] = useState<SchoolId>('omni');
+  const [schoolActive, setSchoolActive] = useState(true);
   const [manualPivot, setManualPivot] = useState<ManualPivot | null>(null);
   const [pivotPicker, setPivotPicker] = useState(false);
   const [gannPicker, setGannPicker] = useState<'sq9' | 'fan' | null>(null);
@@ -174,6 +182,7 @@ export default function Page() {
   const [fitRequest, setFitRequest] = useState(0);
   const [laserToken, setLaserToken] = useState(0);
   const [proMode, setProMode] = useState(true);
+  const [juliusVip, setJuliusVip] = useState(false);
   const [settingsFromHub, setSettingsFromHub] = useState(false);
   const [alertsEnabled, setAlertsEnabled] = useState(false);
   const [islamicMode, setIslamicMode] = useState(false);
@@ -310,7 +319,7 @@ export default function Page() {
     liquidity: layers.liquidity,
     manipulation: layers.manipulation,
     aiComplete: Boolean(advanced.elliott.aiAutoComplete),
-    ai: aiOpen || aiData.setups.length > 0,
+    ai: aiOpen,
     smt: layers.smt && institutional.modules.smt,
     powerOfThree: layers.powerOfThree && institutional.modules.powerOfThree,
     unicorn: layers.unicorn && institutional.modules.unicorn,
@@ -335,7 +344,7 @@ export default function Page() {
     liquidity: layers.liquidity,
     manipulation: layers.manipulation,
     aiComplete: Boolean(advanced.elliott.aiAutoComplete),
-    ai: aiOpen || aiData.setups.length > 0,
+    ai: aiOpen,
     smt: layers.smt && institutional.modules.smt,
     powerOfThree: layers.powerOfThree && institutional.modules.powerOfThree,
     unicorn: layers.unicorn && institutional.modules.unicorn,
@@ -486,12 +495,10 @@ export default function Page() {
     }
     if (id === 'gann') {
       setGannCfg((c) => ({ ...c, showSq9: !c.showSq9 }));
-      setLayers((c) => ({ ...c, gpl: true }));
       return;
     }
     if (id === 'solarTiming') {
       setGannCfg((c) => ({ ...c, sq9SolarEnabled: !c.sq9SolarEnabled }));
-      setLayers((c) => ({ ...c, gpl: true }));
       return;
     }
     if (id === 'elliott' || id === 'harmonic' || id === 'liquidity' || id === 'manipulation') {
@@ -501,19 +508,20 @@ export default function Page() {
     if (id === 'aiComplete') {
       setAdvanced((c) => ({
         ...c,
-        elliott: { ...c.elliott, aiAutoComplete: !c.elliott.aiAutoComplete, showAiPath: true },
+        elliott: { ...c.elliott, aiAutoComplete: !c.elliott.aiAutoComplete, showAiPath: !c.elliott.aiAutoComplete },
       }));
-      setLayers((c) => ({ ...c, elliott: true }));
       return;
     }
     if (id === 'ai') {
-      setLaserToken((value) => value + 1);
-      window.setTimeout(() => setAiOpen(true), 400);
+      setAiOpen((value) => !value);
+      if (!aiOpen) {
+        setLaserToken((value) => value + 1);
+      }
       return;
     }
     const layer = id as keyof StrategyLayers;
     setLayers((c) => ({ ...c, [layer]: !c[layer] }));
-  }, [toggleFlow, layers, gannCfg, advanced, institutional, orderFlow]);
+  }, [toggleFlow, layers, gannCfg, advanced, institutional, orderFlow, aiOpen]);
 
   const doOpenSettings = useCallback((id: ControlId, fromHub = false) => {
     const target = CONTROL_SETTINGS[id];
@@ -543,6 +551,7 @@ export default function Page() {
         setInstitutional(snapshot.institutional);
         setAdvanced(snapshot.advanced);
         setActiveSchool(snapshot.activeSchool);
+        setSchoolActive(true);
       } else {
         setLayers(ALL_LAYERS);
       }
@@ -561,11 +570,55 @@ export default function Page() {
       setInstitutional((current) => ({ ...current, enabled: false }));
       setAdvanced((current) => ({ ...current, elliott: { ...current.elliott, aiAutoComplete: false, showAiPath: false } }));
       setActiveSchool('gann');
+      setSchoolActive(true);
       setInsight('الوضع المبسط · شموع + دخول/أهداف فقط');
     }
     setProMode(pro);
+    setJuliusVip(false);
     setActiveTab('chart');
   }, [layers, orderFlow, institutional, advanced, activeSchool]);
+
+  /** خوليو في اي بي: كل المدارس والأدوات اللي أنشأناها، ما عدا القسم الفلكي ورسمه على الشارت. */
+  const applyJuliusVip = useCallback(() => {
+    if (juliusVip) {
+      setJuliusVip(false);
+      setProMode(true);
+      setActiveSchool('omni');
+      setSchoolActive(true);
+      setInsight('تم إلغاء خوليو في اي بي');
+      setActiveTab('chart');
+      return;
+    }
+    modeSnapshotRef.current = { layers, orderFlow, institutional, advanced, activeSchool };
+    setJuliusVip(true);
+    setProMode(true);
+    setActiveSchool('omni');
+    setSchoolActive(true);
+    setLayers({ ...JULIUS_VIP_LAYERS });
+    setOrderFlow((current) => ({
+      ...current,
+      sniper: true,
+      profile: { ...current.profile, enabled: true },
+      delta: { ...current.delta, enabled: true },
+      sweep: { ...current.sweep, enabled: true },
+      replay: { ...current.replay, enabled: false },
+    }));
+    setInstitutional((current) => ({ ...current, enabled: true }));
+    setAdvanced((current) => ({
+      ...current,
+      elliott: { ...current.elliott, aiAutoComplete: true, showAiPath: true },
+    }));
+    setGannCfg((current) => ({
+      ...current,
+      showSq9: false,
+      showFan: false,
+      sq9SolarEnabled: false,
+      sq9Pivots: [],
+      fanPivots: [],
+    }));
+    setInsight('خوليو في اي بي · كل المدارس والاستراتيجيات ما عدا القسم الفلكي');
+    setActiveTab('chart');
+  }, [juliusVip, layers, orderFlow, institutional, advanced, activeSchool]);
 
   const openFamilySettings = useCallback((id: SchoolId) => {
     openSettingsFor(FAMILY_SETTINGS[id] ?? 'aiComplete');
@@ -744,24 +797,31 @@ export default function Page() {
     });
   }, [meta, livePrice, currentMeta]);
 
-  /** Fusion is a normal on/off toggle: tapping again simply returns to the previous single school. */
+  /** Every school button is a pure on/off toggle; no previous-settings restoration. */
   const applySchool = useCallback((id: SchoolId) => {
-    if (id === 'omni' && activeSchool === 'omni') {
-      setActiveSchool('elliott');
-      setLayers(isolationLayers('elliott'));
+    setJuliusVip(false);
+    if (schoolActive && activeSchool === id) {
+      setActiveSchool(id);
+      setSchoolActive(false);
+      setLayers({
+        gpl: false, structure: false, orderBlocks: false, fvg: false, equal: false, strength: false,
+        elliott: false, harmonic: false, liquidity: false, manipulation: false,
+        smt: false, powerOfThree: false, unicorn: false,
+      });
       setOrderFlow((current) => ({
         ...current,
-        sniper: isolationFlow('elliott').sniper,
-        profile: { ...current.profile, enabled: isolationFlow('elliott').profile },
-        delta: { ...current.delta, enabled: isolationFlow('elliott').delta },
+        sniper: false,
+        profile: { ...current.profile, enabled: false },
+        delta: { ...current.delta, enabled: false },
         replay: { ...current.replay, enabled: false },
       }));
-      setInstitutional((current) => ({ ...current, enabled: isolationInstitutional('elliott') }));
-      setInsight('تم إلغاء الدمج · إليوت فقط');
+      setInstitutional((current) => ({ ...current, enabled: false }));
+      setInsight(id === 'omni' ? 'تم إلغاء الدمج' : 'تم إلغاء المدرسة');
       setActiveTab('chart');
       return;
     }
     setActiveSchool(id);
+    setSchoolActive(true);
     setLayers(isolationLayers(id));
     const flow = isolationFlow(id);
     setOrderFlow((current) => ({
@@ -783,7 +843,7 @@ export default function Page() {
     }
     recordSchoolActivation(toAnalyticsKey(id));
     setActiveTab('chart');
-  }, [activeSchool, layers, orderFlow, institutional, advanced]);
+  }, [schoolActive, activeSchool, layers, orderFlow, institutional, advanced]);
 
   const onJumpSchoolSetup = useCallback((setup: SchoolSetup) => {
     const price = setup.entry > 0 ? setup.entry : (livePrice || currentMeta?.last || 1);
@@ -976,7 +1036,7 @@ export default function Page() {
   };
 
   return (
-    <div className="obsidian-terminal four-d-shell min-h-screen bg-ink pb-24 md:pb-20" data-islamic-mode={islamicMode ? 'true' : 'false'} data-pro-mode={proMode ? 'true' : 'false'}>
+    <div className="obsidian-terminal four-d-shell min-h-screen bg-ink pb-24 md:pb-20" data-islamic-mode={islamicMode ? 'true' : 'false'} data-pro-mode={proMode ? 'true' : 'false'} data-chart-mode={juliusVip ? 'juliusVip' : proMode ? 'pro' : 'simple'}>
       <SplitScreen
         className="four-d-terminal-split"
         top={(
@@ -1005,14 +1065,17 @@ export default function Page() {
 
             <main className="four-d-chart-stage flex min-h-0 flex-col gap-0 p-0 md:p-3">
               <div className="mode-switch" data-mode-switch="true" role="tablist" aria-label="Chart mode">
-                <button type="button" data-mode="simple" aria-pressed={!proMode} onClick={() => applyProMode(false)}>
+                <button type="button" data-mode="simple" aria-pressed={!proMode && !juliusVip} onClick={() => applyProMode(false)}>
                   الوضع المبسط · Simple 1-Click
                 </button>
-                <button type="button" data-mode="pro" aria-pressed={proMode} onClick={() => applyProMode(true)}>
+                <button type="button" data-mode="pro" aria-pressed={proMode && !juliusVip} onClick={() => applyProMode(true)}>
                   الوضع المتقدم · Advanced Pro
                 </button>
+                <button type="button" data-mode="juliusVip" aria-pressed={juliusVip} onClick={applyJuliusVip}>
+                  خوليو في اي بي
+                </button>
               </div>
-              <SchoolSelector active={activeSchool} onSelect={applySchool} t={t} />
+              <SchoolSelector active={schoolActive ? activeSchool : null} onSelect={applySchool} t={t} />
               <aside className="hidden" data-sidebar="left">
                 <div className="sticky top-14 rounded-xl border border-line bg-panel p-2">
                   <h2 className="mb-2 px-1 text-[10px] font-bold text-gold">{t('nav.strategiesPanel')}</h2>
@@ -1046,6 +1109,7 @@ export default function Page() {
                     fitRequest={fitRequest}
                     laserToken={laserToken}
                     simpleMode={!proMode}
+                    disableAstro={juliusVip}
                     onManualPivot={handleManualPivot} onStatus={setStatus} onPrice={setLastPrice}
                     onNetworkError={setNetworkError} retryKey={retryKey} t={t}
                   />
@@ -1104,7 +1168,7 @@ export default function Page() {
             <button onClick={() => setActiveTab('chart')} className="min-h-9 rounded-lg border border-line px-3 text-xs text-slate-300">{t('common.close')} ✕</button>
           </div>
           <SchoolsAccordion
-            active={activeSchool}
+            active={schoolActive ? activeSchool : 'omni'}
             onSelect={applySchool}
             onSettings={openFamilySettings}
             onAnalyze={openAi}
@@ -1141,11 +1205,14 @@ export default function Page() {
         t={t}
       />
 
-      {activeTab === 'chart' && (
-        <div className="fixed bottom-14 left-0 right-0 z-40 md:hidden" data-wheel-dock="true">
-          <WheelPicker symbol={symbol} frame={frame} meta={meta} onSymbol={setSymbol} onFrame={setFrame} />
-        </div>
-      )}
+      {activeTab === 'chart' && (() => {
+        const wheelDock = (
+          <div className="fixed bottom-14 left-0 right-0 z-40 md:hidden" data-wheel-dock="true">
+            <WheelPicker symbol={symbol} frame={frame} meta={meta} onSymbol={setSymbol} onFrame={setFrame} />
+          </div>
+        );
+        return typeof document === 'undefined' ? wheelDock : createPortal(wheelDock, document.body);
+      })()}
 
       <BottomNav
         active={activeTab} onNavigate={navigate}

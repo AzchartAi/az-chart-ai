@@ -936,6 +936,30 @@ export default function Page() {
           </div>
         </section>
 
+        <section className="obsidian-section" id="inspiration">
+          <div className="obsidian-section-head" data-reveal="true">
+            <span className="obsidian-kicker">✦</span>
+            <h2>معرض الإلهام البصري</h2>
+            <p>صور مرخّصة استخدمناها كمرجع للذوق: البصمة، الدائرة، الشموع، الفلك، والنمو.</p>
+          </div>
+          <div className="inspiration-grid" data-inspiration-gallery="true">
+            {[
+              'واجهة المنصة', 'عين التحليل', 'شموع رقمية', 'أنماط الشموع',
+              'كود الذكاء', 'البصمة السحرية', 'الأسترولاب', 'دائرة العملات',
+              'النمو العالمي', 'مسار النمو',
+            ].map((label, index) => (
+              <figure className="inspiration-card glass-3d tilt-card" data-reveal="true" key={label} style={{ '--reveal-i': index } as CSSProperties}>
+                <img
+                  src={`${BASE}/brand/inspiration/insp-${String(index + 1).padStart(2, '0')}.${index === 0 ? 'png' : 'jpg'}`}
+                  alt={label}
+                  loading="lazy"
+                />
+                <figcaption>{label}</figcaption>
+              </figure>
+            ))}
+          </div>
+        </section>
+
         <section className="obsidian-section" id="faq">
           <div className="obsidian-section-head" data-reveal="true">
             <span className="obsidian-kicker">?</span>

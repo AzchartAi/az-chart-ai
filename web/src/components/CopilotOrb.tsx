@@ -5,7 +5,15 @@ import { runAutoScan } from '@/lib/autoScan';
 import { loadMarketContext } from '@/lib/marketContext';
 import { useAuth } from '@/lib/auth';
 
-type ToolId = 'chat' | 'scan' | 'risk' | 'explain' | 'studio' | 'social' | 'share' | 'admin';
+type ToolId = 'chat' | 'scan' | 'risk' | 'info' | 'explain' | 'studio' | 'social' | 'share' | 'admin';
+
+interface InfoContext {
+  title: string;
+  price?: number;
+  time?: string;
+  detail?: string;
+  source?: string;
+}
 type ThemeId = 'gold' | 'neon' | 'pro';
 
 interface ScanCard {
@@ -23,6 +31,7 @@ const TOOLS: { id: ToolId; icon: string; label: string }[] = [
   { id: 'chat', icon: '✦', label: 'بحث AZ' },
   { id: 'scan', icon: '🎯', label: 'القناص الفوري' },
   { id: 'risk', icon: '🛡️', label: 'حاسبة المخاطر' },
+  { id: 'info', icon: 'ⓘ', label: 'شرح العنصر' },
   { id: 'explain', icon: '🧠', label: 'مُفسِّر المدارس' },
   { id: 'studio', icon: '🎨', label: 'استوديو المظهر' },
   { id: 'social', icon: '📣', label: 'صانع المحتوى' },
@@ -39,6 +48,53 @@ const fmt = (value: number) => Number.isFinite(value) && value > 0
   ? value.toLocaleString('en-US', { maximumFractionDigits: value < 10 ? 4 : 2 })
   : '—';
 
+function explainInfo(context: InfoContext | null): { role: string; meaning: string; calc: string; result: string } {
+  const title = String(context?.title || '').toLowerCase();
+  const value = typeof context?.price === 'number' ? fmt(context.price) : '—';
+  if (/tp|هدف|target/.test(title)) return {
+    role: 'هدف ربح',
+    meaning: 'مستوى تتوقع المدرسة أن السعر يصله لو سار السيناريو في الاتجاه المتوقع.',
+    calc: 'TP1 = 1R · TP2 = 2R · TP3 = 3R · TP4 = 4R · TP5 = 5R. وR هو مسافة الوقف نفسها.',
+    result: `الهدف المعروض: ${value}`,
+  };
+  if (/r\s*\/\s*s|r\/s|ree?ward|risk/.test(title)) return {
+    role: 'مضاعف المخاطرة / مستوى R',
+    meaning: 'بيقولك كل وحدة R قد إيه مقارنة بالمخاطرة اللي اتاخدت عند الدخول.',
+    calc: 'لو الوقف بعيد 100 نقطة، فـ 1R = 100، 2R = 200، 5R = 500.',
+    result: `المستوى المعروض: ${value}`,
+  };
+  if (/invalid|إلغاء/.test(title)) return {
+    role: 'سعر الإلغاء',
+    meaning: 'لو السعر كسره، السيناريو الحالي يعتبر ملغي وتستبعده من التحليل.',
+    calc: 'بيتحسب من أقرب موجة/قاع أو قمة حسب مدرسة إليوت.',
+    result: `الإلغاء: ${value}`,
+  };
+  if (/prz/.test(title)) return {
+    role: 'منطقة الانعكاس المحتملة',
+    meaning: 'النطاق اللي النموذج التوافقي بيتوقع منه انعكاس محتمل.',
+    calc: 'بيتحسب من نسب فيبوناتشي بين X-A-B-C-D.',
+    result: `المنطقة: ${value}`,
+  };
+  if (/rare|نادرة/.test(title)) return {
+    role: 'وسم ندرة',
+    meaning: 'النمط أو المستوى ظهر مرات قليلة جدًا في البيانات التاريخية.',
+    calc: 'ظهور 1–3 مرات = observed. مش نسبة فوز موثوقة.',
+    result: `القيمة: ${value}`,
+  };
+  if (/sun|moon|mercury|venus|mars|jupiter|saturn|planet|كوكب|conj|اقتران/.test(title)) return {
+    role: 'خط كوكب / زاوية فلكية',
+    meaning: 'خط سعر ناتج من تحويل درجة الكوكب أو الزاوية الفلكية لمستوى على الشارت.',
+    calc: 'درجة الكوكب + دورات 360° مضروبة في وحدة السعر = سعر الخط.',
+    result: `الخط: ${value}`,
+  };
+  return {
+    role: 'عنصر على الشارت',
+    meaning: 'بيانات حسابية من مدرسة/استراتيجية؛ مش أمر تداول.',
+    calc: 'محسوب من الشمعات المحمّلة والإعدادات الحالية.',
+    result: `القيمة: ${value}${context?.detail ? ` · ${context.detail}` : ''}`,
+  };
+}
+
 /** Floating AZ AI Copilot with six institutional power tools. */
 export default function CopilotOrb() {
   const orbRef = useRef<HTMLButtonElement>(null);
@@ -54,12 +110,25 @@ export default function CopilotOrb() {
   const [riskPct, setRiskPct] = useState(1);
   const [theme, setTheme] = useState<ThemeId>('gold');
   const [copied, setCopied] = useState(false);
+  const [info, setInfo] = useState<InfoContext | null>(null);
   const { user } = useAuth();
   const isAdmin = String(user?.role || '').toUpperCase().includes('ADMIN');
 
   useEffect(() => {
     document.documentElement.setAttribute('data-chart-theme', theme);
   }, [theme]);
+
+  useEffect(() => {
+    const onInfo = (event: Event) => {
+      const detail = (event as CustomEvent<InfoContext>).detail;
+      if (!detail) return;
+      setInfo(detail);
+      setTool('info');
+      setOpen(true);
+    };
+    window.addEventListener('az:info', onInfo);
+    return () => window.removeEventListener('az:info', onInfo);
+  }, []);
 
   const runScan = useCallback(async (): Promise<ScanCard | null> => {
     setBusy(true);
@@ -169,20 +238,45 @@ export default function CopilotOrb() {
     } catch { /* snapshot unavailable in jsdom */ }
   }, []);
 
+  const pointerStartRef = useRef<{ x: number; y: number } | null>(null);
+  const dragThreshold = 8;
+
   const onPointerDown = (event: ReactPointerEvent<HTMLButtonElement>) => {
     movedRef.current = false;
+    pointerStartRef.current = { x: event.clientX, y: event.clientY };
     try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* jsdom */ }
   };
   const onPointerMove = (event: ReactPointerEvent<HTMLButtonElement>) => {
     const size = orbRef.current?.getBoundingClientRect();
-    if (!size || !event.currentTarget.hasPointerCapture?.(event.pointerId)) return;
+    const start = pointerStartRef.current;
+    if (!size || !start || !event.currentTarget.hasPointerCapture?.(event.pointerId)) return;
+    const dx = event.clientX - start.x;
+    const dy = event.clientY - start.y;
+    // Mobile fingers jitter. Only count as drag after a real movement threshold.
+    if (!movedRef.current && Math.hypot(dx, dy) < dragThreshold) return;
     movedRef.current = true;
     const nextRight = Math.max(4, Math.min(window.innerWidth - size.width - 4, window.innerWidth - event.clientX - size.width / 2));
     const nextBottom = Math.max(4, Math.min(window.innerHeight - size.height - 4, window.innerHeight - event.clientY - size.height / 2));
     setPos({ right: nextRight, bottom: nextBottom });
   };
-  const onPointerUp = () => {
-    if (!movedRef.current) setOpen((value) => !value);
+  const onPointerUp = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    pointerStartRef.current = null;
+    try {
+      if (event.currentTarget.hasPointerCapture?.(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+    } catch { /* jsdom */ }
+  };
+  const onPointerCancel = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    pointerStartRef.current = null;
+    try {
+      if (event.currentTarget.hasPointerCapture?.(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+    } catch { /* jsdom */ }
+    // Cancellation must never toggle the hub on mobile.
+  };
+  const onOrbClick = (event: React.MouseEvent<HTMLButtonElement>) => {
+    event.preventDefault();
+    event.stopPropagation();
+    if (movedRef.current) { movedRef.current = false; return; }
+    setOpen((value) => !value);
   };
 
   return (
@@ -198,7 +292,8 @@ export default function CopilotOrb() {
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
-        onPointerCancel={onPointerUp}
+        onPointerCancel={onPointerCancel}
+        onClick={onOrbClick}
       >
         <span className="copilot-orb-glass" aria-hidden="true" />
         <span className="copilot-orb-flame" aria-hidden="true" />
@@ -258,7 +353,7 @@ export default function CopilotOrb() {
                   ))}
                 </div>
                 <div className="az-quick-prompts" data-az-quick-prompts="true">
-                  {['حلل الشارت', 'قارن المدارس', 'النماذج النادرة', 'إحصائيات BTC'].map((prompt) => (
+                  {['حلل الشارت', 'قارن المدارس', 'النماذج النادرة', 'إحصائيات BTC', 'ما معنى R؟', 'إزاي بنحسب TP؟', 'ما معنى R/S؟'].map((prompt) => (
                     <button
                       key={prompt}
                       type="button"
@@ -311,13 +406,29 @@ export default function CopilotOrb() {
                 </div>
               </>
             )}
-            {tool === 'explain' && (
-              <div className="copilot-decision" data-explain-result="true">
-                <b>{card?.school ?? 'Gann / Price Action'}</b>
-                <p>تم التفعيل عندما كسر السعر بنية المدرسة مع تأكيد الزخم على الإطار المختار. مستوى الإبطال هو الـ SL؛ كسره يُلغي الإعداد بالكامل.</p>
-                <span translate="no">Invalidation: {fmt(card?.sl ?? 0)}</span>
-              </div>
-            )}
+            {(tool === 'info' || tool === 'explain') && (() => {
+              const e = explainInfo(tool === 'info' ? info : {
+                title: card?.school ?? 'Gann / Price Action',
+                price: card?.sl,
+                detail: `Invalidation ${fmt(card?.sl ?? 0)}`,
+              });
+              return (
+                <div className="az-info-panel" data-info-panel="true" data-info-role={e.role}>
+                  <div className="az-info-head">
+                    <strong>{info?.title || e.role}</strong>
+                    <button type="button" onClick={() => { setInfo(null); setTool('chat'); }} aria-label="إغلاق الشرح">✕</button>
+                  </div>
+                  <div className="az-info-row"><span>الوظيفة</span><b>{e.role}</b></div>
+                  <div className="az-info-row"><span>اللي ياخده منه المستخدم</span><p>{e.meaning}</p></div>
+                  <div className="az-info-row"><span>كيف بيحصل</span><p>{e.calc}</p></div>
+                  <div className="az-info-row"><span>النتيجة</span><b translate="no">{e.result}</b></div>
+                  {tool === 'explain' && card && (
+                    <div className="az-info-row"><span>المدرسة</span><b>{card.school}</b></div>
+                  )}
+                  <p className="az-info-note">historical fixture · no livetrade claims · not advice</p>
+                </div>
+              );
+            })()}
             {tool === 'studio' && (
               <>
                 <div className="copilot-themes">

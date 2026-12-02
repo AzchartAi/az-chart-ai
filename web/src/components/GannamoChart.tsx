@@ -144,6 +144,8 @@ interface Props {
   laserToken?: number;
   /** Simple mode keeps only the cleanest 3 supply/demand levels. */
   simpleMode?: boolean;
+  /** Disable all astrological price-line drawing (used by خوليو في اي بي). */
+  disableAstro?: boolean;
   t: (key: string) => string;
 }
 
@@ -151,7 +153,7 @@ export default function GannamoChart({
   symbol, frame, mode, cfg, smcCfg, gannCfg, layers, manualPivot, pivotPicker,
   gannPicker, orderFlow, onReplayExit, onAddSq9Pivot, onAddFanPivot, autoAnchorKind, autoAnchorSeq,
   meta, daily, ephemeris, onToggleLayer, onOpenSettings, onManualPivot, onStatus, onNetworkError, onPrice, retryKey = 0,
-  advanced, market, onAiUpdate, autoScan, schoolPlan = null, institutional = [], target, fitRequest = 0, laserToken = 0, simpleMode = false, t,
+  advanced, market, onAiUpdate, autoScan, schoolPlan = null, institutional = [], target, fitRequest = 0, laserToken = 0, simpleMode = false, disableAstro = false, t,
 }: Props) {
   const boxRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -409,6 +411,16 @@ export default function GannamoChart({
       const info = badgeHit.info || { source: badgeHit.text, price: last?.c || 0, time: last?.t || '', detail: '' };
       const badgeDistancePct = last?.c ? ((info.price - last.c) / last.c * 100) : 0;
       setInspector({ badge: info, distance: badgeDistancePct });
+      try {
+        window.dispatchEvent(new CustomEvent('az:info', {
+          detail: {
+            title: info.source || badgeHit.text,
+            price: info.price,
+            time: info.time,
+            detail: info.detail,
+          },
+        }));
+      } catch { /* event optional */ }
       return;
     }
     const price = candle.coordinateToPrice(y);
@@ -637,11 +649,17 @@ export default function GannamoChart({
 
   useEffect(() => {
     const candle = candleRef.current, LWC = lwcRef.current;
-    if (!ready || !candle || !LWC) return;
     for (const line of priceLinesRef.current) {
-      try { candle.removePriceLine(line); } catch { return; }
+      try { candle?.removePriceLine(line); } catch { /* noop */ }
     }
     priceLinesRef.current = [];
+    if (!ready || !candle || !LWC || disableAstro || !layers.gpl || !cfg.showPlanetLines) {
+      const root = canvasRef.current?.parentElement;
+      root?.setAttribute('data-price-lines', '0');
+      root?.setAttribute('data-astro-visible', 'false');
+      requestAnimationFrame(() => drawRef.current());
+      return;
+    }
     const styles = LWC.LineStyle || {};
     const style = cfg.lineStyle === 'dotted'
       ? (styles.Dotted ?? styles.Dashed ?? 2)
@@ -662,11 +680,12 @@ export default function GannamoChart({
     for (const line of aspectLines) cycleCounts[line.cycles] = (cycleCounts[line.cycles] || 0) + 1;
     const root = canvasRef.current?.parentElement;
     root?.setAttribute('data-price-lines', String(priceLinesRef.current.length));
+    root?.setAttribute('data-astro-visible', layers.gpl && cfg.showPlanetLines && !disableAstro ? 'true' : 'false');
     root?.setAttribute('data-cycle-counts', JSON.stringify(cycleCounts));
     root?.setAttribute('data-aspect-min', aspectLines.length ? String(Math.min(...aspectLines.map((l) => l.price))) : '');
     root?.setAttribute('data-aspect-max', aspectLines.length ? String(Math.max(...aspectLines.map((l) => l.price))) : '');
     requestAnimationFrame(() => drawRef.current());
-  }, [ready, aspectLines, cfg.lineStyle, cfg.thickness, unit]);
+  }, [ready, aspectLines, cfg.lineStyle, cfg.thickness, unit, disableAstro, layers.gpl, cfg.showPlanetLines]);
 
   const draw = useCallback(() => {
     let ringsDrawn = 0;
