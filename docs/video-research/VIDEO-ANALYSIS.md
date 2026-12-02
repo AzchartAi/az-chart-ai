@@ -115,8 +115,9 @@ Live video has no subtitles; audio download is still running. No claim of full s
 ---
 
 ## Next steps
-1. Finish live audio/transcript for `YbEVE9zOoNE` if the background download completes.
-2. Convert each verified insight into a platform rule or dashboard module.
-3. Add a “Video Research” section with links, thumbnails, and notes — images only.
-4. Re-run export + verify.
-5. Commit and push when a valid GitHub token is available.
+1. Finish live audio/transcript for `YbEVE9zOoNE` using tiny model + 600s chunks; do not rely on description only.
+2. Convert each verified insight into internal rules in `PLATFORM-RULES.md`.
+3. NO user-facing “Video Research” section. This folder is internal-only.
+4. Only derived, verified rules may appear on the user chart, labelled `historical fixture · not advice`.
+5. Re-run export + verify when code changes are made.
+6. Commit and push when a valid GitHub token is available.
