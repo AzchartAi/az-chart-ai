@@ -59,7 +59,7 @@ const CHAT_PROVIDERS = {
   },
 };
 
-const FALLBACK = ['openrouter', 'groq', 'requesty', 'gemini', 'cloudflare'];
+const FALLBACK = ['cloudflare', 'groq', 'openrouter', 'requesty', 'gemini'];
 
 function cors() {
   return {

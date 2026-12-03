@@ -115,6 +115,7 @@ export default function CopilotOrb() {
   const [copied, setCopied] = useState(false);
   const [info, setInfo] = useState<InfoContext | null>(null);
   const [byok, setByok] = useState<Partial<Record<ProviderId, string>>>({});
+  const [cfAccountId, setCfAccountId] = useState('');
   const [proxyEndpoint, setProxyEndpoint] = useState('');
   const [providerStatus, setProviderStatus] = useState('local');
   const [imagePrompt, setImagePrompt] = useState('Golden circuit fingerprint, dark navy fintech card, Arabic RTL, glassmorphism');
@@ -128,6 +129,7 @@ export default function CopilotOrb() {
 
   useEffect(() => {
     setByok(loadByokKeys());
+    setCfAccountId(String(window.localStorage.getItem('az-cf-account-v1') || ''));
     setProxyEndpoint(String(process.env.NEXT_PUBLIC_AI_PROXY_ENDPOINT || window.localStorage.getItem('az-ai-proxy-v1') || ''));
   }, []);
 
@@ -236,6 +238,7 @@ export default function CopilotOrb() {
         }],
         proxyEndpoint,
         byokKeys: byok,
+        cfAccountId,
       });
       answer = reply.text;
       providerLabel = `${reply.provider}:${reply.model}`;
@@ -247,7 +250,7 @@ export default function CopilotOrb() {
     setChatMessages((messages) => [...messages, { role: 'az', text: answer }]);
     setChatImage('');
     setBusy(false);
-  }, [chatInput, chatImage, chartContext, runScan, symbol, frame, byok, proxyEndpoint]);
+  }, [chatInput, chatImage, chartContext, runScan, symbol, frame, byok, cfAccountId, proxyEndpoint]);
 
   const riskAmount = balance * Math.max(0, riskPct) / 100;
   const slDistancePct = card ? Math.abs(card.entry - card.sl) / Math.max(card.entry, 1) * 100 : 1.2;
@@ -523,7 +526,7 @@ export default function CopilotOrb() {
                       const url = await generateImage({
                         prompt: imagePrompt,
                         proxyEndpoint,
-                        cfAccountId: String(process.env.NEXT_PUBLIC_CF_ACCOUNT_ID || ''),
+                        cfAccountId,
                         cfToken: String(byok.cloudflare || ''),
                       });
                       setGeneratedImage(url);
@@ -554,7 +557,21 @@ export default function CopilotOrb() {
                     data-provider-proxy="true"
                   />
                 </label>
-                {(['openrouter', 'groq', 'requesty', 'gemini'] as ProviderId[]).map((id) => (
+                <label className="az-provider-field">
+                  <span>Cloudflare Account ID</span>
+                  <input
+                    value={cfAccountId}
+                    onChange={(event) => {
+                      const value = event.target.value;
+                      setCfAccountId(value);
+                      try { window.localStorage.setItem('az-cf-account-v1', value); } catch { /* optional */ }
+                    }}
+                    placeholder="Cloudflare account id"
+                    translate="no"
+                    data-provider-cf-account="true"
+                  />
+                </label>
+                {(['cloudflare', 'groq', 'openrouter', 'requesty', 'gemini'] as ProviderId[]).map((id) => (
                   <label className="az-provider-field" key={id}>
                     <span>{id}</span>
                     <input

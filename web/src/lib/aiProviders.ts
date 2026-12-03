@@ -41,7 +41,8 @@ export const PROVIDERS: ProviderSpec[] = [
   { id: 'cloudflare', label: 'Cloudflare AI', model: '@cf/openai/gpt-oss-20b', baseUrl: 'https://api.cloudflare.com/client/v4/accounts', rpm: 60, daily: 10000, note: '10,000 Neurons/day' },
 ];
 
-export const FALLBACK_ORDER: ProviderId[] = ['openrouter', 'groq', 'requesty', 'gemini', 'cloudflare'];
+/** Order by free quota: Cloudflare 10k/day, Groq 1k/day, then smaller fallbacks. */
+export const FALLBACK_ORDER: ProviderId[] = ['cloudflare', 'groq', 'openrouter', 'requesty', 'gemini'];
 
 function systemPrompt(): ChatMessage {
   return {
