@@ -563,7 +563,7 @@ export default function CopilotOrb() {
               <>
                 <div className="az-settings-head">
                   <b>مصادر الذكاء</b>
-                  <span>رتّبنا الخيارات حين строк: الأكبر مجانًا أولًا.</span>
+                  <span>مرتّبة من الأكبر مجانًا أولًا، والباقي احتياطي.</span>
                 </div>
                 <div className="az-provider-layout">
                   <section className="az-provider-card az-provider-primary">
