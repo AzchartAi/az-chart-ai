@@ -2476,6 +2476,40 @@ button[data-settings] em[data-settings-badge] {
 .az-provider-note { color: #64748b; font-size: 8px; line-height: 1.5; }
 .az-provider-status { color: #f2d08a; font-size: 8px; font-family: ui-monospace, monospace; }
 
+.az-journal-head { display: grid; gap: 2px; }
+.az-journal-head b { color: #FDE68A; font-size: 11px; }
+.az-journal-head span { color: #94A3B8; font-size: 8px; }
+.az-journal-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+.az-journal-stats span {
+  padding: 5px 4px; border-radius: 8px; text-align: center; font-size: 8px;
+  border: 1px solid rgba(245,192,66,.18); background: rgba(245,192,66,.06); color: #E2E8F0;
+}
+.az-journal-form { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; }
+.az-journal-form input, .az-journal-form select {
+  min-width: 0; min-height: 28px; padding: 4px 6px; border-radius: 7px;
+  border: 1px solid rgba(148,163,184,.2); background: rgba(148,163,184,.06);
+  color: #E2E8F0; font-size: 9px;
+}
+.az-journal-form input[aria-label="journal notes"] { grid-column: 1 / -1; }
+.az-journal-actions { display: flex; gap: 5px; flex-wrap: wrap; }
+.az-journal-list { display: grid; gap: 5px; max-height: 180px; overflow-y: auto; }
+.az-journal-item {
+  display: grid; grid-template-columns: 18px 1fr auto; gap: 6px; align-items: center;
+  padding: 6px; border-radius: 9px; border: 1px solid rgba(148,163,184,.16);
+  background: rgba(148,163,184,.04);
+}
+.az-journal-item b { display: block; color: #FDE68A; font-size: 9px; }
+.az-journal-item small { display: block; color: #94A3B8; font-size: 8px; }
+.az-journal-tag { display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; font-size: 8px; font-weight: 800; }
+.az-journal-win { background: rgba(74,222,128,.16); color: #86efac; }
+.az-journal-loss { background: rgba(248,113,113,.16); color: #fca5a5; }
+.az-journal-open { background: rgba(245,192,66,.16); color: #FDE68A; }
+.az-journal-result { display: flex; gap: 3px; }
+.az-journal-result button {
+  min-width: 20px; height: 20px; border-radius: 6px; font-size: 8px;
+  border: 1px solid rgba(148,163,184,.2); background: rgba(148,163,184,.08); color: #CBD5E1; cursor: pointer;
+}
+
 .az-quick-prompts { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 8px; }
 .az-quick-prompts button {
   min-height: 24px;

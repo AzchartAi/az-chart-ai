@@ -7,7 +7,7 @@ import { useAuth } from '@/lib/auth';
 import { askProviders, loadByokKeys, localDeterministicAnswer, saveByokKeys, type ProviderId } from '@/lib/aiProviders';
 import { generateImage } from '@/lib/imageGen';
 
-type ToolId = 'chat' | 'scan' | 'risk' | 'info' | 'explain' | 'studio' | 'providers' | 'social' | 'share' | 'admin';
+type ToolId = 'chat' | 'scan' | 'risk' | 'info' | 'explain' | 'studio' | 'providers' | 'journal' | 'social' | 'share' | 'admin';
 
 interface InfoContext {
   title: string;
@@ -15,6 +15,18 @@ interface InfoContext {
   time?: string;
   detail?: string;
   source?: string;
+}
+
+interface JournalTrade {
+  id: string;
+  symbol: string;
+  direction: 'long' | 'short';
+  entry: number;
+  sl: number;
+  tp: number;
+  result: 'open' | 'win' | 'loss';
+  notes: string;
+  date: string;
 }
 type ThemeId = 'gold' | 'neon' | 'pro';
 
@@ -37,6 +49,7 @@ const TOOLS: { id: ToolId; icon: string; label: string }[] = [
   { id: 'explain', icon: '🧠', label: 'مُفسِّر المدارس' },
   { id: 'studio', icon: '🎨', label: 'استوديو المظهر' },
   { id: 'providers', icon: '🔌', label: 'مصادر الذكاء' },
+  { id: 'journal', icon: '📓', label: 'سجل الصفقات' },
   { id: 'social', icon: '📣', label: 'صانع المحتوى' },
   { id: 'share', icon: '🔗', label: 'المشاركة الذكية' },
 ];
@@ -120,6 +133,10 @@ export default function CopilotOrb() {
   const [providerStatus, setProviderStatus] = useState('local');
   const [imagePrompt, setImagePrompt] = useState('Golden circuit fingerprint, dark navy fintech card, Arabic RTL, glassmorphism');
   const [generatedImage, setGeneratedImage] = useState('');
+  const [trades, setTrades] = useState<JournalTrade[]>([]);
+  const [journalDraft, setJournalDraft] = useState({
+    symbol: 'btc', direction: 'long' as 'long' | 'short', entry: '', sl: '', tp: '', notes: '',
+  });
   const { user } = useAuth();
   const isAdmin = String(user?.role || '').toUpperCase().includes('ADMIN');
 
@@ -131,6 +148,15 @@ export default function CopilotOrb() {
     setByok(loadByokKeys());
     setCfAccountId(String(window.localStorage.getItem('az-cf-account-v1') || ''));
     setProxyEndpoint(String(process.env.NEXT_PUBLIC_AI_PROXY_ENDPOINT || window.localStorage.getItem('az-ai-proxy-v1') || ''));
+    try {
+      const raw = window.localStorage.getItem('az-trade-journal-v1');
+      if (raw) setTrades(JSON.parse(raw));
+    } catch { /* optional */ }
+  }, []);
+
+  const saveTrades = useCallback((next: JournalTrade[]) => {
+    setTrades(next);
+    try { window.localStorage.setItem('az-trade-journal-v1', JSON.stringify(next)); } catch { /* optional */ }
   }, []);
 
   useEffect(() => {
@@ -604,6 +630,72 @@ export default function CopilotOrb() {
                 </div>
                 <p className="az-provider-note">مفيش مفتاح؟ الشات هيشتغل بالوضع المحلي. المفاتيح بتتخزن على جهازك فقط.</p>
                 <div className="az-provider-status" data-provider-status="true" translate="no">{providerStatus}</div>
+              </>
+            )}
+            {tool === 'journal' && (
+              <>
+                <div className="az-journal-head">
+                  <b>سجل الصفقات</b>
+                  <span>تسجيل يدوي فقط · المنصة لا ترسل أوامر · not advice</span>
+                </div>
+                <div className="az-journal-stats">
+                  <span>الكل: {trades.length}</span>
+                  <span>رابحة: {trades.filter((t) => t.result === 'win').length}</span>
+                  <span>خاسرة: {trades.filter((t) => t.result === 'loss').length}</span>
+                  <span>مفتوحة: {trades.filter((t) => t.result === 'open').length}</span>
+                </div>
+                <div className="az-journal-form">
+                  <input aria-label="journal symbol" value={journalDraft.symbol} onChange={(e) => setJournalDraft({ ...journalDraft, symbol: e.target.value })} placeholder="BTC" translate="no" />
+                  <select aria-label="journal direction" value={journalDraft.direction} onChange={(e) => setJournalDraft({ ...journalDraft, direction: e.target.value as 'long' | 'short' })}>
+                    <option value="long">long</option>
+                    <option value="short">short</option>
+                  </select>
+                  <input aria-label="journal entry" type="number" value={journalDraft.entry} onChange={(e) => setJournalDraft({ ...journalDraft, entry: e.target.value })} placeholder="Entry" translate="no" />
+                  <input aria-label="journal sl" type="number" value={journalDraft.sl} onChange={(e) => setJournalDraft({ ...journalDraft, sl: e.target.value })} placeholder="SL" translate="no" />
+                  <input aria-label="journal tp" type="number" value={journalDraft.tp} onChange={(e) => setJournalDraft({ ...journalDraft, tp: e.target.value })} placeholder="TP" translate="no" />
+                  <input aria-label="journal notes" value={journalDraft.notes} onChange={(e) => setJournalDraft({ ...journalDraft, notes: e.target.value })} placeholder="ملاحظة" />
+                </div>
+                <div className="az-journal-actions">
+                  <button type="button" className="copilot-action" onClick={() => {
+                    const entry = Number(journalDraft.entry) || 0;
+                    const sl = Number(journalDraft.sl) || 0;
+                    const tp = Number(journalDraft.tp) || 0;
+                    if (!entry) return;
+                    const next: JournalTrade = {
+                      id: `${Date.now()}`,
+                      symbol: journalDraft.symbol.toUpperCase(),
+                      direction: journalDraft.direction,
+                      entry, sl, tp,
+                      result: 'open',
+                      notes: journalDraft.notes,
+                      date: new Date().toISOString(),
+                    };
+                    saveTrades([next, ...trades]);
+                    setJournalDraft({ symbol: journalDraft.symbol, direction: journalDraft.direction, entry: '', sl: '', tp: '', notes: '' });
+                  }}>＋ أضف صفقة</button>
+                  {card && <button type="button" className="copilot-action" onClick={() => setJournalDraft({
+                    symbol, direction: card.direction === 'long' ? 'long' : 'short',
+                    entry: String(card.entry), sl: String(card.sl), tp: String(card.tp1), notes: 'من بطاقة المسح',
+                  })}>من بطاقة المسح</button>}
+                </div>
+                <div className="az-journal-list" data-journal-list="true">
+                  {trades.length === 0 && <small>مفيش صفقات مسجلة لسه.</small>}
+                  {trades.map((trade) => (
+                    <div className="az-journal-item" key={trade.id}>
+                      <span className={`az-journal-tag az-journal-${trade.result}`}>{trade.result === 'win' ? 'R' : trade.result === 'loss' ? 'L' : 'O'}</span>
+                      <div>
+                        <b>{trade.symbol} · {trade.direction}</b>
+                        <small>د {fmt(trade.entry)} ·STOP {fmt(trade.sl)} · هدف {fmt(trade.tp)}</small>
+                        {trade.notes && <small>{trade.notes}</small>}
+                      </div>
+                      <div className="az-journal-result">
+                        <button type="button" onClick={() => saveTrades(trades.map((t) => t.id === trade.id ? { ...t, result: 'win' } : t))}>W</button>
+                        <button type="button" onClick={() => saveTrades(trades.map((t) => t.id === trade.id ? { ...t, result: 'loss' } : t))}>L</button>
+                        <button type="button" onClick={() => saveTrades(trades.filter((t) => t.id !== trade.id))}>✕</button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
               </>
             )}
             {tool === 'social' && (
