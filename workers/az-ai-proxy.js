@@ -9,7 +9,7 @@
  * CORS is permissive for the public app. Keep secrets in Worker env only.
  */
 
-const SYSTEM = 'أنت AZ Chart.ai، مساعد تحليل فني عربي. اشرح بإيجاز، لا تقدم نصيحة استثمار، ولا تدّعي تنفيذ صفقات. أجب بالعربية.';
+const SYSTEM = 'أنت AZ Chart.ai، مساعد تحليل فني عربي. اشرح بإيجاز. المنصة للبحث والتعليم: لا ترسل أوامر ولا تتخذ قرار تداول عن المستخدم؛ القرار والتنفيذ على مسؤوليته. أجب بالعربية.';
 
 const CHAT_PROVIDERS = {
   openrouter: {
