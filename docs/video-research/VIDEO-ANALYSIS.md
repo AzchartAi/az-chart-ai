@@ -115,25 +115,50 @@ Live video has no subtitles; the audio was downloaded and fully transcribed loca
 
 ---
 
-## Live transcript progress
-- Source: `YbEVE9zOoNE.live.ar.json` — COMPLETE: 731 segments, last timestamp 4109s (~68.5 min).
-- Model: faster-whisper tiny, Arabic, 600s chunks, CPU int8.
-- Quality: noisy; confirmed topic words: scanner, currencies, opportunities, percentage/rate, gold/silver discussion, jobs week.
-- Do NOT quote exact numbers from this transcript; use it only for topic confirmation.
+## Live analysis — `YbEVE9zOoNE` (internal only)
 
-## Live frame notes (internal visual check)
-From 144p frames extracted every 5 minutes:
+### Source and confidence
+- Video: `YbEVE9zOoNE` — “أهم فرص الأسبوع على الذهب والعملات! أسبوع الوظائف الأمريكي!” · 4145s · uploaded 2026-12-02 · 623 views · no subtitles.
+- Thumbnail/metadata: “بث مباشر”, “أهم فرص الأسبوع”, gold bars, green/red candles, suit, live branding.
+- Description links: challenge, Exness account, coaching group, free Skool group, 50% course offer, Gann system page, WD Gann course, Elliott course.
+- Full local transcript: `YbEVE9zOoNE.live.ar.json` — 731 segments, last timestamp 4109.29s (~68.5 min). faster-whisper tiny, Arabic, 600s chunks, CPU int8.
+- **Confidence rule**: metadata/title = high; topics confirmed by transcript = medium; exact prices/ratios/dates/calls from this transcript = **not trusted** and must not be quoted.
 
+### Topic timeline from the transcript (topic-level only)
+- 00–10 min: opening/greeting, “weekly/jobs week”, gold and silver introduced, percentage/rate language, general analysis framing.
+- 10–20 min: chart sharing, crypto mention. No trusted numbers.
+- 20–30 min: euro mentioned, target/next-target language, weekly framing, percentage discussion, forecast words, silver, buy/sell words.
+- 30–40 min: gold focus, target language, sell/opportunity words, gold repeated. This is the densest gold segment.
+- 40–50 min: opportunity and forecast language, chart, percentage, analysis, stop/protection word appears once.
+- 50–60 min: analysis continuation, gold mention.
+- 60–69 min: gold and silver, opportunity, sell, market and analysis words; closing greetings near the end.
+
+### What the live broadcast is about
+- Main subject: **weekly opportunities in gold and currencies during the US jobs week**, matching the title/description and the transcript topic words.
+- Secondary subjects: silver, euro, crypto mention, percentages/rates, target and stop language, chart-based analysis and forecasting.
+- Speaker style inferred from transcript: live, conversational, refers to a shared chart, moves between assets rather than one single setup.
+- Not confirmed: exact entry, SL, TP, wave counts, Gann angles, ratios, time windows, or named call. The tiny Arabic transcription is too noisy for any of these.
+
+### Internal visual check (144p frames every 5 min)
 - Frame 001: presenter only, no chart. No price data.
-- Frame 005: chart with a V-shaped decline then rise + presenter webcam. Confirms the discussion is about a bottom/reversal.
-- Frame 010: chart with an up swing followed by a decline + small Arabic overlay. Confirms wave-count discussion, but text is too small to trust at this resolution.
+- Frame 005: chart with a V-shaped decline then rise + presenter webcam. Supports a bottom/reversal topic.
+- Frame 010: chart with an up swing followed by a decline + small Arabic overlay. Supports wave-count discussion; text is too small to trust at this resolution.
+- These frames support topics only. No level or ratio is extracted from them.
 
-These frames support the topic, not exact numbers. The Arabic speech transcript remains the source for levels/rules.
+### Relation to existing platform rules
+- The live video **does not add a verified numeric rule** to `PLATFORM-RULES.md`.
+- It reinforces the workflow already documented from the other GannChart videos: wait for price action + structure, use break of previous wave 4, SL under the last bottom, alternation, ending-diagonal overlap, wave-4 38.2–50%, nested 5-5-5, RARE counts.
+- Any future rule from this live source must first be confirmed by a cleaner transcript or frame; until then, only topic-level context is kept here.
 
-## Next steps
-1. Finish live audio/transcript for `YbEVE9zOoNE` using tiny model + 600s chunks; do not rely on description only.
-2. Convert each verified insight into internal rules in `PLATFORM-RULES.md`.
-3. NO user-facing “Video Research” section. This folder is internal-only.
-4. Only derived, verified rules may appear on the user chart, labelled `historical fixture · not advice`.
-5. Re-run export + verify when code changes are made.
-6. Commit and push when a valid GitHub token is available.
+### What we will NOT do
+- No user-facing “Video Research” section. These notes stay internal.
+- No numbers, levels or calls from this noisy transcript on the public chart.
+- No claim that this is investment advice or a live trade. All platform research remains labelled `historical fixture · no livetrade claims · not advice`.
+- No video output; only PNG/WebP/GIF previews.
+
+### Next steps
+1. Keep the full transcript archived internally as topic evidence only.
+2. If a cleaner source becomes available (subtitles or larger Whisper model), re-run and then extract exact rules.
+3. Convert only verified insights into `PLATFORM-RULES.md`.
+4. Re-run export + verify when public code changes.
+5. Push and deploy when valid GitHub/Vercel credentials are available.
