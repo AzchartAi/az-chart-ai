@@ -18,6 +18,18 @@ export interface InspectionRecord {
   at: number;
 }
 
+export interface TradeRecord {
+  id: string;
+  symbol: string;
+  direction: 'long' | 'short';
+  entry: number;
+  sl: number;
+  tp: number;
+  result: 'open' | 'win' | 'loss';
+  notes: string;
+  date: string;
+}
+
 export interface ReplayStat {
   sessions: number;
   wins: number;
@@ -35,6 +47,7 @@ export interface AnalyticsState {
   schools: Record<SchoolKey, number>;
   timezone: string;
   alerts: AlertPrefs;
+  journal: TradeRecord[];
 }
 
 export const SCHOOL_KEYS: SchoolKey[] = [
@@ -44,9 +57,15 @@ export const SCHOOL_KEYS: SchoolKey[] = [
 const APP_LABEL = 'AZ Chart.ai';
 const LEGACY_APP_LABELS = new Set(['AZ Strategy', 'AZ استراتيجي', 'AZ STRATEGY', 'GHANNAMO PRO', 'غانامو برو']);
 const STORAGE_KEY = 'ghannamo-analytics-v1';
+const JOURNAL_KEY = 'az-trade-journal-v1';
+const WATCHLIST_POS_KEY = 'az-watchlist-pos-v1';
 const CHANGED = 'ghannamo-analytics-changed';
 const AUTH_CHANGED = 'ghannamo-auth-changed';
-const EXCLUDED_STORAGE_KEYS = new Set(['ghannamo-auth-users-v1', 'ghannamo-auth-session-v1']);
+const EXCLUDED_STORAGE_KEYS = new Set([
+  'ghannamo-auth-users-v1', 'ghannamo-auth-session-v1',
+  'az-ai-byok-v1', 'az-cf-account-v1', 'az-ai-proxy-v1',
+]);
+const INCLUDED_SHARED_KEYS = new Set([JOURNAL_KEY, WATCHLIST_POS_KEY]);
 
 function emptySchools(): Record<SchoolKey, number> {
   return {
@@ -62,6 +81,7 @@ function freshState(): AnalyticsState {
     schools: emptySchools(),
     timezone: 'Auto',
     alerts: { confluence85: true, fakeout: true, gplProximity: true },
+    journal: [],
   };
 }
 
@@ -148,6 +168,20 @@ function sanitize(value: unknown): AnalyticsState {
       fakeout: typeof value.alerts.fakeout === 'boolean' ? value.alerts.fakeout : true,
       gplProximity: typeof value.alerts.gplProximity === 'boolean' ? value.alerts.gplProximity : true,
     };
+  }
+
+  if (Array.isArray(value.journal)) {
+    next.journal = value.journal.filter(isObject).map((row): TradeRecord => ({
+      id: String(row.id || ''),
+      symbol: String(row.symbol || '').toUpperCase(),
+      direction: row.direction === 'short' ? 'short' : 'long',
+      entry: Number(row.entry) || 0,
+      sl: Number(row.sl) || 0,
+      tp: Number(row.tp) || 0,
+      result: row.result === 'win' || row.result === 'loss' ? row.result : 'open',
+      notes: String(row.notes || ''),
+      date: String(row.date || ''),
+    })).filter((row) => row.id && row.symbol && row.entry > 0).slice(-200);
   }
 
   return next;
@@ -244,7 +278,7 @@ export function exportWorkspace(): string {
     try {
       for (let index = 0; index < store.length; index += 1) {
         const key = store.key(index);
-        if (!key || !key.startsWith('ghannamo-') || EXCLUDED_STORAGE_KEYS.has(key)) continue;
+        if (!key || !(key.startsWith('ghannamo-') || INCLUDED_SHARED_KEYS.has(key)) || EXCLUDED_STORAGE_KEYS.has(key)) continue;
         const value = store.getItem(key);
         if (value !== null) data[key] = value;
       }
@@ -273,7 +307,7 @@ export function importWorkspace(json: string): boolean {
   if ((app !== APP_LABEL && !LEGACY_APP_LABELS.has(app)) || parsed.version !== 1 || !isObject(parsed.data)) return false;
 
   const entries = Object.entries(parsed.data).filter(
-    ([key, value]) => key.startsWith('ghannamo-') && !EXCLUDED_STORAGE_KEYS.has(key) && typeof value === 'string',
+    ([key, value]) => (key.startsWith('ghannamo-') || INCLUDED_SHARED_KEYS.has(key)) && !EXCLUDED_STORAGE_KEYS.has(key) && typeof value === 'string',
   );
   const store = storage();
   if (store) {
@@ -286,6 +320,34 @@ export function importWorkspace(json: string): boolean {
   emitChanged();
   emitAuthChanged();
   return true;
+}
+
+/** Manual trade journal — never sends orders, stores only the user's own records. */
+export function getTrades(): TradeRecord[] {
+  return getAnalytics().journal;
+}
+
+export function saveTrades(trades: TradeRecord[]): void {
+  const state = getAnalytics();
+  state.journal = trades.slice(-200);
+  commit(state);
+  try {
+    storage()?.setItem(JOURNAL_KEY, JSON.stringify(state.journal));
+  } catch {
+    /* storage optional */
+  }
+}
+
+export function journalStats(trades: TradeRecord[]): { total: number; wins: number; losses: number; open: number; winRate: number } {
+  const closed = trades.filter((row) => row.result === 'win' || row.result === 'loss');
+  const wins = trades.filter((row) => row.result === 'win').length;
+  return {
+    total: trades.length,
+    wins,
+    losses: trades.filter((row) => row.result === 'loss').length,
+    open: trades.filter((row) => row.result === 'open').length,
+    winRate: closed.length ? Number((wins / closed.length * 100).toFixed(1)) : 0,
+  };
 }
 
 /** Average inspected confluence, or null when nothing has been inspected. */

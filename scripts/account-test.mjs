@@ -73,7 +73,10 @@ const backup = JSON.parse(readFileSync(await download.path(), 'utf8'));
 result.backupApp = backup.app;
 result.backupHasAnalytics = Object.prototype.hasOwnProperty.call(backup.data || {}, 'ghannamo-analytics-v1');
 result.backupNoCredentials = !Object.prototype.hasOwnProperty.call(backup.data || {}, 'ghannamo-auth-users-v1')
-  && !Object.prototype.hasOwnProperty.call(backup.data || {}, 'ghannamo-auth-session-v1');
+  && !Object.prototype.hasOwnProperty.call(backup.data || {}, 'ghannamo-auth-session-v1')
+  && !Object.prototype.hasOwnProperty.call(backup.data || {}, 'az-ai-byok-v1')
+  && !Object.prototype.hasOwnProperty.call(backup.data || {}, 'az-cf-account-v1')
+  && !Object.prototype.hasOwnProperty.call(backup.data || {}, 'az-ai-proxy-v1');
 
 // Restore a modified backup and confirm the imported score.
 const imported = structuredClone(backup);
@@ -120,7 +123,7 @@ console.log(JSON.stringify(result, null, 2));
 await browser.close();
 
 const ok = errors.length === 0
-  && result.guestView && result.statCards === 3 && result.guestScore === '' && result.guestReplay === '0'
+  && result.guestView && result.statCards === 4 && result.guestScore === '' && result.guestReplay === '0'
   && result.timezoneOptions === 5 && ['asia', 'london', 'newyork'].includes(result.sessionAttr)
   && result.alertToggles === 3 && result.exportButtons === 1 && result.importButtons === 1
   && result.demoRank.includes('VIP DEMO') && result.demoEmail && result.demoPersisted && result.demoSessionStored

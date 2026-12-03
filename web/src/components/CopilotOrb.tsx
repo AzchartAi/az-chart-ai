@@ -6,6 +6,7 @@ import { loadMarketContext } from '@/lib/marketContext';
 import { useAuth } from '@/lib/auth';
 import { askProviders, loadByokKeys, localDeterministicAnswer, saveByokKeys, type ProviderId } from '@/lib/aiProviders';
 import { generateImage } from '@/lib/imageGen';
+import { getTrades, journalStats, saveTrades as saveJournalTrades, type TradeRecord } from '@/lib/analytics';
 
 type ToolId = 'chat' | 'scan' | 'risk' | 'info' | 'explain' | 'studio' | 'providers' | 'journal' | 'social' | 'share' | 'admin';
 
@@ -17,17 +18,6 @@ interface InfoContext {
   source?: string;
 }
 
-interface JournalTrade {
-  id: string;
-  symbol: string;
-  direction: 'long' | 'short';
-  entry: number;
-  sl: number;
-  tp: number;
-  result: 'open' | 'win' | 'loss';
-  notes: string;
-  date: string;
-}
 type ThemeId = 'gold' | 'neon' | 'pro';
 
 interface ScanCard {
@@ -133,7 +123,7 @@ export default function CopilotOrb() {
   const [providerStatus, setProviderStatus] = useState('local');
   const [imagePrompt, setImagePrompt] = useState('Golden circuit fingerprint, dark navy fintech card, Arabic RTL, glassmorphism');
   const [generatedImage, setGeneratedImage] = useState('');
-  const [trades, setTrades] = useState<JournalTrade[]>([]);
+  const [trades, setTrades] = useState<TradeRecord[]>([]);
   const [journalDraft, setJournalDraft] = useState({
     symbol: 'btc', direction: 'long' as 'long' | 'short', entry: '', sl: '', tp: '', notes: '',
   });
@@ -149,14 +139,13 @@ export default function CopilotOrb() {
     setCfAccountId(String(window.localStorage.getItem('az-cf-account-v1') || ''));
     setProxyEndpoint(String(process.env.NEXT_PUBLIC_AI_PROXY_ENDPOINT || window.localStorage.getItem('az-ai-proxy-v1') || ''));
     try {
-      const raw = window.localStorage.getItem('az-trade-journal-v1');
-      if (raw) setTrades(JSON.parse(raw));
+      setTrades(getTrades());
     } catch { /* optional */ }
   }, []);
 
-  const saveTrades = useCallback((next: JournalTrade[]) => {
+  const saveTrades = useCallback((next: TradeRecord[]) => {
     setTrades(next);
-    try { window.localStorage.setItem('az-trade-journal-v1', JSON.stringify(next)); } catch { /* optional */ }
+    saveJournalTrades(next);
   }, []);
 
   useEffect(() => {
@@ -242,9 +231,10 @@ export default function CopilotOrb() {
       `harmonics=${pick('data-harmonic-patterns')}`,
       `liquidity=${pick('data-liquidity-pools')}`,
       `winRate=${pick('data-school-winrate')}`,
+      `journal=${JSON.stringify(journalStats(trades))}`,
       `risk=${card ? `entry ${fmt(card.entry)} sl ${fmt(card.sl)} tp1 ${fmt(card.tp1)} tp3 ${fmt(card.tp3)}` : ''}`,
     ].filter(Boolean).join(' · ');
-  }, [symbol, frame, card]);
+  }, [symbol, frame, card, trades]);
 
   const askAZ = useCallback(async (preset?: string) => {
     const question = (preset ?? chatInput).trim();
@@ -661,7 +651,7 @@ export default function CopilotOrb() {
                     const sl = Number(journalDraft.sl) || 0;
                     const tp = Number(journalDraft.tp) || 0;
                     if (!entry) return;
-                    const next: JournalTrade = {
+                    const next: TradeRecord = {
                       id: `${Date.now()}`,
                       symbol: journalDraft.symbol.toUpperCase(),
                       direction: journalDraft.direction,

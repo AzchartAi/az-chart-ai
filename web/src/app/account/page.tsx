@@ -5,6 +5,7 @@ import type { ChangeEvent, FormEvent } from 'react';
 import {
   disciplineScore,
   exportWorkspace,
+  journalStats,
   importWorkspace,
   marketSession,
   setAlertPref,
@@ -51,6 +52,8 @@ const WORDS: Record<Lang, Record<string, string>> = {
     'stats.wins': 'انتصارات',
     'stats.winRate': 'نسبة الفوز',
     'stats.favorite': 'مدرستك المفضلة',
+    'stats.journal': 'سجل الصفقات',
+    'stats.journalHint': 'صفقة مسجلة يدويًا',
     'stats.activations': 'تفعيل',
     'session.title': 'جلسة التداول والتوقيت',
     'session.timezone': 'المنطقة الزمنية',
@@ -100,6 +103,8 @@ const WORDS: Record<Lang, Record<string, string>> = {
     'stats.wins': 'wins',
     'stats.winRate': 'Win rate',
     'stats.favorite': 'Favorite School',
+    'stats.journal': 'Trade Journal',
+    'stats.journalHint': 'manually logged trades',
     'stats.activations': 'activations',
     'session.title': 'Session Killzone & Timezone',
     'session.timezone': 'Timezone',
@@ -157,10 +162,14 @@ export default function AccountPage() {
 
   const dict = WORDS[lang];
   const t = useCallback((key: string): string => dict[key] ?? WORDS.en[key] ?? key, [dict]);
-  const session = marketSession(analytics.timezone);
+  const [session, setSession] = useState<'asia' | 'london' | 'newyork'>('asia');
   const score = disciplineScore(analytics);
   const favorite = topSchool(analytics);
   const favoriteCount = favorite ? (analytics.schools[favorite] || 0) : 0;
+  useEffect(() => {
+    setSession(marketSession(analytics.timezone));
+  }, [analytics.timezone]);
+
   const rank = user?.role === 'VIP DEMO' ? 'VIP DEMO' : 'PRO ANALYST';
   const initials = useMemo(() => {
     if (!user) return 'AZ';
@@ -177,6 +186,7 @@ export default function AccountPage() {
   const winRate = analytics.replay.sessions > 0
     ? Math.round((analytics.replay.wins / analytics.replay.sessions) * 100)
     : 0;
+  const journal = journalStats(analytics.journal);
 
   const handleSignOut = useCallback(() => {
     signOut();
@@ -337,6 +347,13 @@ export default function AccountPage() {
               <span className="block text-[10px] text-slate-400">{t('stats.favorite')}</span>
               <strong className="mt-2 block text-lg font-black" translate="no">{favorite ?? '—'}</strong>
               <small className="mt-1 block text-[10px] text-slate-500"><span translate="no">{favoriteCount}</span> {t('stats.activations')}</small>
+            </article>
+            <article className="account-stat four-d-card" data-account-journal={journal.total}>
+              <span className="block text-[10px] text-slate-400">{t('stats.journal')}</span>
+              <strong className="mt-2 block text-2xl font-black" translate="no">{journal.total}</strong>
+              <small className="mt-1 block text-[10px] text-slate-500">
+                <span translate="no">{journal.winRate}%</span> · {t('stats.journalHint')}
+              </small>
             </article>
           </div>
         </section>

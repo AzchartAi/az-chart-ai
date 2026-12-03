@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { journalStats, useAnalytics } from '@/lib/analytics';
 
 interface ResearchRow {
   school: string;
@@ -26,6 +27,8 @@ const BASE = process.env.NEXT_PUBLIC_BASE_PATH || '/app-next';
 /** Historical research summary. Always labelled fixture + not advice. */
 export default function ResearchCard() {
   const [report, setReport] = useState<Report | null>(null);
+  const analytics = useAnalytics();
+  const mine = journalStats(analytics.journal);
   useEffect(() => {
     let live = true;
     fetch(`${BASE}/data/research.json`, { cache: 'no-store' })
@@ -54,6 +57,12 @@ export default function ResearchCard() {
           <span className="text-slate-500">{top.best ? `${top.best.symbol} ${top.best.frame}` : ''}</span>
         </div>
       )}
+      <div className="mt-1.5 flex flex-wrap gap-2 border-t border-line/60 pt-1.5 text-[8px] text-slate-400" data-personal-journal="true" translate="no">
+        <span className="text-gold">Your journal</span>
+        <span>{mine.total} trades</span>
+        <span>{mine.winRate}% manual wins</span>
+        <span>{mine.open} open</span>
+      </div>
       <p className="mt-1 text-[8px] leading-3 text-slate-500" translate="no">no livetrade claims · not investment advice</p>
     </section>
   );
