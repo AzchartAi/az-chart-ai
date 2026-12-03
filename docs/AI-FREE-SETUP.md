@@ -5,8 +5,8 @@
 ## الطريقتان
 
 ### ١) BYOK — الأسهل، مفاتيحك على جهازك فقط
-1. افتح `AZ AI Chat` من الزر الذهبي → **Vault** (لحساب المسؤول فقط) → **إعدادات المزودين**.
-   تبويب المزودين مش ظاهر للمستخدم العادي.
+1. افتح `AZ AI Chat` من الزر الذهبي → تبويب **🔌 مصادر الذكاء**.
+   الخيارات مرتّبة: Cloudflare ثم Groq ثم OpenRouter، وبعدها الاحتياطي والـ Proxy.
 2. أدخل واحدًا أو أكثر:
    - `cloudflare`: API Token + `Cloudflare Account ID`.
    - `groq`: API key من https://console.groq.com/keys.

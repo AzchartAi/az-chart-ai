@@ -36,6 +36,7 @@ const TOOLS: { id: ToolId; icon: string; label: string }[] = [
   { id: 'info', icon: 'ⓘ', label: 'شرح العنصر' },
   { id: 'explain', icon: '🧠', label: 'مُفسِّر المدارس' },
   { id: 'studio', icon: '🎨', label: 'استوديو المظهر' },
+  { id: 'providers', icon: '🔌', label: 'مصادر الذكاء' },
   { id: 'social', icon: '📣', label: 'صانع المحتوى' },
   { id: 'share', icon: '🔗', label: 'المشاركة الذكية' },
 ];
@@ -379,7 +380,7 @@ export default function CopilotOrb() {
         <section className="copilot-hub glass-3d" data-copilot-hub="true" style={{ right: Math.min(pos.right, 24), bottom: Math.min(pos.bottom + 56, 420) }}>
           <div className="copilot-hub-head">
             <strong translate="no">AZ AI Chat · محرك الذكاء</strong>
-            <span className="az-provider-status" data-provider-live="true" translate="no">{isAdmin ? providerStatus : 'private · محلي'}</span>
+            <span className="az-provider-status" data-provider-live="true" translate="no">{providerStatus}</span>
             <button type="button" onClick={() => setOpen(false)} aria-label="close">✕</button>
           </div>
           <div className="copilot-tool-grid">
@@ -558,58 +559,50 @@ export default function CopilotOrb() {
                 {generatedImage && <img className="az-generated-image" src={generatedImage} alt="AZ generated preview" data-generated-image="true" />}
               </>
             )}
-            {tool === 'providers' && isAdmin && (
+            {tool === 'providers' && (
               <>
-                <div className="az-provider-back">
-                  <button type="button" onClick={() => setTool('admin')}>← رجوع للـ Vault</button>
-                  <small>خاص بالمطور فقط · مش ظاهر للمستخدم</small>
+                <div className="az-settings-head">
+                  <b>مصادر الذكاء</b>
+                  <span>رتّبنا الخيارات حين строк: الأكبر مجانًا أولًا.</span>
                 </div>
-                <label className="az-provider-field">
-                  <span>Proxy Endpoint</span>
-                  <input
-                    value={proxyEndpoint}
-                    onChange={(event) => {
-                      const value = event.target.value;
-                      setProxyEndpoint(value);
-                      try { window.localStorage.setItem('az-ai-proxy-v1', value); } catch { /* optional */ }
-                    }}
-                    placeholder="https://az-ai-proxy.workers.dev"
-                    translate="no"
-                    data-provider-proxy="true"
-                  />
-                </label>
-                <label className="az-provider-field">
-                  <span>Cloudflare Account ID</span>
-                  <input
-                    value={cfAccountId}
-                    onChange={(event) => {
-                      const value = event.target.value;
-                      setCfAccountId(value);
-                      try { window.localStorage.setItem('az-cf-account-v1', value); } catch { /* optional */ }
-                    }}
-                    placeholder="Cloudflare account id"
-                    translate="no"
-                    data-provider-cf-account="true"
-                  />
-                </label>
-                {(['cloudflare', 'groq', 'openrouter', 'requesty', 'gemini'] as ProviderId[]).map((id) => (
-                  <label className="az-provider-field" key={id}>
-                    <span>{id}</span>
-                    <input
-                      type="password"
-                      value={byok[id] || ''}
-                      onChange={(event) => {
-                        const next = { ...byok, [id]: event.target.value };
-                        setByok(next);
-                        saveByokKeys(next);
-                      }}
-                      placeholder={id === 'openrouter' ? 'sk-or-...' : 'API key (device only)'}
-                      translate="no"
-                      data-provider-key={id}
-                    />
-                  </label>
-                ))}
-                <p className="az-provider-note">المفاتيح بتتخزن على جهازك فقط. لو في Proxy، استخدمه وما تحطش مفاتيح هنا.</p>
+                <div className="az-provider-layout">
+                  <section className="az-provider-card az-provider-primary">
+                    <div className="az-provider-card-head"><span>١</span><b>المزودات المجانية الأساسية</b></div>
+                    <label className="az-provider-field">
+                      <span>Cloudflare · 10,000 Neurons/يوم <em>@cf/openai/gpt-oss-20b</em></span>
+                      <input type="password" value={byok.cloudflare || ''} onChange={(e) => { const next = { ...byok, cloudflare: e.target.value }; setByok(next); saveByokKeys(next); }} placeholder="CF API Token" translate="no" data-provider-key="cloudflare" />
+                    </label>
+                    <label className="az-provider-field">
+                      <span>Cloudflare Account ID <em>غير سري</em></span>
+                      <input value={cfAccountId} onChange={(e) => { const value = e.target.value; setCfAccountId(value); try { window.localStorage.setItem('az-cf-account-v1', value); } catch { /* optional */ } }} placeholder="account id" translate="no" data-provider-cf-account="true" />
+                    </label>
+                    <label className="az-provider-field">
+                      <span>Groq · 1,000 طلب/يوم <em>openai/gpt-oss-20b</em></span>
+                      <input type="password" value={byok.groq || ''} onChange={(e) => { const next = { ...byok, groq: e.target.value }; setByok(next); saveByokKeys(next); }} placeholder="Groq API key" translate="no" data-provider-key="groq" />
+                    </label>
+                    <label className="az-provider-field">
+                      <span>OpenRouter · 50/يوم <em>openrouter/free</em></span>
+                      <input type="password" value={byok.openrouter || ''} onChange={(e) => { const next = { ...byok, openrouter: e.target.value }; setByok(next); saveByokKeys(next); }} placeholder="sk-or-..." translate="no" data-provider-key="openrouter" />
+                    </label>
+                  </section>
+                  <section className="az-provider-card">
+                    <div className="az-provider-card-head"><span>٢</span><b>احتياطي إضافي</b></div>
+                    {(['requesty', 'gemini'] as ProviderId[]).map((id) => (
+                      <label className="az-provider-field" key={id}>
+                        <span>{id} <em>{id === 'requesty' ? '200/يوم' : '200/يوم'}</em></span>
+                        <input type="password" value={byok[id] || ''} onChange={(e) => { const next = { ...byok, [id]: e.target.value }; setByok(next); saveByokKeys(next); }} placeholder="API key" translate="no" data-provider-key={id} />
+                      </label>
+                    ))}
+                  </section>
+                  <section className="az-provider-card">
+                    <div className="az-provider-card-head"><span>٣</span><b>Proxy اختياري</b></div>
+                    <label className="az-provider-field">
+                      <span>رابط الـ Worker <em>يخفي المفاتيح عن الجهاز</em></span>
+                      <input value={proxyEndpoint} onChange={(e) => { const value = e.target.value; setProxyEndpoint(value); try { window.localStorage.setItem('az-ai-proxy-v1', value); } catch { /* optional */ } }} placeholder="https://az-ai-proxy.workers.dev" translate="no" data-provider-proxy="true" />
+                    </label>
+                  </section>
+                </div>
+                <p className="az-provider-note">مفيش مفتاح؟ الشات هيشتغل بالوضع المحلي. المفاتيح بتتخزن على جهازك فقط.</p>
                 <div className="az-provider-status" data-provider-status="true" translate="no">{providerStatus}</div>
               </>
             )}

@@ -2435,19 +2435,35 @@ button[data-settings] em[data-settings-badge] {
   background: rgba(78,216,216,.07);
 }
 
-.az-provider-back { display: grid; gap: 4px; margin-bottom: 8px; }
-.az-provider-back button {
-  justify-self: start;
-  border: 1px solid rgba(245,192,66,.4);
-  background: rgba(245,192,66,.08);
-  color: #FDE68A;
-  border-radius: 8px;
-  padding: 5px 9px;
-  font-size: 9px;
-  cursor: pointer;
+.az-settings-head { display: grid; gap: 2px; margin-bottom: 4px; }
+.az-settings-head b { color: #FDE68A; font-size: 11px; }
+.az-settings-head span { color: #94A3B8; font-size: 8px; }
+.az-provider-layout { display: grid; gap: 8px; }
+.az-provider-card {
+  padding: 10px;
+  border: 1px solid rgba(245,192,66,.16);
+  border-radius: 14px;
+  background: rgba(148,163,184,.045);
+  display: grid;
+  gap: 7px;
+  animation: az-provider-in 320ms ease both;
 }
-.az-provider-back small { color: #94A3B8; font-size: 8px; }
+.az-provider-primary { border-color: rgba(245,192,66,.34); background: rgba(245,192,66,.055); }
+.az-provider-card-head { display: flex; align-items: center; gap: 7px; }
+.az-provider-card-head > span {
+  display: grid; place-items: center;
+  width: 16px; height: 16px; border-radius: 50%;
+  background: rgba(245,192,66,.16); color: #FDE68A;
+  font-size: 9px; font-weight: 800;
+}
+.az-provider-card-head b { color: #E2E8F0; font-size: 9px; }
+@keyframes az-provider-in {
+  from { opacity: 0; transform: scale(.96) translateY(8px); }
+  to { opacity: 1; transform: scale(1) translateY(0); }
+}
 .az-provider-field { display: grid; gap: 2px; font-size: 8px; color: #7fe3e3; }
+.az-provider-field > span { display: flex; justify-content: space-between; gap: 6px; align-items: baseline; }
+.az-provider-field em { color: #64748b; font-style: normal; font-size: 7px; }
 .az-provider-field input {
   min-height: 26px;
   padding: 4px 7px;
