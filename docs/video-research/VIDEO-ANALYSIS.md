@@ -2,7 +2,7 @@
 
 Source: 4 YouTube links supplied by the user.  
 Method: official YouTube metadata, thumbnails, and extracted transcripts where available.  
-Live video has no subtitles; audio download is still running. No claim of full screen review where only thumbnail/transcript was available.
+Live video has no subtitles; the audio was downloaded and fully transcribed locally into `YbEVE9zOoNE.live.ar.json` (731 segments, 4109s). The tiny model output is noisy: topics are confirmed, but exact numbers are not quoted. No claim of full screen review where only thumbnail/transcript was available.
 
 ---
 
@@ -60,19 +60,20 @@ Live video has no subtitles; audio download is still running. No claim of full s
 ---
 
 ## 3) أهم فرص الأسبوع على الذهب والعملات! أسبوع الوظائف الأمريكية! — `YbEVE9zOoNE`
-- Duration: 4145s · Uploaded: 2026-12-02 · Views: 623 · Transcript: **disabled**.
+- Duration: 4145s · Uploaded: 2026-12-02 · Views: 623 · Transcript: **local full transcription, 731 segments / 4109s (noisy)**.
 - Screen/thumbnail: “بث مباشر”, “أهم فرص الأسبوع”, gold bars, green/red candles, suit, live branding.
 
 ### Verified from metadata/title
 - Topic: weekly opportunities on **gold and currencies** during **US jobs week**.
 - Description links: challenge, Exness account, coaching group, free Skool group, 50% course offer, Gann system page, WD Gann course, Elliott course.
 
-### Not verified
-- The exact spoken analysis cannot be claimed because subtitles are disabled and the full audio was not yet available at analysis time.
+### What the full transcript confirms (topics only)
+- Confirmed topics: gold and silver, currencies, US jobs week, opportunities, percentage/rate discussion, entry/target language.
+- Noise warning: the tiny Arabic transcription is rough; exact prices, dates, ratios and calls are **not** extracted from it.
 
 ### Platform action
-- Once transcript/audio is ready, extract: named assets, key levels, time windows, and any school used.
-- Until then, do **not** invent levels or calls for this video.
+- Keep this as internal topic confirmation only.
+- Do **not** invent levels or calls for this video, and do not publish any video section to end users.
 
 ---
 
