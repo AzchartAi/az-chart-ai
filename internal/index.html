@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AZ Internal Research</title>
+<style>
+ body{margin:0;background:#050910;color:#E8EEF8;font-family:"Segoe UI",Tahoma,Arial,sans-serif;font-size:13px;line-height:1.6}
+ header{padding:22px;border-bottom:1px solid rgba(232,200,126,.25);display:flex;justify-content:space-between;align-items:center}
+ h1{margin:0;color:#f2d08a;font-size:24px}
+ .tag{font-size:10px;color:#7fe3e3;border:1px solid rgba(127,227,227,.3);padding:5px 9px;border-radius:20px}
+ main{display:grid;grid-template-columns:260px 1fr;min-height:calc(100vh - 80px)}
+ nav{padding:16px;border-left:1px solid rgba(255,255,255,.08);background:#070c14}
+ nav button{width:100%;text-align:right;padding:9px;margin-bottom:6px;border-radius:8px;border:1px solid rgba(255,255,255,.1);background:transparent;color:#B9C6D9;cursor:pointer}
+ nav button.on{border-color:#f2d08a;color:#f2d08a;background:rgba(232,200,126,.1)}
+ section{padding:22px;overflow:auto;max-height:calc(100vh - 80px)}
+ h2{color:#f2d08a;margin:0 0 12px}
+ pre{white-space:pre-wrap;background:#03060c;border:1px solid rgba(255,255,255,.08);border-radius:10px;padding:14px;max-height:70vh;overflow:auto;direction:ltr;text-align:left}
+ .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px}
+ .card{border:1px solid rgba(232,200,126,.2);border-radius:10px;padding:10px;background:#080e18}
+ .card img{width:100%;border-radius:8px}
+ .login{max-width:420px;margin:12vh auto;padding:22px;border:1px solid rgba(232,200,126,.3);border-radius:14px;background:#080e18}
+ .login input{width:100%;padding:10px;margin:10px 0;border-radius:8px;border:1px solid rgba(255,255,255,.15);background:#050910;color:#fff}
+ .login button{width:100%;padding:10px;border-radius:8px;border:0;background:#f2d08a;color:#171105;font-weight:800;cursor:pointer}
+ @media(max-width:760px){main{grid-template-columns:1fr}nav{border:0;border-bottom:1px solid rgba(255,255,255,.08)}}
+</style>
+</head>
+<body>
+ <header><h1>AZ Internal Research</h1><span class="tag">LOCAL · PRIVATE · NOT DEPLOYED</span></header>
+ <div id="login" class="login">
+  <h2>Internal access</h2>
+  <p>هذا الموقع محلي فقط، مش داخل الـ static export، ومفيش لينك منه للموقع العام.</p>
+  <input id="token" type="password" placeholder="AZ_INTERNAL_TOKEN">
+  <button id="go">دخول</button>
+  <p id="err" style="color:#fb7185"></p>
+ </div>
+ <main id="app" hidden>
+  <nav>
+   <button data-view="analysis" class="on">Video Analysis</button>
+   <button data-view="rules">Platform Rules</button>
+   <button data-view="transcript">Live Transcript</button>
+   <button data-view="frames">Frames</button>
+   <button data-view="research">Research JSON</button>
+  </nav>
+  <section><h2 id="title"></h2><pre id="content"></pre><div id="gallery" class="grid"></div></section>
+ </main>
+<script src="/internal/app.js"></script>
+</body>
+</html>

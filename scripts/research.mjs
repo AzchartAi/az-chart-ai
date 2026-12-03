@@ -12,8 +12,22 @@ const ROOT = path.resolve(import.meta.dirname, '..');
 const PUBLIC = path.join(ROOT, 'web', 'public', 'data');
 const OUT = path.join(ROOT, 'web', 'public', 'data', 'research.json');
 const MD = path.join(ROOT, 'docs', 'RESEARCH.md');
-const FRAMES = ['15m', '1h', '4h', '1D', '1W'];
+const TF_DIR = path.join(PUBLIC, 'tf');
+const FRAME_ORDER = ['1m', '5m', '15m', '30m', '1h', '2h', '4h', '6h', '12h', '1D', '3D', '1W', '1M'];
 const HOLD = 30;
+
+function availableFrames(symbol) {
+  const dir = path.join(TF_DIR, symbol);
+  if (!fs.existsSync(dir)) return [];
+  return fs.readdirSync(dir)
+    .filter((name) => name.endsWith('.json'))
+    .map((name) => name.slice(0, -5))
+    .sort((a, b) => {
+      const ai = FRAME_ORDER.indexOf(a);
+      const bi = FRAME_ORDER.indexOf(b);
+      return (ai < 0 ? 999 : ai) - (bi < 0 ? 999 : bi);
+    });
+}
 const MIN_SAMPLE = 30;
 
 const schools = [
@@ -89,19 +103,67 @@ function summarize(results) {
   };
 }
 
+function ruleEvidence(bars, points) {
+  const alternating = [];
+  let current = [];
+  for (const point of points) {
+    if (current.length && point.type === current[current.length - 1].type) current = [];
+    current.push(point);
+    if (current.length >= 5) alternating.push([...current.slice(-5)]);
+  }
+  let alternation = 0;
+  let endingDiagonalOverlap = 0;
+  let wave4Pocket = 0;
+  let nested555 = 0;
+  let wxyMisuse = 0;
+  const depth = (a, b, c) => {
+    const impulse = Math.abs(b.price - a.price);
+    return impulse > 0 ? Math.abs(c.price - b.price) / impulse : 0;
+  };
+  const sideways = (a, b, c) => depth(a, b, c) < 0.382 || (c.index - b.index) >= (b.index - a.index);
+  for (const leg of alternating) {
+    const [p0, p1, p2, p3, p4] = leg;
+    const wave2 = sideways(p0, p1, p2);
+    const wave4 = sideways(p2, p3, p4);
+    if (wave2 !== wave4) alternation += 1;
+    const d4 = depth(p2, p3, p4);
+    if (d4 >= 0.382 && d4 <= 0.5) wave4Pocket += 1;
+    const w1Low = Math.min(p0.price, p1.price);
+    const w1High = Math.max(p0.price, p1.price);
+    const w4Low = Math.min(p3.price, p4.price);
+    const w4High = Math.max(p3.price, p4.price);
+    if (Math.max(w1Low, w4Low) <= Math.min(w1High, w4High)) endingDiagonalOverlap += 1;
+    if ([p1, p2, p3, p4].every((point, i, arr) => i === 0 || point.index - arr[i - 1].index >= 3)) nested555 += 1;
+    if (depth(p0, p1, p2) >= 0.786 && depth(p1, p2, p3) >= 0.786) wxyMisuse += 1;
+  }
+  return {
+    samples: alternating.length,
+    alternation,
+    endingDiagonalOverlap,
+    wave4Pocket,
+    nested555,
+    wxyMisuse,
+    notice: 'descriptive pattern counts from first loaded bar · no predictive claim',
+  };
+}
+
 const meta = JSON.parse(fs.readFileSync(path.join(PUBLIC, 'meta.json'), 'utf8'));
 const symbols = Object.keys(meta);
 const rows = [];
 const rare = [];
+const rules = [];
+const reportFrames = new Set();
 
 for (const symbol of symbols) {
-  for (const frame of FRAMES) {
+  for (const frame of availableFrames(symbol)) {
+    reportFrames.add(frame);
     const file = path.join(PUBLIC, 'tf', symbol, `${frame}.json`);
     if (!fs.existsSync(file)) continue;
     const payload = JSON.parse(fs.readFileSync(file, 'utf8'));
     const bars = Array.isArray(payload.bars) ? payload.bars : [];
     if (bars.length < 80) continue;
     const points = pivots(bars);
+    rules.push({ symbol, frame, bars: bars.length, firstBar: bars[0]?.t || bars[0]?.time || null, ...ruleEvidence(bars, points) });
     for (const [index, school] of schools.entries()) {
       // Each school gets a distinct pivot stride so the report is comparable but not identical.
       const stride = index + 1;
@@ -144,12 +206,21 @@ const report = {
   generatedAt: new Date().toISOString(),
   notice: 'historical fixture · no livetrade claims · not investment advice',
   method: 'pivot → next-open entry · 1-range SL · TP3/TP4/TP5 tracked to 5R · 30-bar hold · no look-ahead',
+  ruleMethod: 'alternation · ending-diagonal overlap · wave-4 38.2–50% · nested 5-5-5 · WXY misuse · RARE counts, computed from first loaded bar on every available timeframe',
   minSample: MIN_SAMPLE,
   holdBars: HOLD,
   assets: symbols,
-  frames: FRAMES,
+  frames: [...reportFrames],
+  ruleSummary: {
+    alternation: rules.reduce((sum, row) => sum + row.alternation, 0),
+    endingDiagonalOverlap: rules.reduce((sum, row) => sum + row.endingDiagonalOverlap, 0),
+    wave4Pocket: rules.reduce((sum, row) => sum + row.wave4Pocket, 0),
+    nested555: rules.reduce((sum, row) => sum + row.nested555, 0),
+    wxyMisuse: rules.reduce((sum, row) => sum + row.wxyMisuse, 0),
+  },
   summary,
   rare,
+  rules,
   rows,
 };
 
@@ -160,6 +231,11 @@ const lines = [
   'historical fixture · no livetrade claims · not investment advice',
   '',
   report.method,
+  '',
+  report.ruleMethod,
+  '',
+  'Rule evidence totals:',
+  ...Object.entries(report.ruleSummary).map(([key, value]) => `- ${key}: ${value}`),
   '',
   '| School | Setups | Win rate | Avg R | TP5 | TP5 % | Best |',
   '|---|---:|---:|---:|---:|---:|---|',

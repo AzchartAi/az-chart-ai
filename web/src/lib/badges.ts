@@ -17,9 +17,62 @@ export interface BadgeOptions {
   rowHeight?: number;
   minGapPx?: number;
   maxVisible?: number;
+  /** Optional display-only transform. Canonical item.text is never modified. */
+  display?: (text: string) => string;
 }
 
 export interface PlacedBadge extends BadgeItem { drawnY: number }
+
+/** Arabic display label only. Never mutate BadgeItem.text — tests rely on canonical strings. */
+export function arabicDisplayLabel(text: string): string {
+  let out = String(text || '');
+  out = out
+    .replace(/\bInvalidation\b/g, 'إلغاء')
+    .replace(/\bPRZ\b/g, 'منطقة الانعكاس')
+    .replace(/\bEntry\b/g, 'دخول')
+    .replace(/\bSL\b/g, 'وقف')
+    .replace(/\bTP1\b/g, 'هدف ١')
+    .replace(/\bTP2\b/g, 'هدف ٢')
+    .replace(/\bTP3\b/g, 'هدف ٣')
+    .replace(/\bTP4\b/g, 'هدف ٤')
+    .replace(/\bTP5\b/g, 'هدف ٥')
+    .replace(/\bR \/ S\b/g, 'مخاطرة/دعم')
+    .replace(/\bR\/S\b/g, 'مخاطرة/دعم')
+    .replace(/\bHIT TP3\b/g, 'تحقق الهدف ٣')
+    .replace(/\bWave\b/g, 'موجة')
+    .replace(/\bSupply OB\b/g, 'أوامر العرض')
+    .replace(/\bDemand OB\b/g, 'أوامر الطلب')
+    .replace(/\bFVG\b/g, 'فجوة سيولة')
+    .replace(/\bEQH\b/g, 'قمم متساوية')
+    .replace(/\bEQL\b/g, 'قيعان متساوية')
+    .replace(/\bBOS\b/g, 'كسر هيكل')
+    .replace(/\bCHoCH\b/g, 'تغير هيكل')
+    .replace(/\bStrong High\b/g, 'قمة قوية')
+    .replace(/\bStrong Low\b/g, 'قاع قوي')
+    .replace(/\bRARE\b/g, 'نادر')
+    .replace(/\bSwing\b/g, 'تذبذب')
+    .replace(/\bMACD\b/g, 'ماكد')
+    .replace(/\bSQ9\b/g, 'مربع ٩')
+    .replace(/\bSun\b/g, 'الشمس')
+    .replace(/\bMoon\b/g, 'القمر')
+    .replace(/\bMercury\b/g, 'عطارد')
+    .replace(/\bVenus\b/g, 'الزهرة')
+    .replace(/\bMars\b/g, 'المريخ')
+    .replace(/\bJupiter\b/g, 'المشتري')
+    .replace(/\bSaturn\b/g, 'زحل')
+    .replace(/\bConj\b/g, 'اقتران')
+    .replace(/\bSq\b/g, 'مربع')
+    .replace(/\bTri\b/g, 'تليث')
+    .replace(/\bOpp\b/g, 'تقابل')
+    .replace(/\bRetro\b/g, 'تراجع')
+    .replace(/\bR:\b/g, 'تراجع:')
+    .replace(/\bCompleted\b/g, 'مكتمل')
+    .replace(/\bFuture\b/g, 'متوقع')
+    .replace(/\bFailure\b/g, 'فشل')
+    .replace(/\bBreak\b/g, 'كسر')
+    .replace(/\bReversal\b/g, 'انعكاس');
+  return out;
+}
 
 /**
  * Places compact badges inside the chart area with a strict 18px vertical bounding box.
@@ -52,7 +105,8 @@ export function placeBadges(ctx: CanvasRenderingContext2D, items: BadgeItem[], o
     if (slot == null) continue;
     occupied.add(slot);
     const drawnY = slot * rowHeight;
-    const textWidth = ctx.measureText(item.text).width;
+    const shown = opts.display ? opts.display(item.text) : item.text;
+    const textWidth = ctx.measureText(shown).width;
     const pillW = Math.ceil(textWidth) + 18;
     const pillH = 16;
     const edgeX = Math.max(4, opts.width - opts.axisWidth - 10 - pillW);
@@ -82,7 +136,7 @@ export function placeBadges(ctx: CanvasRenderingContext2D, items: BadgeItem[], o
     ctx.fillStyle = '#e8ecff';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ctx.fillText(item.text, x + 10, drawnY + 0.5);
+    ctx.fillText(shown, x + 10, drawnY + 0.5);
     placed.push({ ...item, drawnY });
   }
   ctx.restore();

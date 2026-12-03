@@ -115,9 +115,10 @@ Live video has no subtitles; audio download is still running. No claim of full s
 ---
 
 ## Live transcript progress
-- Source: `YbEVE9zOoNE.live.ar.json` (partial, tiny model, first 600s only at this point).
-- Quality: noisy. Confirmed topic words: scanner, currencies, opportunities, percentage/rate, gold/silver discussion.
-- Do NOT quote numbers from this partial transcript yet.
+- Source: `YbEVE9zOoNE.live.ar.json` — COMPLETE: 731 segments, last timestamp 4109s (~68.5 min).
+- Model: faster-whisper tiny, Arabic, 600s chunks, CPU int8.
+- Quality: noisy; confirmed topic words: scanner, currencies, opportunities, percentage/rate, gold/silver discussion, jobs week.
+- Do NOT quote exact numbers from this transcript; use it only for topic confirmation.
 
 ## Live frame notes (internal visual check)
 From 144p frames extracted every 5 minutes:

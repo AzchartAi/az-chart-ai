@@ -196,9 +196,27 @@ export default function CopilotOrb() {
   }, [symbol, frame]);
 
   const [chatInput, setChatInput] = useState('');
+  const [chatImage, setChatImage] = useState('');
   const [chatMessages, setChatMessages] = useState<{ role: 'user' | 'az'; text: string }[]>([
-    { role: 'az', text: 'أهلاً بك في محرك AZ. اسأل عن أي أصل، مدرسة، أو إعداد وسأفحصه لك فورًا.' },
+    { role: 'az', text: 'أهلاً بك في AZ AI Chat. اسأل عن أي أصل، مدرسة، إعداد، أو صورة شارت وسأحللها لك.' },
   ]);
+
+  const chartContext = useCallback(() => {
+    if (typeof document === 'undefined') return '';
+    const chart = document.querySelector<HTMLElement>('#chart-canvas > div[data-scan-stage]');
+    if (!chart) return '';
+    const pick = (name: string) => String(chart.getAttribute(name) || '');
+    return [
+      `symbol=${symbol}`, `frame=${frame}`,
+      `school=${pick('data-school')}`,
+      `setups=${pick('data-ai-setups')}`,
+      `elliott=${pick('data-elliott-sequences')}`,
+      `harmonics=${pick('data-harmonic-patterns')}`,
+      `liquidity=${pick('data-liquidity-pools')}`,
+      `winRate=${pick('data-school-winrate')}`,
+      `risk=${card ? `entry ${fmt(card.entry)} sl ${fmt(card.sl)} tp1 ${fmt(card.tp1)} tp3 ${fmt(card.tp3)}` : ''}`,
+    ].filter(Boolean).join(' · ');
+  }, [symbol, frame, card]);
 
   const askAZ = useCallback(async (preset?: string) => {
     const question = (preset ?? chatInput).trim();
@@ -210,8 +228,12 @@ export default function CopilotOrb() {
     let answer: string;
     let providerLabel = 'local';
     try {
+      const context = chartContext();
       const reply = await askProviders({
-        messages: [{ role: 'user', content: question }],
+        messages: [{
+          role: 'user',
+          content: `${question}${context ? `\n\n[Chart context: ${context}]` : ''}${chatImage ? '\n\n[User attached a chart image]' : ''}`,
+        }],
         proxyEndpoint,
         byokKeys: byok,
       });
@@ -223,8 +245,9 @@ export default function CopilotOrb() {
     }
     setProviderStatus(providerLabel);
     setChatMessages((messages) => [...messages, { role: 'az', text: answer }]);
+    setChatImage('');
     setBusy(false);
-  }, [chatInput, runScan, symbol, frame, byok, proxyEndpoint]);
+  }, [chatInput, chatImage, chartContext, runScan, symbol, frame, byok, proxyEndpoint]);
 
   const riskAmount = balance * Math.max(0, riskPct) / 100;
   const slDistancePct = card ? Math.abs(card.entry - card.sl) / Math.max(card.entry, 1) * 100 : 1.2;
@@ -310,7 +333,7 @@ export default function CopilotOrb() {
         className="copilot-orb copilot-fingerprint-orb"
         data-copilot-orb="true"
         data-hex-shield="removed"
-        aria-label="AZ AI Search"
+        aria-label="AZ AI Chat"
         style={{ right: pos.right, bottom: pos.bottom }}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
@@ -336,7 +359,8 @@ export default function CopilotOrb() {
       {open && (
         <section className="copilot-hub glass-3d" data-copilot-hub="true" style={{ right: Math.min(pos.right, 24), bottom: Math.min(pos.bottom + 56, 420) }}>
           <div className="copilot-hub-head">
-            <strong translate="no">AZ AI Search · محرك الذكاء</strong>
+            <strong translate="no">AZ AI Chat · محرك الذكاء</strong>
+            <span className="az-provider-status" data-provider-live="true" translate="no">{providerStatus}</span>
             <button type="button" onClick={() => setOpen(false)} aria-label="close">✕</button>
           </div>
           <div className="copilot-tool-grid">
@@ -397,6 +421,24 @@ export default function CopilotOrb() {
                   />
                   <button type="button" onClick={() => void askAZ()} disabled={busy}>{busy ? '…' : 'ابحث'}</button>
                 </div>
+                <label className="az-chat-upload" data-chat-upload="true">
+                  <span>📎 أرفق صورة شارت</span>
+                  <input
+                    type="file"
+                    accept="image/png,image/webp,image/jpeg"
+                    onChange={(event) => {
+                      const file = event.target.files?.[0];
+                      if (!file) return;
+                      const reader = new FileReader();
+                      reader.onload = () => {
+                        setChatImage(String(reader.result || ''));
+                        setChatMessages((messages) => [...messages, { role: 'user', text: `📎 ${file.name}` }]);
+                      };
+                      reader.readAsDataURL(file);
+                    }}
+                  />
+                </label>
+                {chatImage && <img className="az-generated-image" src={chatImage} alt="Attached chart" data-chat-image="true" />}
               </>
             )}
             {tool === 'scan' && (

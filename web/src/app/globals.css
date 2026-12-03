@@ -2419,6 +2419,22 @@ button[data-settings] em[data-settings-badge] {
   background: #03060c;
 }
 
+.az-chat-upload {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 9px;
+  color: #7fe3e3;
+  cursor: pointer;
+}
+.az-chat-upload input { display: none; }
+.az-chat-upload span {
+  padding: 5px 9px;
+  border-radius: 20px;
+  border: 1px solid rgba(78,216,216,.28);
+  background: rgba(78,216,216,.07);
+}
+
 .az-provider-field { display: grid; gap: 2px; font-size: 8px; color: #7fe3e3; }
 .az-provider-field input {
   min-height: 26px;

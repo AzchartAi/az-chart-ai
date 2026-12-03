@@ -23,7 +23,8 @@
     "shot:4d": "node scripts/screenshot-4d.mjs",
     "snapshot": "python3 scripts/snapshot.py",
     "snapshot:fast": "python3 scripts/snapshot.py --skip-build --skip-verify",
-    "serve": "python3 -m http.server 8080"
+    "serve": "python3 -m http.server 8080",
+    "internal": "node scripts/serve-internal.mjs"
   },
   "keywords": [
     "az-chart-ai",

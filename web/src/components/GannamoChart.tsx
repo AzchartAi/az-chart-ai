@@ -6,7 +6,7 @@ import type { Bar, Ephemeris, GplConfig } from '@/lib/gann';
 import { activeCycle, activeGplModes, anchorPrice, buildAspectLines, COLORS, cycleSpan, effectiveUnit, longitudeAt, norm360, planetValues } from '@/lib/gann';
 import type { DailyMap, MetaMap } from '@/lib/data';
 import { canUseRest, fetchOlderBars, loadBars } from '@/lib/data';
-import { placeBadges, type BadgeItem } from '@/lib/badges';
+import { arabicDisplayLabel, placeBadges, type BadgeItem } from '@/lib/badges';
 import { computeSmc, type SmcConfig } from '@/lib/smc';
 import { computeDelta, computeVolumeProfile, detectSweeps, type OrderFlowConfig } from '@/lib/orderFlow';
 import { autoAnchorPivots, buildFanRays, buildFanSeries, computeMacd, normalizeManualPivot, resolvePivot, sq9Levels, type GannConfig, type ManualPivot, type Sq9Pivot } from '@/lib/gannTools';
@@ -1813,7 +1813,7 @@ export default function GannamoChart({
         });
         schoolPastHits++;
       }
-      placeBadges(ctx, pastBadges, { width: w, height: h, axisWidth, minGapPx: 18, maxVisible: 3 });
+      placeBadges(ctx, pastBadges, { width: w, height: h, axisWidth, minGapPx: 18, maxVisible: 3, display: arabicDisplayLabel });
 
       const future = schoolPlan.futureSetup;
       if (future) {
@@ -1850,7 +1850,7 @@ export default function GannamoChart({
           });
         });
         const placedFuture = placeBadges(ctx, futureBadges, {
-          width: w, height: h, axisWidth, minGapPx: 18, maxVisible: 6,
+          width: w, height: h, axisWidth, minGapPx: 18, maxVisible: 6, display: arabicDisplayLabel,
         });
         schoolFuturePills = placedFuture.length;
 
@@ -1889,7 +1889,7 @@ export default function GannamoChart({
     const keptIds = new Set(signalBadges.slice(0, 3).map((badge) => badge.id));
     const visibleBadges = badges.filter((b) => !signalSet.has(b) || keptIds.has(b.id));
 
-    const placed = placeBadges(ctx, visibleBadges, { width: w, height: h, axisWidth, minGapPx: 18 });
+    const placed = placeBadges(ctx, visibleBadges, { width: w, height: h, axisWidth, minGapPx: 18, display: arabicDisplayLabel });
     ctx.font = '11px Tahoma, Arial';
     placedBadgesRef.current = placed.map((item, i) => {
       const pillW = Math.ceil(ctx.measureText(item.text).width) + 18;
@@ -1902,6 +1902,7 @@ export default function GannamoChart({
     root?.setAttribute('data-badges', String(placed.length));
     root?.setAttribute('data-badge-candidates', String(visibleBadges.length));
     root?.setAttribute('data-badge-texts', JSON.stringify(visibleBadges.map((b) => b.text)));
+    root?.setAttribute('data-arabic-badges', 'true');
     root?.setAttribute('data-signal-badges', String(signalBadges.length));
     root?.setAttribute('data-signal-badges-visible', String(keptIds.size));
     root?.setAttribute('data-badge-capped', String(signalBadges.length - keptIds.size));
