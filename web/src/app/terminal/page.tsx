@@ -1143,7 +1143,7 @@ export default function Page() {
           <>
             <div className="px-1 pb-1 md:px-3" data-school-performance-dock="true">
               <SchoolPerformanceCard plan={schoolPlan} onJump={onJumpSchoolSetup} />
-              <ResearchCard />
+              <ResearchCard symbol={symbol} />
             </div>
             <StrategyDock
               layers={layers}

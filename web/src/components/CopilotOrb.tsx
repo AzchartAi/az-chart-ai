@@ -8,7 +8,7 @@ import { askProviders, loadByokKeys, localDeterministicAnswer, saveByokKeys, typ
 import { generateImage } from '@/lib/imageGen';
 import { getTrades, journalStats, saveTrades as saveJournalTrades, type TradeRecord } from '@/lib/analytics';
 
-type ToolId = 'chat' | 'scan' | 'risk' | 'info' | 'explain' | 'studio' | 'providers' | 'journal' | 'social' | 'share' | 'admin';
+type ToolId = 'chat' | 'web' | 'scan' | 'risk' | 'info' | 'explain' | 'studio' | 'providers' | 'journal' | 'social' | 'share' | 'admin';
 
 interface InfoContext {
   title: string;
@@ -33,6 +33,7 @@ interface ScanCard {
 
 const TOOLS: { id: ToolId; icon: string; label: string }[] = [
   { id: 'chat', icon: '✦', label: 'بحث AZ' },
+  { id: 'web', icon: '🌐', label: 'بحث ويب' },
   { id: 'scan', icon: '🎯', label: 'القناص الفوري' },
   { id: 'risk', icon: '🛡️', label: 'حاسبة المخاطر' },
   { id: 'info', icon: 'ⓘ', label: 'شرح العنصر' },
@@ -127,6 +128,8 @@ export default function CopilotOrb() {
   const [journalDraft, setJournalDraft] = useState({
     symbol: 'btc', direction: 'long' as 'long' | 'short', entry: '', sl: '', tp: '', notes: '',
   });
+  const [webQuery, setWebQuery] = useState('');
+  const [webResults, setWebResults] = useState<{ title: string; url: string; snippet: string; source: string }[]>([]);
   const { user } = useAuth();
   const isAdmin = String(user?.role || '').toUpperCase().includes('ADMIN');
 
@@ -147,6 +150,60 @@ export default function CopilotOrb() {
     setTrades(next);
     saveJournalTrades(next);
   }, []);
+
+  const clearApiKeys = useCallback(() => {
+    setByok({});
+    saveByokKeys({});
+    setCfAccountId('');
+    setProxyEndpoint('');
+    try {
+      window.localStorage.removeItem('az-cf-account-v1');
+      window.localStorage.removeItem('az-ai-proxy-v1');
+    } catch { /* optional */ }
+    setProviderStatus('local:cleared');
+  }, []);
+
+  const runWebSearch = useCallback(async () => {
+    const query = webQuery.trim();
+    if (!query) return;
+    setBusy(true);
+    const clean = (text: string) => String(text || '').replace(/<[^>]+>/g, '').slice(0, 220);
+    try {
+      const wikiUrl = `https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(query)}&format=json&origin=*&srlimit=4`;
+      const ddgUrl = `https://api.duckduckgo.com/?q=${encodeURIComponent(query)}&format=json&no_html=1&skip_disambig=1`;
+      const [wiki, ddg] = await Promise.allSettled([
+        fetch(wikiUrl).then((res) => res.json()),
+        fetch(ddgUrl).then((res) => res.json()),
+      ]);
+      const rows: { title: string; url: string; snippet: string; source: string }[] = [];
+      if (wiki.status === 'fulfilled' && Array.isArray(wiki.value?.query?.search)) {
+        for (const item of wiki.value.query.search) {
+          rows.push({
+            title: String(item.title || ''),
+            url: `https://en.wikipedia.org/wiki/${encodeURIComponent(String(item.title || '').replace(/ /g, '_'))}`,
+            snippet: clean(item.snippet),
+            source: 'Wikipedia',
+          });
+        }
+      }
+      if (ddg.status === 'fulfilled') {
+        const data = ddg.value || {};
+        if (data.AbstractText && data.AbstractURL) {
+          rows.unshift({ title: String(data.Heading || query), url: String(data.AbstractURL), snippet: clean(data.AbstractText), source: 'DuckDuckGo' });
+        }
+        for (const topic of (Array.isArray(data.RelatedTopics) ? data.RelatedTopics : []).slice(0, 3)) {
+          if (topic?.FirstURL && topic?.Text) {
+            rows.push({ title: clean(topic.Text).split(' - ')[0], url: String(topic.FirstURL), snippet: clean(topic.Text), source: 'DuckDuckGo' });
+          }
+        }
+      }
+      setWebResults(rows.slice(0, 8));
+    } catch {
+      setWebResults([{ title: 'بحث غير متاح', url: '', snippet: 'ما قدرتش أوصل لمصدر البحث.', source: 'error' }]);
+    } finally {
+      setBusy(false);
+    }
+  }, [webQuery]);
 
   useEffect(() => {
     const onInfo = (event: Event) => {
@@ -478,6 +535,28 @@ export default function CopilotOrb() {
                 {generatedImage && <img className="az-generated-image" src={generatedImage} alt="AZ generated preview" data-generated-image="true" />}
               </>
             )}
+            {tool === 'web' && (
+              <>
+                <div className="az-settings-head">
+                  <b>بحث ويب</b>
+                  <span>مصادر عامة: Wikipedia + DuckDuckGo · مستقل عن «بحث AZ» اللي بيقرأ الشارت</span>
+                </div>
+                <div className="copilot-row">
+                  <input aria-label="بحث ويب" value={webQuery} onChange={(e) => setWebQuery(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') void runWebSearch(); }} placeholder="دور على موضوع أو مصطلح..." translate="no" />
+                  <button type="button" onClick={() => void runWebSearch()} disabled={busy}>{busy ? '…' : 'ابحث'}</button>
+                </div>
+                <div className="az-web-results" data-web-results="true">
+                  {webResults.length === 0 && <small>اكتب كلمة وابحث. النتائج للتعليم فقط، مش توصية تداول.</small>}
+                  {webResults.map((row, index) => (
+                    <div className="az-web-item" key={`${row.url}-${index}`}>
+                      <span>{row.source}</span>
+                      {row.url ? <a href={row.url} target="_blank" rel="noreferrer">{row.title}</a> : <b>{row.title}</b>}
+                      <small>{row.snippet}</small>
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
             {tool === 'scan' && (
               <>
                 <div className="copilot-row">
@@ -618,7 +697,10 @@ export default function CopilotOrb() {
                     </label>
                   </section>
                 </div>
-                <p className="az-provider-note">مفيش مفتاح؟ الشات هيشتغل بالوضع المحلي. المفاتيح بتتخزن على جهازك فقط.</p>
+                <div className="az-provider-actions">
+                  <button type="button" className="copilot-action az-danger-action" data-clear-api-keys="true" onClick={clearApiKeys}>🗑️ مسح كل المفاتيح من الجهاز</button>
+                </div>
+                <p className="az-provider-note">مفيش مفتاح؟ الشات هيشتغل بالوضع المحلي. المفاتيح بتتخزن على جهازك فقط. لمسحها نهائيًا من حساب المزود، اعمل Revoke من موقع المزود كمان.</p>
                 <div className="az-provider-status" data-provider-status="true" translate="no">{providerStatus}</div>
               </>
             )}

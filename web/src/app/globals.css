@@ -2473,8 +2473,21 @@ button[data-settings] em[data-settings-badge] {
   color: #e2e8f0;
   font-size: 9px;
 }
+.az-provider-actions { display: flex; justify-content: flex-end; }
+.az-danger-action { border-color: rgba(248,113,113,.35) !important; color: #fca5a5 !important; }
 .az-provider-note { color: #64748b; font-size: 8px; line-height: 1.5; }
 .az-provider-status { color: #f2d08a; font-size: 8px; font-family: ui-monospace, monospace; }
+
+.az-web-results { display: grid; gap: 5px; max-height: 200px; overflow-y: auto; }
+.az-web-item {
+  display: grid; gap: 2px; padding: 6px; border-radius: 9px;
+  border: 1px solid rgba(148,163,184,.16); background: rgba(148,163,184,.04);
+}
+.az-web-item > span { color: #7fe3e3; font-size: 7px; }
+.az-web-item a { color: #FDE68A; font-size: 9px; text-decoration: underline; }
+.az-web-item b { color: #FDE68A; font-size: 9px; }
+.az-web-item small { color: #94A3B8; font-size: 8px; line-height: 1.4; }
+.az-web-results > small { color: #64748b; font-size: 8px; }
 
 .az-journal-head { display: grid; gap: 2px; }
 .az-journal-head b { color: #FDE68A; font-size: 11px; }

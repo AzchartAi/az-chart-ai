@@ -5,7 +5,10 @@ import type { ChangeEvent, FormEvent } from 'react';
 import {
   disciplineScore,
   exportWorkspace,
+  getTrades,
   journalStats,
+  saveTrades,
+  type TradeRecord,
   importWorkspace,
   marketSession,
   setAlertPref,
@@ -187,6 +190,31 @@ export default function AccountPage() {
     ? Math.round((analytics.replay.wins / analytics.replay.sessions) * 100)
     : 0;
   const journal = journalStats(analytics.journal);
+  const [demoMessage, setDemoMessage] = useState('');
+
+  const runDemoExecution = useCallback(async () => {
+    if (user?.role !== 'VIP DEMO') return;
+    try {
+      const response = await fetch(`${process.env.NEXT_PUBLIC_BASE_PATH || '/app-next'}/data/meta.json`, { cache: 'no-store' });
+      const meta = response.ok ? await response.json() : null;
+      const last = Number(meta?.btc?.last) || 61093.81;
+      const trade: TradeRecord = {
+        id: `${Date.now()}`,
+        symbol: 'BTC',
+        direction: 'short',
+        entry: last,
+        sl: last * 1.028,
+        tp: last * 0.973,
+        result: 'open',
+        notes: 'تنفيذ تجريبي من الحساب · محاكاة فقط · لا أوامر بروكر',
+        date: new Date().toISOString(),
+      };
+      saveTrades([trade, ...getTrades()]);
+      setDemoMessage('تم تسجيل صفقة محاكاة في سجل الصفقات. مفيش أمر اتبعت لأي بروكر.');
+    } catch {
+      setDemoMessage('تعذّر تحميل السعر التجريبي. جرّب تاني.');
+    }
+  }, [user?.role]);
 
   const handleSignOut = useCallback(() => {
     signOut();
@@ -355,6 +383,16 @@ export default function AccountPage() {
                 <span translate="no">{journal.winRate}%</span> · {t('stats.journalHint')}
               </small>
             </article>
+            {user?.role === 'VIP DEMO' && (
+              <article className="account-stat four-d-card" data-account-demo-execute="true">
+                <span className="block text-[10px] text-slate-400" translate="no">تنفيذ تجريبي</span>
+                <button type="button" onClick={() => void runDemoExecution()} className="four-d-button mt-2 px-3 py-2 text-[11px] font-bold text-amber-200" translate="no">
+                  ⚡ سجّل صفقة محاكاة
+                </button>
+                <small className="mt-1 block text-[10px] text-slate-500" translate="no">حساب تجريبي فقط · لا أوامر بروكر</small>
+                {demoMessage && <p className="mt-1 text-[9px] text-emerald-300" role="status" translate="no">{demoMessage}</p>}
+              </article>
+            )}
           </div>
         </section>
 

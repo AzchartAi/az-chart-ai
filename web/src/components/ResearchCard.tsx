@@ -4,6 +4,8 @@ import { useEffect, useState } from 'react';
 import { journalStats, useAnalytics } from '@/lib/analytics';
 
 interface ResearchRow {
+  symbol?: string;
+  frame?: string;
   school: string;
   label: string;
   setups: number;
@@ -20,13 +22,15 @@ interface Report {
   method: string;
   summary: ResearchRow[];
   rare: { symbol: string; frame: string; school: string; observed: number; tag: string }[];
+  rows?: ResearchRow[];
 }
 
 const BASE = process.env.NEXT_PUBLIC_BASE_PATH || '/app-next';
 
 /** Historical research summary. Always labelled fixture + not advice. */
-export default function ResearchCard() {
+export default function ResearchCard({ symbol }: { symbol?: string } = {}) {
   const [report, setReport] = useState<Report | null>(null);
+  const [showAllFrames, setShowAllFrames] = useState(false);
   const analytics = useAnalytics();
   const mine = journalStats(analytics.journal);
   useEffect(() => {
@@ -40,6 +44,13 @@ export default function ResearchCard() {
 
   if (!report) return null;
   const top = report.summary.slice().sort((a, b) => b.winRate - a.winRate)[0];
+  const IMPORTANT = ['15m', '1h', '4h', '1D', '1W'];
+  const scoped = (report.rows || []).filter((row) => !symbol || row.symbol === symbol);
+  const similar = scoped
+    .filter((row) => showAllFrames || IMPORTANT.includes(row.frame || ''))
+    .slice()
+    .sort((a, b) => b.winRate - a.winRate)
+    .slice(0, 6);
   return (
     <section className="research-card four-d-card rounded-xl border border-line bg-panel/80 p-2.5" data-research-card="true">
       <div className="mb-1.5 flex items-center justify-between gap-2">
@@ -55,6 +66,27 @@ export default function ResearchCard() {
             <span className="text-gold" data-tp5-rate="true" translate="no">TP5 {top.tp5Rate}% · {top.tp5Observed}</span>
           )}
           <span className="text-slate-500">{top.best ? `${top.best.symbol} ${top.best.frame}` : ''}</span>
+        </div>
+      )}
+      {similar.length > 0 && (
+        <div className="mt-1.5 border-t border-line/60 pt-1.5" data-similar-setups="true">
+          <div className="mb-1 flex items-center justify-between gap-2">
+            <span className="text-[9px] font-bold text-gold" translate="no">شبه الصفقات · {symbol?.toUpperCase() || 'كل الأصول'}</span>
+            <button type="button" className="text-[8px] text-slate-400 underline" onClick={() => setShowAllFrames((v) => !v)} translate="no">
+              {showAllFrames ? 'فريمات مهمة' : 'كل الفريمات'}
+            </button>
+          </div>
+          <div className="grid grid-cols-[32px_1fr_38px_38px] gap-1 text-[8px] text-slate-400" translate="no">
+            <span className="text-slate-500">F</span><span className="text-slate-500">School</span><span className="text-slate-500">Win</span><span className="text-slate-500">R</span>
+            {similar.map((row, index) => (
+              <div key={`${row.symbol}-${row.frame}-${row.school}-${index}`} className="col-span-4 grid grid-cols-[32px_1fr_38px_38px] gap-1 border-t border-line/40 py-0.5">
+                <span className="text-gold">{row.frame}</span>
+                <span className="truncate">{row.label || row.school}</span>
+                <span className={row.winRate >= 50 ? 'text-emerald-400' : 'text-rose-300'}>{row.winRate}%</span>
+                <span>{row.avgR}R</span>
+              </div>
+            ))}
+          </div>
         </div>
       )}
       <div className="mt-1.5 flex flex-wrap gap-2 border-t border-line/60 pt-1.5 text-[8px] text-slate-400" data-personal-journal="true" translate="no">

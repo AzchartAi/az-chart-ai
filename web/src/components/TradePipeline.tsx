@@ -5,7 +5,7 @@ import { useState } from 'react';
 const STAGES = [
   { id: 'analyze', title: 'تحليل', caption: '5 مدارس + 3 وحدات مؤسسية', glyph: '⌁' },
   { id: 'confluence', title: 'توافق', caption: '75%–99% توافق ذكي', glyph: '✦' },
-  { id: 'execute', title: 'تنفيذ', caption: 'Webhook + محاكاة $100K', glyph: '➜' },
+  { id: 'execute', title: 'تسجيل / محاكاة', caption: 'تسجيل يدوي + محاكاة $100K · لا أوامر بروكر', glyph: '➜' },
 ] as const;
 
 export default function TradePipeline() {
@@ -15,7 +15,7 @@ export default function TradePipeline() {
     <section className="trade-pipeline four-d-card" data-trade-pipeline dir="rtl">
       <div className="pipeline-head">
         <p className="orbital-kicker">خط أنابيب الصفقة</p>
-        <h2>تحليل ← توافق ← تنفيذ</h2>
+        <h2>تحليل ← توافق ← تسجيل / محاكاة</h2>
       </div>
       <div className="pipeline-track">
         {STAGES.map((stage, index) => (
