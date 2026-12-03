@@ -5,13 +5,14 @@
 ## الطريقتان
 
 ### ١) BYOK — الأسهل، مفاتيحك على جهازك فقط
-1. افتح `AZ AI Chat` من الزر الذهبي → تبويب **Providers** (أيقونة المقابس).
+1. افتح `AZ AI Chat` من الزر الذهبي → **Vault** (لحساب المسؤول فقط) → **إعدادات المزودين**.
+   تبويب المزودين مش ظاهر للمستخدم العادي.
 2. أدخل واحدًا أو أكثر:
    - `cloudflare`: API Token + `Cloudflare Account ID`.
    - `groq`: API key من https://console.groq.com/keys.
    - `openrouter`: API key من https://openrouter.ai/keys.
 3. اترك **Proxy Endpoint** فارغًا.
-4. اكتب سؤالًا في الشات. حالة المزود هتظهر زي `cloudflare:@cf/openai/gpt-oss-20b`.
+4. اكتب سؤالًا في الشات. المستخدم العادي هيشوف «private · محلي» فقط، والمسؤول يشوف حالة المزود زي `cloudflare:@cf/openai/gpt-oss-20b` داخل Vault.
 
 المفاتيح بتتخزن في `localStorage` على جهازك فقط (`az-ai-byok-v1`, `az-cf-account-v1`). مفيش مفتاح يتبعت للمشروع أو يتحفظ في Git.
 

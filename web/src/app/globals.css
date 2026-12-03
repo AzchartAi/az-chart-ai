@@ -2435,6 +2435,18 @@ button[data-settings] em[data-settings-badge] {
   background: rgba(78,216,216,.07);
 }
 
+.az-provider-back { display: grid; gap: 4px; margin-bottom: 8px; }
+.az-provider-back button {
+  justify-self: start;
+  border: 1px solid rgba(245,192,66,.4);
+  background: rgba(245,192,66,.08);
+  color: #FDE68A;
+  border-radius: 8px;
+  padding: 5px 9px;
+  font-size: 9px;
+  cursor: pointer;
+}
+.az-provider-back small { color: #94A3B8; font-size: 8px; }
 .az-provider-field { display: grid; gap: 2px; font-size: 8px; color: #7fe3e3; }
 .az-provider-field input {
   min-height: 26px;

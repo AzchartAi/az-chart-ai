@@ -36,7 +36,6 @@ const TOOLS: { id: ToolId; icon: string; label: string }[] = [
   { id: 'info', icon: 'ⓘ', label: 'شرح العنصر' },
   { id: 'explain', icon: '🧠', label: 'مُفسِّر المدارس' },
   { id: 'studio', icon: '🎨', label: 'استوديو المظهر' },
-  { id: 'providers', icon: '🔌', label: 'مصادر الذكاء' },
   { id: 'social', icon: '📣', label: 'صانع المحتوى' },
   { id: 'share', icon: '🔗', label: 'المشاركة الذكية' },
 ];
@@ -226,6 +225,23 @@ export default function CopilotOrb() {
     setChatMessages((messages) => [...messages, { role: 'user', text: question }]);
     setChatInput('');
     setBusy(true);
+    if (/ولّد|ولد|اصنع|صورة|image|generate/i.test(question)) {
+      try {
+        const url = await generateImage({
+          prompt: question.replace(/^(ولّد|ولد|اصنع|ارسم)\s*(صورة|image)?\s*/i, '') || imagePrompt,
+          proxyEndpoint,
+          cfAccountId,
+          cfToken: String(byok.cloudflare || ''),
+        });
+        setGeneratedImage(url);
+        setProviderStatus(isAdmin ? 'cloudflare:flux-1-schnell' : 'private · محلي');
+        setChatMessages((messages) => [...messages, { role: 'az', text: 'تم توليد الصورة. صورة فقط، بدون فيديو أو علامة مائية.' }]);
+      } catch {
+        setChatMessages((messages) => [...messages, { role: 'az', text: 'التوليد غير مهيأ الآن. استخدم تبويب المزودين في Vault أو Proxy Endpoint.' }]);
+      }
+      setBusy(false);
+      return;
+    }
     const result = await runScan();
     let answer: string;
     let providerLabel = 'local';
@@ -250,7 +266,7 @@ export default function CopilotOrb() {
     setChatMessages((messages) => [...messages, { role: 'az', text: answer }]);
     setChatImage('');
     setBusy(false);
-  }, [chatInput, chatImage, chartContext, runScan, symbol, frame, byok, cfAccountId, proxyEndpoint]);
+  }, [chatInput, chatImage, imagePrompt, chartContext, runScan, symbol, frame, byok, cfAccountId, proxyEndpoint, isAdmin]);
 
   const riskAmount = balance * Math.max(0, riskPct) / 100;
   const slDistancePct = card ? Math.abs(card.entry - card.sl) / Math.max(card.entry, 1) * 100 : 1.2;
@@ -363,7 +379,7 @@ export default function CopilotOrb() {
         <section className="copilot-hub glass-3d" data-copilot-hub="true" style={{ right: Math.min(pos.right, 24), bottom: Math.min(pos.bottom + 56, 420) }}>
           <div className="copilot-hub-head">
             <strong translate="no">AZ AI Chat · محرك الذكاء</strong>
-            <span className="az-provider-status" data-provider-live="true" translate="no">{providerStatus}</span>
+            <span className="az-provider-status" data-provider-live="true" translate="no">{isAdmin ? providerStatus : 'private · محلي'}</span>
             <button type="button" onClick={() => setOpen(false)} aria-label="close">✕</button>
           </div>
           <div className="copilot-tool-grid">
@@ -403,7 +419,7 @@ export default function CopilotOrb() {
                   ))}
                 </div>
                 <div className="az-quick-prompts" data-az-quick-prompts="true">
-                  {['حلل الشارت', 'قارن المدارس', 'النماذج النادرة', 'إحصائيات BTC', 'ما معنى R؟', 'إزاي بنحسب TP؟', 'ما معنى R/S؟'].map((prompt) => (
+                  {['حلل الشارت', 'قارن المدارس', 'النماذج النادرة', 'إحصائيات BTC', 'ما معنى R؟', 'إزاي بنحسب TP؟', 'ما معنى R/S؟', 'ولّد صورة بصمة ذهبية'].map((prompt) => (
                     <button
                       key={prompt}
                       type="button"
@@ -442,6 +458,7 @@ export default function CopilotOrb() {
                   />
                 </label>
                 {chatImage && <img className="az-generated-image" src={chatImage} alt="Attached chart" data-chat-image="true" />}
+                {generatedImage && <img className="az-generated-image" src={generatedImage} alt="AZ generated preview" data-generated-image="true" />}
               </>
             )}
             {tool === 'scan' && (
@@ -541,8 +558,12 @@ export default function CopilotOrb() {
                 {generatedImage && <img className="az-generated-image" src={generatedImage} alt="AZ generated preview" data-generated-image="true" />}
               </>
             )}
-            {tool === 'providers' && (
+            {tool === 'providers' && isAdmin && (
               <>
+                <div className="az-provider-back">
+                  <button type="button" onClick={() => setTool('admin')}>← رجوع للـ Vault</button>
+                  <small>خاص بالمطور فقط · مش ظاهر للمستخدم</small>
+                </div>
                 <label className="az-provider-field">
                   <span>Proxy Endpoint</span>
                   <input
@@ -613,7 +634,10 @@ export default function CopilotOrb() {
             {tool === 'admin' && isAdmin && (
               <div className="copilot-decision" data-admin-vault="true">
                 <b translate="no">PRIVATE ADMIN VAULT</b>
-                <p>مساحة معزولة لحساب المسؤول فقط. التحقق النهائي يتم على الخادم عند ربط بوابة الدفع.</p>
+                <p>مساحة معزولة لحساب المسؤول فقط. هنا تتجمع مصادر البحث والتوليد بعيدًا عن واجهة المستخدم.</p>
+                <button type="button" className="copilot-action" onClick={() => setTool('providers')}>
+                  🔌 إعدادات المزودين · Groq / Cloudflare / OpenRouter
+                </button>
                 <span translate="no">SCOPE: ADMIN · ISOLATED</span>
               </div>
             )}
