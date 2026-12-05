@@ -1359,12 +1359,6 @@ export default function Page() {
                 <button type="button" data-deck-action="customize" onClick={() => setCustomizeOpen(true)} className="flex min-h-9 flex-1 items-center justify-center gap-1 rounded-lg border border-line bg-card/80 px-2 text-[10px] font-bold text-slate-200">
                   ⚙ {lang === 'en' ? 'Customize' : 'تخصيص'}
                 </button>
-                <button type="button" data-deck-action="watchlist" onClick={() => navigate('watchlists')} className="flex min-h-9 flex-1 items-center justify-center gap-1 rounded-lg border border-line bg-card/80 px-2 text-[10px] font-bold text-slate-200">
-                  ★ {t('nav.watchlists')}
-                </button>
-                <button type="button" data-deck-action="analysis" onClick={() => setAnalysisBoardOpen(true)} className="flex min-h-9 flex-1 items-center justify-center gap-1 rounded-lg border border-line bg-card/80 px-2 text-[10px] font-bold text-slate-200">
-                  ✦ {t('nav.analysis')}
-                </button>
               </div>
             </div>
           </div>

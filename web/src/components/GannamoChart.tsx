@@ -1181,11 +1181,15 @@ export default function GannamoChart({
     };
 
     // Full-history level ladder: all conditions recompute from the loaded series + live price.
-    const ladderRows = ladder.levels.filter((level) => Math.abs(level.distancePct) < 60).slice(0, 16);
+    const ladderRows = ladder.levels
+      .filter((level) => Math.abs(level.distancePct) < 60)
+      .sort((a, b) => Math.abs(a.distancePct) - Math.abs(b.distancePct))
+      .slice(0, 8);
     ctx.save();
     ctx.font = '9px Tahoma, Arial';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
+    let lastLabelY = -999;
     for (const level of ladderRows) {
       const y = yOf(level.price);
       if (y == null || y < 0 || y > h) continue;
@@ -1201,7 +1205,11 @@ export default function GannamoChart({
       ctx.setLineDash([]);
       ctx.globalAlpha = focused ? 1 : 0.65;
       ctx.fillStyle = level.color;
-      ctx.fillText(`${level.frame} ${level.label}`, 4, y - 6);
+      // De-overlap: skip labels that would collide with the previous one.
+      if (Math.abs(y - lastLabelY) >= 12) {
+        ctx.fillText(`${level.frame} ${level.label}`, 4, y - 6);
+        lastLabelY = y;
+      }
       ctx.globalAlpha = 1;
     }
     ctx.restore();
@@ -1562,11 +1570,16 @@ export default function GannamoChart({
     }
 
     if (autoScan?.signals?.length) {
+      const lastPrice = displayBars[displayBars.length - 1]?.c ?? last?.c ?? 0;
       const sameSymbol = autoScan.signals.filter((signal) => signal.symbol === symbol);
-      const signals = (sameSymbol.length ? sameSymbol : autoScan.signals).slice(0, 8);
+      // Hide stale scan signals far from the live chart price (old AI LINK pills).
+      const relevant = (sameSymbol.length ? sameSymbol : autoScan.signals)
+        .filter((signal) => lastPrice > 0 && Math.abs(signal.price - lastPrice) / lastPrice <= 0.05)
+        .sort((a, b) => b.probability - a.probability)
+        .slice(0, 3);
+      const signals = relevant;
       const lastX = xOf(displayBars.length - 1) ?? w - axisWidth - 120;
       const gap = Math.max(40, (w - axisWidth - lastX) * 0.8);
-      const lastPrice = displayBars[displayBars.length - 1]?.c ?? last?.c ?? 0;
       const lastPriceY = yOf(lastPrice);
       const goldGradient = ctx.createLinearGradient(Math.max(0, lastX), 0, Math.max(0, w - axisWidth), 0);
       goldGradient.addColorStop(0, 'rgba(250,204,21,.95)');
@@ -1862,7 +1875,7 @@ export default function GannamoChart({
           });
         });
         const placedFuture = placeBadges(ctx, futureBadges, {
-          width: w, height: h, axisWidth, minGapPx: 18, maxVisible: 6, display: arabicDisplayLabel,
+          width: w, height: h, axisWidth, minGapPx: 18, maxVisible: 8, display: arabicDisplayLabel,
         });
         schoolFuturePills = placedFuture.length;
 
