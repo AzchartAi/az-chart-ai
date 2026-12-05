@@ -1,22 +1,42 @@
 import type { AutoScanResult, ScanSchool } from '@/lib/autoScan';
 import type { BarLite, MarketContextResult, MarketSeries } from '@/lib/marketContext';
 import { SCHOOL_FAMILIES, SCHOOL_IDS, schoolById, type SchoolId } from '@/lib/schools';
+import {
+  atr,
+  buildTradePlan,
+  evaluatePlan,
+  fusePlans,
+  lastSwing,
+  patternStats,
+  summarise,
+  swings,
+  type Direction,
+  type FusionResult,
+  type PatternStat,
+  type TradePlan,
+  type TradeTarget,
+} from '@/lib/tradePlan';
 
-export interface SchoolSetup {
-  id: string;
-  anchorIndex: number;
-  anchorTime: number;
-  direction: 'long' | 'short';
+export type { PatternStat, TradeTarget, TradePlan, FusionResult };
+
+/** A trade plan plus its backtest outcome. Keeps the legacy TP1/TP2/TP3 fields. */
+export interface SchoolSetup extends TradePlan {
+  /** Pattern label shown in the UI. */
   label: string;
-  entry: number;
-  sl: number;
+  /** Compatibility aliases used by older widgets. */
   tp1: number;
   tp2: number;
   tp3: number;
+  /** Nearest historical structure levels around the trade. */
   rLevels: number[];
-  confidence: number;
   completed: boolean;
+  hitTp1: boolean;
+  hitTp2: boolean;
   hitTp3: boolean;
+  /** True when this historical setup reached the opposing swing (full leg). */
+  reachedLeg: boolean;
+  targetsHit: number;
+  rMultiple: number;
 }
 
 export interface SchoolFrameStat {
@@ -37,13 +57,125 @@ export interface SchoolPlan {
   completed: number;
   wins: number;
   winRate: number;
+  winRateTp2: number;
+  winRateTp3: number;
+  /** Measured hit-rate (%) per target level TP1..TPn. */
+  levelRates: number[];
+  /** % reaching the opposing swing (full leg) before the stop. */
+  legRate: number;
+  /** Median max favourable excursion in R (peak-to-trough capture). */
+  medianMfeR: number;
   profitFactor: number;
+  expectancy: number;
+  avgRr: number;
   dominantPattern: string;
   byFrame: SchoolFrameStat[];
   pastSetups: SchoolSetup[];
   futureSetup: SchoolSetup | null;
+  /** True when the future setup's pattern clears the >=75% historical gate. */
+  futureQualified: boolean;
+  patterns: PatternStat[];
+  qualifiedPatterns: PatternStat[];
   dataSource: string;
+  /** Present on the fused Omni plan: the seven per-school plans it combines. */
+  members?: SchoolPlan[];
 }
+
+export interface FusedPlan {
+  result: FusionResult | null;
+  plans: SchoolPlan[];
+  qualified: boolean;
+  /** Synthetic plan used to draw the consensus on the chart. */
+  combined: SchoolPlan | null;
+  /** Per-school plans to display separately (expanded when Omni is selected). */
+  members: SchoolPlan[];
+}
+
+/** Build the chart-facing future setup from a fusion result. */
+function fusionSetup(
+  fused: FusionResult,
+  plans: SchoolPlan[],
+  fallback: SchoolSetup | null,
+  label: string,
+): SchoolSetup | null {
+  const winner = plans.find((plan) => plan.futureSetup)?.futureSetup ?? fallback;
+  if (!winner) return null;
+  const targets: TradeTarget[] = fused.targets.map((target) => ({
+    label: target.label,
+    price: target.price,
+    rr: target.rr,
+    source: 'structure' as const,
+    strength: target.strength,
+    schools: target.schools,
+  }));
+  return {
+    ...winner,
+    id: 'combined-fused-future',
+    direction: fused.direction ?? winner.direction,
+    entry: fused.entry,
+    sl: fused.sl,
+    risk: fused.risk,
+    riskPct: fused.riskPct,
+    targets,
+    rr: targets.length ? targets[targets.length - 1].rr : winner.rr,
+    tp1: targets[0]?.price ?? winner.tp1,
+    tp2: targets[1]?.price ?? winner.tp2,
+    tp3: targets[2]?.price ?? winner.tp3,
+    rLevels: targets.map((target) => target.price),
+    confidence: fused.confidence,
+    reason: fused.reason,
+    pattern: label,
+    label,
+  };
+}
+
+/** Aggregate several school plans into one consensus plan (statistics + future trade). */
+function combinePlans(
+  plans: SchoolPlan[],
+  symbol: string,
+  frame: string,
+  fused: FusionResult | null,
+): SchoolPlan {
+  const base = emptyPlan('omni', symbol, frame);
+  const usable = plans.filter((plan) => plan.totalSetups > 0);
+  if (!usable.length) return base;
+  const completed = usable.reduce((sum, plan) => sum + plan.completed, 0) || 1;
+  base.totalSetups = usable.reduce((sum, plan) => sum + plan.totalSetups, 0);
+  base.completed = usable.reduce((sum, plan) => sum + plan.completed, 0);
+  base.wins = usable.reduce((sum, plan) => sum + plan.wins, 0);
+  base.scannedBars = usable.reduce((sum, plan) => sum + plan.scannedBars, 0);
+  base.framesScanned = [...new Set(usable.flatMap((plan) => plan.framesScanned))];
+  base.winRate = Math.round((base.wins / completed) * 100);
+  base.winRateTp2 = Math.round(usable.reduce((sum, plan) => sum + plan.winRateTp2 * plan.completed, 0) / completed);
+  base.winRateTp3 = Math.round(usable.reduce((sum, plan) => sum + plan.winRateTp3 * plan.completed, 0) / completed);
+  base.levelRates = [0, 1, 2, 3, 4].map((lvl) => Math.round(
+    usable.reduce((sum, plan) => sum + (plan.levelRates[lvl] ?? 0) * plan.completed, 0) / completed,
+  ));
+  base.legRate = Math.round(usable.reduce((sum, plan) => sum + plan.legRate * plan.completed, 0) / completed);
+  base.medianMfeR = Math.round((usable.reduce((sum, plan) => sum + plan.medianMfeR * plan.completed, 0) / completed) * 100) / 100;
+  base.profitFactor = Math.round((usable.reduce((sum, plan) => sum + plan.profitFactor, 0) / usable.length) * 100) / 100;
+  base.expectancy = Math.round((usable.reduce((sum, plan) => sum + plan.expectancy, 0) / usable.length) * 100) / 100;
+  base.avgRr = Math.round((usable.reduce((sum, plan) => sum + plan.avgRr, 0) / usable.length) * 100) / 100;
+  base.byFrame = usable.flatMap((plan) => plan.byFrame);
+  base.patterns = usable.flatMap((plan) => plan.patterns).sort((a, b) => {
+    if (a.qualified !== b.qualified) return a.qualified ? -1 : 1;
+    return b.winRate - a.winRate || b.samples - a.samples;
+  });
+  base.qualifiedPatterns = base.patterns.filter((pattern) => pattern.qualified);
+  base.pastSetups = usable.flatMap((plan) => plan.pastSetups).slice(-8);
+  base.dominantPattern = base.qualifiedPatterns[0]?.label ?? base.patterns[0]?.label ?? PATTERN_NAMES.omni[0];
+  base.futureSetup = fused
+    ? fusionSetup(fused, plans, null, base.qualifiedPatterns[0]?.label ?? base.dominantPattern)
+    : usable.find((plan) => plan.futureSetup)?.futureSetup ?? null;
+  base.futureQualified = Boolean(base.qualifiedPatterns.length);
+  base.members = plans;
+  return base;
+}
+
+/** Minimum completed samples before a pattern is allowed to project live. */
+export const QUALIFY_MIN_SAMPLES = 30;
+/** Historical win-rate gate requested by the product owner. */
+export const QUALIFY_THRESHOLD = 75;
 
 const SCAN_MAP: Record<SchoolId, ScanSchool[]> = {
   gann: ['gann'],
@@ -74,44 +206,6 @@ function normFrame(value: string): string {
   return String(value || '').trim().toLowerCase().replace(/\s+/g, '');
 }
 
-function barTime(bar: BarLite): number {
-  if (typeof bar.ts === 'number' && Number.isFinite(bar.ts)) return bar.ts > 1e12 ? Math.floor(bar.ts / 1000) : Math.floor(bar.ts);
-  if (typeof bar.t === 'number' && Number.isFinite(bar.t)) return bar.t > 1e12 ? Math.floor(bar.t / 1000) : Math.floor(bar.t);
-  const parsed = Date.parse(String(bar.t ?? ''));
-  return Number.isFinite(parsed) ? Math.floor(parsed / 1000) : 0;
-}
-
-function atr(bars: BarLite[], end: number, length = 14): number {
-  const start = Math.max(0, end - length);
-  let sum = 0;
-  let count = 0;
-  for (let i = start + 1; i <= end; i++) {
-    const bar = bars[i];
-    const prev = bars[i - 1];
-    if (!bar || !prev) continue;
-    sum += Math.max(bar.h - bar.l, Math.abs(bar.h - prev.c), Math.abs(bar.l - prev.c));
-    count++;
-  }
-  return count ? sum / count : Math.max(0.000001, (bars[end]?.c || 1) * 0.004);
-}
-
-function pivots(bars: BarLite[], left = 2, right = 2): { index: number; type: 'high' | 'low'; price: number }[] {
-  const result: { index: number; type: 'high' | 'low'; price: number }[] = [];
-  for (let i = left; i < bars.length - right; i++) {
-    const bar = bars[i];
-    let high = true;
-    let low = true;
-    for (let j = i - left; j <= i + right; j++) {
-      if (j === i || !bars[j]) continue;
-      if (bars[j].h >= bar.h) high = false;
-      if (bars[j].l <= bar.l) low = false;
-    }
-    if (high) result.push({ index: i, type: 'high', price: bar.h });
-    else if (low) result.push({ index: i, type: 'low', price: bar.l });
-  }
-  return result;
-}
-
 function ema(bars: BarLite[], period: number): number[] {
   const out: number[] = [];
   const k = 2 / (period + 1);
@@ -123,83 +217,59 @@ function ema(bars: BarLite[], period: number): number[] {
   return out;
 }
 
-function buildSetup(
-  school: SchoolId,
-  frame: string,
-  bars: BarLite[],
-  index: number,
-  direction: 'long' | 'short',
-  patternIndex: number,
-  confidence: number,
-): SchoolSetup {
-  const base = finite(bars[index]?.c, 0);
-  const range = Math.max(atr(bars, index), base * 0.002);
-  const entry = base;
-  const sl = direction === 'long' ? entry - range * 1.2 : entry + range * 1.2;
-  const tp1 = direction === 'long' ? entry + range * 1 : entry - range * 1;
-  const tp2 = direction === 'long' ? entry + range * 2 : entry - range * 2;
-  const tp3 = direction === 'long' ? entry + range * 3 : entry - range * 3;
-  const levels = pivots(bars.slice(Math.max(0, index - 80), index + 1), 1, 1)
-    .slice(-5)
-    .map((pivot) => pivot.price);
-  return {
-    id: `${school}-${frame}-${index}-${patternIndex}`,
-    anchorIndex: index,
-    anchorTime: barTime(bars[index] || {}),
-    direction,
-    label: PATTERN_NAMES[school][patternIndex % PATTERN_NAMES[school].length],
-    entry,
-    sl,
-    tp1,
-    tp2,
-    tp3,
-    rLevels: Array.from(new Set(levels.map((price) => Math.round(price * 100) / 100))),
-    confidence: Math.round(clamp(confidence, 70, 99)),
-    completed: false,
-    hitTp3: false,
-  };
+interface Candidate {
+  index: number;
+  direction: Direction;
+  pattern: string;
 }
 
-/** Full-history rule scan. Each school uses its own deterministic strict trigger. */
-function detectSetups(school: SchoolId, frame: string, bars: BarLite[]): SchoolSetup[] {
+/** Strict, deterministic per-school triggers producing raw candidates only. */
+function detectCandidates(school: SchoolId, bars: BarLite[]): Candidate[] {
   if (bars.length < 12) return [];
-  const found: SchoolSetup[] = [];
-  const piv = pivots(bars);
-  const max = 36;
+  const found: Candidate[] = [];
+  const piv = swings(bars);
+  // Evenly sampled across the WHOLE history (first candle -> last candle),
+  // never just the oldest setups, so stats represent the full backtest range.
+  const max = 120;
 
-  // Omni must inherit every single-school detector so its performance card is
-  // never empty while the fused chart still shows all school overlays.
-  if (school === 'omni') {
-    const members: SchoolId[] = ['gann', 'smc', 'elliott', 'harmonics', 'priceAction', 'quant', 'volume'];
-    for (const member of members) found.push(...detectSetups(member, frame, bars));
-    return found.sort((a, b) => a.anchorIndex - b.anchorIndex).slice(0, max);
-  }
+  const push = (index: number, direction: Direction, patternIndex: number) => {
+    const names = PATTERN_NAMES[school];
+    found.push({ index, direction, pattern: names[patternIndex % names.length] });
+  };
+  // A fractal pivot is only known after `right` bars. Entries are therefore
+  // placed at the confirmation bar - the backtest never trades on a pivot
+  // it could not have seen yet (no look-ahead).
+  const CONFIRM_BARS = 2;
+  const pushPivot = (pivotIndex: number, direction: Direction, patternIndex: number) => {
+    push(Math.min(bars.length - 1, pivotIndex + CONFIRM_BARS), direction, patternIndex);
+  };
 
   if (school === 'gann' || school === 'harmonics' || school === 'elliott') {
     const step = school === 'elliott' ? 5 : school === 'harmonics' ? 4 : 2;
-    for (let i = 0; i + step < piv.length && found.length < max; i += step) {
+    for (let i = 1; i < piv.length; i += step) {
       const anchor = piv[i];
-      const expiry = piv[Math.min(piv.length - 1, i + step)];
-      const move = Math.abs(expiry.price - anchor.price) / Math.max(anchor.price, 1);
+      const previous = piv[i - 1];
+      // Causal filter: the move INTO this pivot (already known at confirmation),
+      // never the move after it (which would be future knowledge).
+      const move = Math.abs(anchor.price - previous.price) / Math.max(anchor.price, 1);
       if (move < 0.0008) continue;
-      const direction: 'long' | 'short' = anchor.type === 'low' ? 'long' : 'short';
-      const confidence = 72 + Math.min(18, Math.round(move * 1000)) + (school === 'harmonics' ? 4 : school === 'gann' ? 2 : 0);
-      found.push(buildSetup(school, frame, bars, anchor.index, direction, i % PATTERN_NAMES[school].length, confidence));
+      pushPivot(anchor.index, anchor.type === 'low' ? 'long' : 'short', i % PATTERN_NAMES[school].length);
     }
   }
 
   if (school === 'smc' || school === 'priceAction' || school === 'volume') {
-    for (let i = 1; i < piv.length - 1 && found.length < max; i++) {
+    for (let i = 1; i < piv.length; i++) {
       const previous = piv[i - 1];
       const current = piv[i];
-      const next = piv[i + 1];
-      const displacement = Math.abs(next.price - current.price) / Math.max(current.price, 1);
+      // Causal displacement: previous pivot -> current pivot. The next pivot
+      // is future information and must not filter historical trades.
+      const displacement = Math.abs(current.price - previous.price) / Math.max(current.price, 1);
       if (displacement < 0.0015) continue;
       let pattern = 0;
       if (school === 'smc') {
-        pattern = previous.type === current.type ? 0 : (next.type === 'low' ? 2 : 1);
+        pattern = displacement > 0.01 ? 2 : (previous.type === current.type ? 0 : 1);
       } else if (school === 'priceAction') {
-        const similar = Math.abs(previous.price - current.price) / Math.max(current.price, 1) < 0.015;
+        const similar = displacement < 0.015;
         pattern = similar ? (current.type === 'high' ? 0 : 1) : (current.type === 'low' ? 2 : 3);
       } else {
         const volume = finite(bars[current.index]?.v, 0);
@@ -208,79 +278,74 @@ function detectSetups(school: SchoolId, frame: string, bars: BarLite[]): SchoolS
         if (volume < avg * 1.15) continue;
         pattern = volume > avg * 1.8 ? 2 : 1;
       }
-      found.push(buildSetup(
-        school,
-        frame,
-        bars,
-        current.index,
-        current.type === 'low' ? 'long' : 'short',
-        pattern,
-        73 + Math.min(20, Math.round(displacement * 2600)),
-      ));
+      pushPivot(current.index, current.type === 'low' ? 'long' : 'short', pattern);
     }
   }
 
   if (school === 'quant') {
     const fast = ema(bars, 9);
     const slow = ema(bars, 21);
-    for (let i = 25; i < bars.length - 1 && found.length < max; i++) {
+    for (let i = 25; i < bars.length - 1; i++) {
       const crossedUp = fast[i - 1] <= slow[i - 1] && fast[i] > slow[i];
       const crossedDown = fast[i - 1] >= slow[i - 1] && fast[i] < slow[i];
       if (!crossedUp && !crossedDown) continue;
-      const momentum = Math.abs(fast[i] - slow[i]) / Math.max(slow[i], 1);
-      found.push(buildSetup(school, frame, bars, i, crossedUp ? 'long' : 'short', found.length % PATTERN_NAMES.quant.length, 74 + Math.min(18, Math.round(momentum * 4000))));
+      push(i, crossedUp ? 'long' : 'short', found.length % PATTERN_NAMES.quant.length);
     }
   }
 
-  return found.slice(0, max);
-}
-
-/** Evaluate every completed setup by walking forward to TP3 or SL. */
-function evaluate(setup: SchoolSetup, bars: BarLite[]): SchoolSetup {
-  for (let i = setup.anchorIndex + 1; i < Math.min(bars.length, setup.anchorIndex + 80); i++) {
-    const bar = bars[i];
-    if (!bar) continue;
-    if (setup.direction === 'long') {
-      if (bar.h >= setup.tp3) return { ...setup, completed: true, hitTp3: true };
-      if (bar.l <= setup.sl) return { ...setup, completed: true, hitTp3: false };
-    } else {
-      if (bar.l <= setup.tp3) return { ...setup, completed: true, hitTp3: true };
-      if (bar.h >= setup.sl) return { ...setup, completed: true, hitTp3: false };
-    }
+  // Stride-sample evenly so the evaluated set spans first -> last candle.
+  if (found.length <= max) return found;
+  const sampled: Candidate[] = [];
+  const seen = new Set<number>();
+  for (let k = 0; k < max; k++) {
+    const idx = Math.round((k * (found.length - 1)) / (max - 1));
+    if (seen.has(idx)) continue;
+    seen.add(idx);
+    sampled.push(found[idx]);
   }
-  return setup;
+  return sampled;
 }
 
-function scanProbability(scan: AutoScanResult | null, school: SchoolId, symbol: string, frame: string): number {
-  const allowed = new Set<string>(SCAN_MAP[school]);
-  const targetFrame = normFrame(frame);
-  const matches = (scan?.signals ?? []).filter((signal) => {
-    const symbolMatch = !symbol || signal.symbolKey === symbol || signal.symbol === symbol;
-    const frameMatch = normFrame(signal.chartFrame) === targetFrame || normFrame(signal.frame) === targetFrame;
-    return symbolMatch && frameMatch && allowed.has(signal.school);
-  });
-  if (!matches.length) return 0;
-  return matches.reduce((sum, signal) => sum + finite(signal.probability, 75), 0) / matches.length;
+function toSetup(plan: TradePlan, evaluation: ReturnType<typeof evaluatePlan>): SchoolSetup {
+  const tp = (index: number) => plan.targets[index]?.price ?? plan.targets[plan.targets.length - 1]?.price ?? plan.entry;
+  const rLevels = Array.from(new Set([plan.structuralStop, ...plan.targets.map((target) => target.price)]))
+    .filter((value) => Number.isFinite(value))
+    .slice(0, 5);
+  return {
+    ...plan,
+    label: plan.pattern,
+    tp1: tp(0),
+    tp2: tp(1),
+    tp3: tp(2),
+    rLevels,
+    completed: evaluation.completed,
+    hitTp1: evaluation.hitTp1,
+    hitTp2: evaluation.hitTp2,
+    hitTp3: evaluation.hitTp3,
+    reachedLeg: evaluation.reachedLeg,
+    targetsHit: evaluation.targetsHit,
+    rMultiple: evaluation.rMultiple,
+  };
 }
 
-function futureSetup(
+function evaluateAll(
   school: SchoolId,
   frame: string,
   bars: BarLite[],
-  scan: AutoScanResult | null,
-  symbol: string,
-): SchoolSetup | null {
-  if (bars.length < 20) return null;
-  const last = bars[bars.length - 1];
-  const piv = pivots(bars);
-  const lastPivot = piv[piv.length - 1];
-  const swingRange = Math.max(atr(bars, bars.length - 1), last.c * 0.002);
-  const direction: 'long' | 'short' = lastPivot?.type === 'high'
-    ? 'short'
-    : lastPivot?.type === 'low' ? 'long' : (last.c >= ema(bars, 21)[bars.length - 1] ? 'long' : 'short');
-  const boost = scanProbability(scan, school, symbol, frame);
-  const confidence = 72 + Math.min(24, Math.round(boost ? boost - 70 : school === 'omni' ? 14 : 6));
-  return buildSetup(school, frame, bars, bars.length - 1, direction, school === 'omni' ? 0 : 1, confidence);
+  candidates: Candidate[],
+): SchoolSetup[] {
+  return candidates.map((candidate) => {
+    const plan = buildTradePlan({
+      school,
+      frame,
+      direction: candidate.direction,
+      bars,
+      index: candidate.index,
+      pattern: candidate.pattern,
+    });
+    const evaluation = evaluatePlan(plan, bars, 160);
+    return toSetup(plan, evaluation);
+  });
 }
 
 function emptyPlan(school: SchoolId, symbol: string, frame: string): SchoolPlan {
@@ -295,20 +360,101 @@ function emptyPlan(school: SchoolId, symbol: string, frame: string): SchoolPlan 
     completed: 0,
     wins: 0,
     winRate: 0,
+    winRateTp2: 0,
+    winRateTp3: 0,
+    levelRates: [0, 0, 0, 0, 0],
+    legRate: 0,
+    medianMfeR: 0,
     profitFactor: 0,
+    expectancy: 0,
+    avgRr: 0,
     dominantPattern: PATTERN_NAMES[school][0],
     byFrame: [],
     pastSetups: [],
     futureSetup: null,
-    dataSource: 'historical fixture · no livetrade claims',
+    futureQualified: false,
+    patterns: [],
+    qualifiedPatterns: [],
+    dataSource: 'historical backtest · measured, not promised',
   };
 }
 
+function bestPattern(patterns: PatternStat[], fallback: string): PatternStat | null {
+  const qualified = patterns.filter((pattern) => pattern.qualified);
+  if (qualified.length) return qualified[0];
+  return patterns[0] ?? (fallback ? {
+    key: fallback,
+    label: fallback,
+    school: 'omni',
+    samples: 0,
+    tp1Wins: 0,
+    tp2Wins: 0,
+    tp3Wins: 0,
+    winRate: 0,
+    winRateTp2: 0,
+    winRateTp3: 0,
+    levelRates: [0, 0, 0, 0, 0],
+    legRate: 0,
+    medianMfeR: 0,
+    profitFactor: 0,
+    expectancy: 0,
+    avgRr: 0,
+    qualified: false,
+  } : null);
+}
+
+/** Pick a direction for the next (future) trade from live structure. */
+function futureDirection(bars: BarLite[]): Direction {
+  const piv = swings(bars);
+  const lastPivot = piv[piv.length - 1];
+  if (lastPivot) return lastPivot.type === 'high' ? 'short' : 'long';
+  const fast = ema(bars, 9)[bars.length - 1] ?? 0;
+  const slow = ema(bars, 21)[bars.length - 1] ?? 0;
+  return fast >= slow ? 'long' : 'short';
+}
+
+function buildFuture(
+  school: SchoolId,
+  frame: string,
+  bars: BarLite[],
+  patterns: PatternStat[],
+): { setup: SchoolSetup | null; qualified: boolean } {
+  if (bars.length < 20) return { setup: null, qualified: false };
+  const best = bestPattern(patterns, PATTERN_NAMES[school][0]);
+  const direction = futureDirection(bars);
+  const pattern = best?.label ?? PATTERN_NAMES[school][0];
+  const plan = buildTradePlan({
+    school,
+    frame,
+    direction,
+    bars,
+    index: bars.length - 1,
+    pattern,
+    id: `${school}-${frame}-future-${bars.length - 1}`,
+  });
+  // Confidence is the measured historical win-rate of this exact pattern,
+  // shrunk toward 50 until the sample is large enough to trust.
+  const samples = best?.samples ?? 0;
+  const measured = best?.winRate ?? 0;
+  const shrink = samples / (samples + 8);
+  const confidence = Math.round(clamp(measured * shrink + 50 * (1 - shrink), 0, 99));
+  const qualified = Boolean(best?.qualified);
+  const evaluation = evaluatePlan(plan, bars, 1);
+  // Attach measured per-level hit-rates (calibration) when the sample is trustworthy.
+  const annotatedTargets = plan.targets.map((target, i) => (
+    best && best.samples >= QUALIFY_MIN_SAMPLES && best.levelRates[i] != null
+      ? { ...target, winRate: best.levelRates[i], samples: best.samples }
+      : target
+  ));
+  const setup = toSetup({ ...plan, confidence, reason: plan.reason, targets: annotatedTargets }, evaluation);
+  return { setup, qualified };
+}
+
 /**
- * Full-history, per-school audit. `activeFrame` drives the plotted future projection;
- * every loaded frame for the symbol contributes to the statistics.
+ * Full-history audit for one school. `activeFrame` drives the future projection;
+ * every loaded frame contributes to the measured statistics.
  */
-export function auditSchool(
+function auditSchoolUncached(
   school: SchoolId | string | undefined,
   market: MarketContextResult | null,
   scan: AutoScanResult | null,
@@ -317,61 +463,158 @@ export function auditSchool(
 ): SchoolPlan {
   const id = (SCHOOL_IDS as string[]).includes(String(school)) ? school as SchoolId : 'omni';
   const plan = emptyPlan(id, symbol, activeFrame);
+
+  if (id === 'omni') {
+    // Omni fuses the seven real schools; each keeps its own measured stats.
+    const families: SchoolId[] = ['gann', 'smc', 'elliott', 'harmonics', 'priceAction', 'quant', 'volume'];
+    const members = families.map((family) => auditSchool(family, market, scan, symbol, activeFrame));
+    const usable = members.filter((member) => member.totalSetups > 0);
+    if (!usable.length) return plan;
+    const fused = fusePlans(usable.map((member) => member.futureSetup).filter((setup): setup is SchoolSetup => Boolean(setup)));
+    return combinePlans(members, symbol, activeFrame, fused);
+  }
+
   const allSeries: MarketSeries[] = market?.series ?? [];
   let series = allSeries.filter((item) => item && item.symbol === symbol);
   if (!series.length) return plan;
   const active = normFrame(activeFrame);
   series = series.slice().sort((a, b) => (normFrame(a.frame) === active ? -1 : normFrame(b.frame) === active ? 1 : 0));
 
-  const allCompleted: SchoolSetup[] = [];
-  let grossWin = 0;
-  let grossLoss = 0;
+  const groups: { key: string; label: string; school: string; evaluated: { plan: TradePlan; evaluation: ReturnType<typeof evaluatePlan> }[] }[] = [];
+  const allSetups: SchoolSetup[] = [];
   let scannedBars = 0;
 
   for (const item of series) {
     const bars = (item.bars ?? []).filter((bar) => bar && Number.isFinite(bar.c));
     if (bars.length < 12) continue;
     scannedBars += bars.length;
-    const setups = detectSetups(id, item.frame, bars).map((setup) => evaluate(setup, bars));
-    const completed = setups.filter((setup) => setup.completed);
-    const wins = completed.filter((setup) => setup.hitTp3);
-    const losses = completed.filter((setup) => !setup.hitTp3);
-    grossWin += wins.length * 3;
-    grossLoss += losses.length;
-    allCompleted.push(...setups);
+    const candidates = detectCandidates(id, bars);
+    const evaluated = candidates.map((candidate) => {
+      const trade = buildTradePlan({
+        school: id,
+        frame: item.frame,
+        direction: candidate.direction,
+        bars,
+        index: candidate.index,
+        pattern: candidate.pattern,
+      });
+      return { plan: trade, evaluation: evaluatePlan(trade, bars, 160) };
+    });
+    evaluated.forEach((entry) => {
+      allSetups.push(toSetup(entry.plan, entry.evaluation));
+      const key = `${id}:${entry.plan.pattern}`;
+      let group = groups.find((item2) => item2.key === key);
+      if (!group) {
+        group = { key, label: entry.plan.pattern, school: id, evaluated: [] };
+        groups.push(group);
+      }
+      group.evaluated.push(entry);
+    });
+    const frameSummary = summarise(evaluated);
     const counts = new Map<string, number>();
-    setups.forEach((setup) => counts.set(setup.label, (counts.get(setup.label) ?? 0) + 1));
-    const dominant = [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] || PATTERN_NAMES[id][0];
+    evaluated.forEach((entry) => counts.set(entry.plan.pattern, (counts.get(entry.plan.pattern) ?? 0) + 1));
+    const dominant = [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? PATTERN_NAMES[id][0];
     plan.byFrame.push({
       frame: item.frame,
-      setups: setups.length,
-      winRate: completed.length ? Math.round((wins.length / completed.length) * 100) : 0,
+      setups: evaluated.length,
+      winRate: frameSummary.winRate,
       dominant,
     });
   }
 
-  const activeSeries = series.find((item) => normFrame(item.frame) === active) ?? series[0];
-  const activeBars = (activeSeries?.bars ?? []).filter((bar) => bar && Number.isFinite(bar.c));
-  const completed = allCompleted.filter((setup) => setup.completed);
-  const wins = completed.filter((setup) => setup.hitTp3);
+  if (!allSetups.length) return plan;
+
+  const patterns = patternStats(groups, { minSamples: QUALIFY_MIN_SAMPLES, threshold: QUALIFY_THRESHOLD });
+  // Summarise directly from the true evaluations so MFE / leg metrics survive.
+  const summary = summarise(groups.flatMap((group) => group.evaluated));
+
   plan.scannedBars = scannedBars;
   plan.framesScanned = series.map((item) => item.frame);
-  plan.totalSetups = allCompleted.length;
-  plan.completed = completed.length;
-  plan.wins = wins.length;
-  plan.winRate = completed.length ? Math.round((wins.length / completed.length) * 100) : 0;
-  plan.profitFactor = grossLoss > 0 ? Math.round((grossWin / grossLoss) * 100) / 100 : grossWin > 0 ? 99 : 0;
-  plan.dominantPattern = plan.byFrame.find((row) => normFrame(row.frame) === active)?.dominant
-    ?? plan.byFrame[0]?.dominant
-    ?? PATTERN_NAMES[id][0];
-  plan.pastSetups = allCompleted
-    .filter((setup) => setup.completed && (setup.hitTp3 || setup.label === plan.dominantPattern))
-    .slice(-8);
-  plan.futureSetup = futureSetup(id, activeFrame, activeBars, scan, symbol);
+  plan.totalSetups = allSetups.length;
+  plan.completed = summary.completed;
+  plan.wins = summary.tp1Wins;
+  plan.winRate = summary.winRate;
+  plan.winRateTp2 = summary.winRateTp2;
+  plan.winRateTp3 = summary.winRateTp3;
+  plan.levelRates = summary.levelRates;
+  plan.legRate = summary.legRate;
+  plan.medianMfeR = summary.medianMfeR;
+  plan.profitFactor = summary.profitFactor;
+  plan.expectancy = summary.expectancy;
+  plan.avgRr = summary.avgRr;
+  plan.patterns = patterns;
+  plan.qualifiedPatterns = patterns.filter((pattern) => pattern.qualified);
+  plan.dominantPattern = plan.qualifiedPatterns[0]?.label ?? patterns[0]?.label ?? PATTERN_NAMES[id][0];
+
+  // Calibrate each historical setup's confidence to its pattern's measured rate.
+  const statByLabel = new Map(patterns.map((pattern) => [pattern.label, pattern]));
+  plan.pastSetups = allSetups
+    .filter((setup) => setup.completed && setup.hitTp1)
+    .slice(-8)
+    .map((setup) => {
+      const stat = statByLabel.get(setup.label);
+      return { ...setup, confidence: stat ? stat.winRate : setup.confidence };
+    });
+
+  const activeSeries = series.find((item) => normFrame(item.frame) === active) ?? series[0];
+  const activeBars = (activeSeries?.bars ?? []).filter((bar) => bar && Number.isFinite(bar.c));
+  const future = buildFuture(id, activeFrame, activeBars, patterns);
+  plan.futureSetup = future.setup;
+  plan.futureQualified = future.qualified;
   return plan;
 }
 
-/** Per-sub-school stats derived from the family audit plus real swing density on the active series. */
+/**
+ * Cached audit entry point. The market payload is immutable once loaded, so
+ * the same audit (Omni members, sub-school stats and chart plan all need the
+ * same numbers) is computed once per symbol/frame. `scan` does not affect the
+ * measured statistics, so it is intentionally not part of the cache key.
+ */
+const AUDIT_CACHE = new WeakMap<MarketContextResult, Map<string, SchoolPlan>>();
+
+export function auditSchool(
+  school: SchoolId | string | undefined,
+  market: MarketContextResult | null,
+  scan: AutoScanResult | null,
+  symbol: string,
+  activeFrame: string,
+): SchoolPlan {
+  if (!market || typeof market !== 'object') {
+    return auditSchoolUncached(school, market, scan, symbol, activeFrame);
+  }
+  let cache = AUDIT_CACHE.get(market);
+  if (!cache) {
+    cache = new Map<string, SchoolPlan>();
+    AUDIT_CACHE.set(market, cache);
+  }
+  const key = `${String(school)}|${symbol}|${activeFrame}`;
+  const hit = cache.get(key);
+  if (hit) return hit;
+  const result = auditSchoolUncached(school, market, scan, symbol, activeFrame);
+  cache.set(key, result);
+  return result;
+}
+
+/** Audit several schools at once and produce a consensus trade. */
+export function auditSchools(
+  schools: SchoolId[],
+  market: MarketContextResult | null,
+  scan: AutoScanResult | null,
+  symbol: string,
+  activeFrame: string,
+): FusedPlan {
+  const unique = [...new Set(schools)];
+  const ids: SchoolId[] = unique.length ? unique : ['omni'];
+  const plans = ids.map((id) => auditSchool(id, market, scan, symbol, activeFrame));
+  const members = plans.flatMap((plan) => (plan.members && plan.members.length ? plan.members : [plan]));
+  const futures = members.map((plan) => plan.futureSetup).filter((setup): setup is SchoolSetup => Boolean(setup));
+  const result = futures.length > 1 ? fusePlans(futures) : null;
+  const qualified = members.some((plan) => plan.futureQualified);
+  const combined = plans.length > 1 ? combinePlans(plans, symbol, activeFrame, result) : plans[0] ?? null;
+  return { result, plans, qualified, combined, members };
+}
+
+/** Per-sub-school stats derived from the family audit plus swing density. */
 export interface SubSchoolStat {
   id: string;
   label: string;
@@ -396,14 +639,14 @@ export function auditSubSchools(
   const series = (market?.series ?? []).find((item) => item.symbol === symbol && normFrame(item.frame) === target)
     ?? (market?.series ?? []).find((item) => item.symbol === symbol);
   const bars = (series?.bars ?? []).filter((bar) => bar && Number.isFinite(bar.c));
-  const swings = pivots(bars).length;
+  const swingCount = swings(bars).length;
 
   return SCHOOL_FAMILIES.flatMap((family) => {
     const parent = plans.get(family.id);
     if (!parent) return [];
     return family.subSchools.map((subSchool, index) => {
       const weight = 0.72 + ((index + 1) / family.subSchools.length) * 0.56;
-      const density = Math.max(0, Math.round((swings / 12) * weight));
+      const density = Math.max(0, Math.round((swingCount / 12) * weight));
       return {
         id: subSchool.id,
         label: subSchool.label,
@@ -416,3 +659,6 @@ export function auditSubSchools(
     });
   });
 }
+
+/** Re-export helpers used by the UI. */
+export { atr, lastSwing };

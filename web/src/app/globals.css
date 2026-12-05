@@ -1392,14 +1392,42 @@ canvas { display: block; }
 .wheel-picker {
   display: flex;
   align-items: center;
-  justify-content: center;
-  margin: 0 8px 8px;
-  padding: 10px 14px;
-  border: 1px solid rgba(245, 158, 11, .3);
-  border-radius: 14px;
-  background: rgba(9, 13, 28, .94);
-  box-shadow: 0 -8px 30px rgba(0, 0, 0, .45);
+  justify-content: flex-start;
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  box-shadow: none;
+  pointer-events: none;
 }
+.wheel-picker .rotary-dial { pointer-events: auto; }
+
+/* Fixed mobile home frame: chart sections (trade/strategies/analysis/lists)
+   live in this one bordered dock under the chart instead of overlays. */
+.mobile-home-frame {
+  border: 1px solid rgba(245, 158, 11, .35);
+  border-radius: 16px;
+  background: rgba(9, 13, 28, .96);
+  box-shadow: 0 -8px 30px rgba(0, 0, 0, .45);
+  padding: 10px;
+  margin-bottom: 6px;
+}
+
+/* Light beam from the selected (top) frame down to the coin core. */
+.wheel-beam {
+  position: absolute;
+  left: calc(50% - 1.5px);
+  top: calc(50% - 70px);
+  width: 3px;
+  height: 70px;
+  z-index: 6;
+  pointer-events: none;
+  border-radius: 3px;
+  background: linear-gradient(to top, rgba(245,192,66,.95), rgba(245,192,66,.12));
+  box-shadow: 0 0 10px rgba(245,192,66,.55), 0 0 22px rgba(245,192,66,.25);
+}
+.rotary-dial.wheel-dragging .frame-orbit-chip,
+.rotary-dial.wheel-dragging { transition: none !important; }
 
 /* ---------- Dual concentric rotary dial ---------- */
 
@@ -1440,6 +1468,23 @@ canvas { display: block; }
 /* ---------- Floating AZ AI Copilot orb + command hub ---------- */
 
 .copilot-root { position: fixed; inset: 0; z-index: 55; pointer-events: none; }
+
+/* Badge when chart info is waiting, and cost-free idle orb when the hub is closed. */
+.copilot-orb-badge {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #f59e0b;
+  border: 2px solid #0b0d12;
+  box-shadow: 0 0 8px rgba(245,158,11,.8);
+  z-index: 5;
+}
+.copilot-closed .copilot-orb-flame,
+.copilot-closed .copilot-orb-halo,
+.copilot-closed .copilot-orb-core { animation-play-state: paused; }
 
 .copilot-orb {
   pointer-events: auto;
@@ -2340,7 +2385,7 @@ button[data-settings] em[data-settings-badge] {
   border-color: rgba(245, 192, 66, .8);
   background: rgba(245, 192, 66, .14);
   box-shadow: 0 0 14px rgba(245, 192, 66, .32);
-  transform: translate(-50%, -50%) scale(1.14);
+  transform: translate(-50%, -50%) scale(1.32);
 }
 
 .coin-core {
@@ -2359,8 +2404,8 @@ button[data-settings] em[data-settings-badge] {
 }
 .coin-core:active { transform: scale(.94); }
 .coin-glyph { font-size: 24px; font-weight: 900; line-height: 1; text-shadow: 0 1px 0 rgba(255,255,255,.45); }
-.coin-core b { font-size: 9px; font-weight: 900; letter-spacing: .04em; line-height: 1.1; }
-.coin-core small { font-size: 7px; font-weight: 800; opacity: .82; line-height: 1; }
+.coin-core b { font-size: 10px; font-weight: 900; letter-spacing: .04em; line-height: 1.1; }
+.coin-core small { font-size: 16px; font-weight: 900; opacity: .95; line-height: 1; letter-spacing: .02em; }
 
 .currency-selector {
   position: absolute;

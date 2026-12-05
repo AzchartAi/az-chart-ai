@@ -118,6 +118,7 @@ export default function CopilotOrb() {
   const [theme, setTheme] = useState<ThemeId>('gold');
   const [copied, setCopied] = useState(false);
   const [info, setInfo] = useState<InfoContext | null>(null);
+  const [hasInfo, setHasInfo] = useState(false);
   const [byok, setByok] = useState<Partial<Record<ProviderId, string>>>({});
   const [cfAccountId, setCfAccountId] = useState('');
   const [proxyEndpoint, setProxyEndpoint] = useState('');
@@ -209,9 +210,11 @@ export default function CopilotOrb() {
     const onInfo = (event: Event) => {
       const detail = (event as CustomEvent<InfoContext>).detail;
       if (!detail) return;
+      // Never force-open the hub (it felt like a freeze/ambush on chart taps);
+      // flag the orb with a badge and let the user open it with one tap.
       setInfo(detail);
       setTool('info');
-      setOpen(true);
+      setHasInfo(true);
     };
     window.addEventListener('az:info', onInfo);
     return () => window.removeEventListener('az:info', onInfo);
@@ -396,13 +399,26 @@ export default function CopilotOrb() {
     movedRef.current = true;
     const nextRight = Math.max(4, Math.min(window.innerWidth - size.width - 4, window.innerWidth - event.clientX - size.width / 2));
     const nextBottom = Math.max(4, Math.min(window.innerHeight - size.height - 4, window.innerHeight - event.clientY - size.height / 2));
-    setPos({ right: nextRight, bottom: nextBottom });
+    // Move via DOM directly during drag - React state (and a full re-render
+    // of this large component) only updates once, on release.
+    const orb = event.currentTarget;
+    orb.style.right = `${nextRight}px`;
+    orb.style.bottom = `${nextBottom}px`;
   };
   const onPointerUp = (event: ReactPointerEvent<HTMLButtonElement>) => {
     pointerStartRef.current = null;
     try {
       if (event.currentTarget.hasPointerCapture?.(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
     } catch { /* jsdom */ }
+    if (movedRef.current) {
+      const size = orbRef.current?.getBoundingClientRect();
+      if (size) {
+        setPos({
+          right: Math.max(4, Math.min(window.innerWidth - size.width - 4, window.innerWidth - event.clientX - size.width / 2)),
+          bottom: Math.max(4, Math.min(window.innerHeight - size.height - 4, window.innerHeight - event.clientY - size.height / 2)),
+        });
+      }
+    }
   };
   const onPointerCancel = (event: ReactPointerEvent<HTMLButtonElement>) => {
     pointerStartRef.current = null;
@@ -415,11 +431,12 @@ export default function CopilotOrb() {
     event.preventDefault();
     event.stopPropagation();
     if (movedRef.current) { movedRef.current = false; return; }
+    setHasInfo(false);
     setOpen((value) => !value);
   };
 
   return (
-    <div className="copilot-root" data-copilot-orch="true">
+    <div className={`copilot-root${open ? ' copilot-open' : ' copilot-closed'}`} data-copilot-orch="true">
       <button
         ref={orbRef}
         type="button"
@@ -447,6 +464,7 @@ export default function CopilotOrb() {
           <circle cx="51" cy="20" r="1.8" fill="#38BDF8" />
           <circle cx="15" cy="41" r="1.8" fill="#F5C542" />
         </svg>
+        {hasInfo && !open && <span className="copilot-orb-badge" aria-hidden="true" />}
       </button>
 
       {open && (

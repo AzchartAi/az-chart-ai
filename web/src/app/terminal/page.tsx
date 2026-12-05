@@ -15,6 +15,7 @@ import SchoolSelector from '@/components/SchoolSelector';
 import SchoolsAccordion from '@/components/SchoolsAccordion';
 import WheelPicker from '@/components/WheelPicker';
 import ResearchCard from '@/components/ResearchCard';
+import TradePlanPanel from '@/components/TradePlanPanel';
 import YAxisCountdown from '@/components/YAxisCountdown';
 import GannamoChart, { type AiChartUpdate } from '@/components/GannamoChart';
 import GannSettingsDrawer, { type GannSection } from '@/components/GannSettingsDrawer';
@@ -42,8 +43,8 @@ import { loadMarketContext, type MarketContextResult } from '@/lib/marketContext
 import { DEFAULT_ORDER_FLOW, migrateOrderFlowConfig, type FlowSettingsSection, type FlowToolId, type OrderFlowConfig } from '@/lib/orderFlow';
 import { DEFAULT_SMC, type SmcConfig } from '@/lib/smc';
 import { recordInspection, recordReplaySession, recordSchoolActivation, type SchoolKey } from '@/lib/analytics';
-import { auditSchool, auditSubSchools, type SchoolSetup, type SubSchoolStat } from '@/lib/schoolEngine';
-import { isolationFlow, isolationInstitutional, isolationLayers, toAnalyticsKey, type SchoolId } from '@/lib/schools';
+import { auditSchool, auditSchools, auditSubSchools, type SchoolPlan, type SchoolSetup, type SubSchoolStat } from '@/lib/schoolEngine';
+import { isolationFlow, isolationInstitutional, isolationLayers, unionFlow, unionInstitutional, unionLayers, toAnalyticsKey, type SchoolId } from '@/lib/schools';
 
 type Tab = 'chart' | 'strategies' | 'watchlists' | 'analysis';
 type Lang = 'ar' | 'en';
@@ -72,6 +73,9 @@ const SIMPLE_LAYERS: StrategyLayers = {
   elliott: false, harmonic: false, liquidity: false, manipulation: false,
   smt: false, powerOfThree: false, unicorn: false,
 };
+
+/** The seven independently toggleable schools (Omni is the master/fusion switch). */
+const ALL_SCHOOL_IDS: SchoolId[] = ['gann', 'smc', 'elliott', 'harmonics', 'priceAction', 'quant', 'volume'];
 
 const SMC_LAYERS: (keyof StrategyLayers)[] = ['structure', 'orderBlocks', 'fvg', 'equal', 'strength'];
 
@@ -151,8 +155,9 @@ export default function Page() {
   const [orderFlow, setOrderFlow] = useState<OrderFlowConfig>(DEFAULT_ORDER_FLOW);
   const [flowSection, setFlowSection] = useState<FlowSettingsSection>('profile');
   const [layers, setLayers] = useState<StrategyLayers>(ALL_LAYERS);
-  const [activeSchool, setActiveSchool] = useState<SchoolId>('omni');
-  const [schoolActive, setSchoolActive] = useState(true);
+  const [selectedSchools, setSelectedSchools] = useState<SchoolId[]>(['omni']);
+  const schoolActive = selectedSchools.length > 0;
+  const activeSchool: SchoolId = selectedSchools[0] ?? 'omni';
   const [manualPivot, setManualPivot] = useState<ManualPivot | null>(null);
   const [pivotPicker, setPivotPicker] = useState(false);
   const [gannPicker, setGannPicker] = useState<'sq9' | 'fan' | null>(null);
@@ -170,6 +175,8 @@ export default function Page() {
   const [aiData, setAiData] = useState<AiChartUpdate>({ setups: [] as AiSetup[], status: '', generatedAt: 0 });
   const [market, setMarket] = useState<MarketContextResult | null>(null);
   const [activeTab, setActiveTab] = useState<Tab>('chart');
+  const [dockTab, setDockTab] = useState<'trade' | 'strategies' | 'analysis' | 'lists'>('trade');
+  const dockRef = useRef<HTMLDivElement | null>(null);
   const [focus, setFocus] = useState<{ modal: SettingsModal; section: string; seq: number } | null>(null);
   const [insight, setInsight] = useState('—');
   const [networkError, setNetworkError] = useState('');
@@ -194,7 +201,7 @@ export default function Page() {
     orderFlow: OrderFlowConfig;
     institutional: InstitutionalConfig;
     advanced: AdvancedConfig;
-    activeSchool: SchoolId;
+    schools: SchoolId[];
   } | null>(null);
   const alertThrottleRef = useRef(0);
   const replayStartPrice = useRef<number | null>(null);
@@ -292,11 +299,21 @@ export default function Page() {
     [autoScan, market, institutional],
   );
 
-  /** Full-history audit for the selected school only; Omni runs all seven engines. */
-  const schoolPlan = useMemo(
-    () => auditSchool(activeSchool, market, effectiveAutoScan, symbol, frame),
-    [activeSchool, market, effectiveAutoScan, symbol, frame],
+  /** Full-history audit for every selected school; multi-select fuses into one consensus. */
+  const schoolAudit = useMemo(
+    () => (selectedSchools.length
+      ? auditSchools(selectedSchools, market, effectiveAutoScan, symbol, frame)
+      : {
+        result: null,
+        plans: [] as SchoolPlan[],
+        qualified: false,
+        combined: null,
+        members: [] as SchoolPlan[],
+      }),
+    [selectedSchools, market, effectiveAutoScan, symbol, frame],
   );
+  const chartPlan: SchoolPlan | null = schoolAudit.combined ?? schoolAudit.members[0] ?? null;
+  const schoolPlan: SchoolPlan | null = chartPlan;
 
   /** Sixteen sub-schools get their own full-history counts from their master family. */
   const subSchoolStats = useMemo<SubSchoolStat[]>(
@@ -550,14 +567,13 @@ export default function Page() {
         setOrderFlow(snapshot.orderFlow);
         setInstitutional(snapshot.institutional);
         setAdvanced(snapshot.advanced);
-        setActiveSchool(snapshot.activeSchool);
-        setSchoolActive(true);
+        setSelectedSchools(snapshot.schools);
       } else {
         setLayers(ALL_LAYERS);
       }
       setInsight('تم تفعيل الوضع المتقدم · كل الأدوات متاحة');
     } else {
-      modeSnapshotRef.current = { layers, orderFlow, institutional, advanced, activeSchool };
+      modeSnapshotRef.current = { layers, orderFlow, institutional, advanced, schools: selectedSchools };
       setLayers({ ...SIMPLE_LAYERS });
       setOrderFlow((current) => ({
         ...current,
@@ -569,31 +585,28 @@ export default function Page() {
       }));
       setInstitutional((current) => ({ ...current, enabled: false }));
       setAdvanced((current) => ({ ...current, elliott: { ...current.elliott, aiAutoComplete: false, showAiPath: false } }));
-      setActiveSchool('gann');
-      setSchoolActive(true);
+      setSelectedSchools(['gann']);
       setInsight('الوضع المبسط · شموع + دخول/أهداف فقط');
     }
     setProMode(pro);
     setJuliusVip(false);
     setActiveTab('chart');
-  }, [layers, orderFlow, institutional, advanced, activeSchool]);
+  }, [layers, orderFlow, institutional, advanced, selectedSchools]);
 
   /** خوليو في اي بي: كل المدارس والأدوات اللي أنشأناها، ما عدا القسم الفلكي ورسمه على الشارت. */
   const applyJuliusVip = useCallback(() => {
     if (juliusVip) {
       setJuliusVip(false);
       setProMode(true);
-      setActiveSchool('omni');
-      setSchoolActive(true);
+      setSelectedSchools(['omni']);
       setInsight('تم إلغاء خوليو في اي بي');
       setActiveTab('chart');
       return;
     }
-    modeSnapshotRef.current = { layers, orderFlow, institutional, advanced, activeSchool };
+    modeSnapshotRef.current = { layers, orderFlow, institutional, advanced, schools: selectedSchools };
     setJuliusVip(true);
     setProMode(true);
-    setActiveSchool('omni');
-    setSchoolActive(true);
+    setSelectedSchools(['omni']);
     setLayers({ ...JULIUS_VIP_LAYERS });
     setOrderFlow((current) => ({
       ...current,
@@ -618,7 +631,7 @@ export default function Page() {
     }));
     setInsight('خوليو في اي بي · كل المدارس والاستراتيجيات ما عدا القسم الفلكي');
     setActiveTab('chart');
-  }, [juliusVip, layers, orderFlow, institutional, advanced, activeSchool]);
+  }, [juliusVip, layers, orderFlow, institutional, advanced, selectedSchools]);
 
   const openFamilySettings = useCallback((id: SchoolId) => {
     openSettingsFor(FAMILY_SETTINGS[id] ?? 'aiComplete');
@@ -705,16 +718,41 @@ export default function Page() {
     }
   }, [toggleFlow, openFlowSettings]);
 
+  const scrollDockIntoView = useCallback(() => {
+    window.requestAnimationFrame(() => {
+      dockRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  }, []);
+
   const navigate = useCallback((tab: Tab) => {
-    setActiveTab(tab);
-    if (tab === 'strategies') { setActiveTab('strategies'); return; }
-    if (tab === 'watchlists') { setWatchlistOpen((v) => !v); return; }
-    if (tab === 'analysis') {
-      setAnalysisBoardOpen(true);
+    // Mobile: every section lives in the one fixed bottom frame (dock tabs),
+    // never as a separate full-screen overlay over the chart.
+    if (tab === 'strategies') {
+      setDockTab('strategies');
+      setActiveTab('chart');
+      scrollDockIntoView();
       return;
     }
+    if (tab === 'watchlists') {
+      setDockTab('lists');
+      setActiveTab('chart');
+      setWatchlistOpen(false);
+      scrollDockIntoView();
+      return;
+    }
+    if (tab === 'analysis') {
+      if (typeof window !== 'undefined' && window.innerWidth >= 768) {
+        setAnalysisBoardOpen(true);
+        return;
+      }
+      setDockTab('analysis');
+      setActiveTab('chart');
+      scrollDockIntoView();
+      return;
+    }
+    setActiveTab('chart');
     window.scrollTo({ top: 0, behavior: 'smooth' });
-  }, [openTool]);
+  }, [openTool, scrollDockIntoView]);
 
   const selectSymbol = useCallback((key: string) => {
     setSymbol(key);
@@ -797,53 +835,60 @@ export default function Page() {
     });
   }, [meta, livePrice, currentMeta]);
 
-  /** Every school button is a pure on/off toggle; no previous-settings restoration. */
-  const applySchool = useCallback((id: SchoolId) => {
-    setJuliusVip(false);
-    if (schoolActive && activeSchool === id) {
-      setActiveSchool(id);
-      setSchoolActive(false);
-      setLayers({
-        gpl: false, structure: false, orderBlocks: false, fvg: false, equal: false, strength: false,
-        elliott: false, harmonic: false, liquidity: false, manipulation: false,
-        smt: false, powerOfThree: false, unicorn: false,
-      });
-      setOrderFlow((current) => ({
-        ...current,
-        sniper: false,
-        profile: { ...current.profile, enabled: false },
-        delta: { ...current.delta, enabled: false },
-        replay: { ...current.replay, enabled: false },
-      }));
-      setInstitutional((current) => ({ ...current, enabled: false }));
-      setInsight(id === 'omni' ? 'تم إلغاء الدمج' : 'تم إلغاء المدرسة');
-      setActiveTab('chart');
-      return;
-    }
-    setActiveSchool(id);
-    setSchoolActive(true);
-    setLayers(isolationLayers(id));
-    const flow = isolationFlow(id);
+  /** Apply the union of overlays for the selected schools. */
+  const applySchoolUnion = useCallback((ids: SchoolId[]) => {
+    setLayers(unionLayers(ids));
+    const flow = unionFlow(ids);
     setOrderFlow((current) => ({
       ...current,
       sniper: flow.sniper,
       profile: { ...current.profile, enabled: flow.profile },
       delta: { ...current.delta, enabled: flow.delta },
-      replay: { ...current.replay, enabled: false },
+      replay: { ...current.replay, enabled: flow.replay },
     }));
-    setInstitutional((current) => ({
-      ...current,
-      enabled: isolationInstitutional(id),
-    }));
-    if (id === 'omni') {
+    setInstitutional((current) => ({ ...current, enabled: unionInstitutional(ids) }));
+    if (ids.includes('omni')) {
       setAdvanced((current) => ({
         ...current,
         elliott: { ...current.elliott, aiAutoComplete: true, showAiPath: true },
       }));
     }
+  }, []);
+
+  /** One school button = its own on/off switch. Never resets the other schools. */
+  const applySchool = useCallback((id: SchoolId) => {
+    setJuliusVip(false);
+    const prev = selectedSchools;
+    let next: SchoolId[];
+    if (prev.includes('omni')) {
+      // Master mode was on: tapping a school hides just that one.
+      next = ALL_SCHOOL_IDS.filter((school) => school !== id);
+    } else if (prev.includes(id)) {
+      next = prev.filter((school) => school !== id);
+    } else {
+      next = [...prev, id];
+    }
+    setSelectedSchools(next);
+    applySchoolUnion(next);
     recordSchoolActivation(toAnalyticsKey(id));
+    setInsight(next.length
+      ? (lang === 'en' ? `Schools on: ${next.join(' · ')}` : `المدارس المفعّلة: ${next.join(' · ')}`)
+      : (lang === 'en' ? 'All school filters cleared' : 'تم مسح كل فلاتر المدارس'));
     setActiveTab('chart');
-  }, [schoolActive, activeSchool, layers, orderFlow, institutional, advanced]);
+  }, [selectedSchools, applySchoolUnion, lang]);
+
+  /** Master switch: reset-all when anything (even a mix) is shown, otherwise show every school. */
+  const applyAllSchools = useCallback(() => {
+    setJuliusVip(false);
+    const anyShown = selectedSchools.length > 0;
+    const next: SchoolId[] = anyShown ? [] : ['omni'];
+    setSelectedSchools(next);
+    applySchoolUnion(next);
+    setInsight(anyShown
+      ? (lang === 'en' ? 'All school filters cleared' : 'تم مسح كل فلاتر المدارس')
+      : (lang === 'en' ? 'All schools shown' : 'تم إظهار كل المدارس'));
+    setActiveTab('chart');
+  }, [selectedSchools, applySchoolUnion, lang]);
 
   const onJumpSchoolSetup = useCallback((setup: SchoolSetup) => {
     const price = setup.entry > 0 ? setup.entry : (livePrice || currentMeta?.last || 1);
@@ -1075,7 +1120,7 @@ export default function Page() {
                   خوليو في اي بي
                 </button>
               </div>
-              <SchoolSelector active={schoolActive ? activeSchool : null} onSelect={applySchool} t={t} />
+              <SchoolSelector active={selectedSchools} onToggle={applySchool} onToggleAll={applyAllSchools} t={t} />
               <aside className="hidden" data-sidebar="left">
                 <div className="sticky top-14 rounded-xl border border-line bg-panel p-2">
                   <h2 className="mb-2 px-1 text-[10px] font-bold text-gold">{t('nav.strategiesPanel')}</h2>
@@ -1142,8 +1187,107 @@ export default function Page() {
         bottom={(
           <>
             <div className="px-1 pb-1 md:px-3" data-school-performance-dock="true">
-              <SchoolPerformanceCard plan={schoolPlan} onJump={onJumpSchoolSetup} />
-              <ResearchCard symbol={symbol} />
+              <div ref={dockRef} className="mobile-home-frame" data-mobile-frame="true">
+                <div className="mb-2 flex gap-1 md:hidden" role="tablist" aria-label="AZ sections" data-dock-tabs="true">
+                  {([
+                    ['trade', lang === 'en' ? 'Trade' : 'الصفقة'],
+                    ['strategies', t('nav.strategies')],
+                    ['analysis', t('nav.analysis')],
+                    ['lists', t('nav.watchlists')],
+                  ] as const).map(([id, label]) => (
+                    <button
+                      key={id}
+                      type="button"
+                      role="tab"
+                      aria-selected={dockTab === id}
+                      data-dock-tab={id}
+                      onClick={() => setDockTab(id)}
+                      className={`min-h-9 flex-1 rounded-lg border px-1 py-1.5 text-[10px] font-bold ${dockTab === id ? 'border-gold bg-gold/15 text-gold' : 'border-line text-slate-400'}`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className={dockTab === 'trade' ? 'block' : 'hidden md:block'}>
+                  <TradePlanPanel
+                    plans={schoolAudit.members.length ? schoolAudit.members : schoolAudit.plans}
+                    fused={schoolAudit.result}
+                    symbol={symbol}
+                    frame={frame}
+                    lang={lang === 'en' ? 'en' : 'ar'}
+                    livePrice={livePrice}
+                    onJump={onJumpSchoolSetup}
+                  />
+                  <ResearchCard symbol={symbol} />
+                </div>
+
+                <div className={dockTab === 'strategies' ? 'block' : 'hidden md:block'}>
+                  <SchoolsAccordion
+                    active={schoolActive ? activeSchool : 'omni'}
+                    onSelect={applySchool}
+                    onSettings={openFamilySettings}
+                    onAnalyze={openAi}
+                    lang={lang === 'en' ? 'en' : 'ar'}
+                    stats={subSchoolStats}
+                  />
+                  <StrategyControls
+                    active={activeControls}
+                    onToggle={toggleControl}
+                    onSettings={openSettingsFromHub}
+                    settingsBadges={settingsBadges}
+                    onCustomize={() => setCustomizeOpen(true)}
+                    onAutoDraw={runAi}
+                    t={t}
+                  />
+                  {schoolPlan && <SchoolPerformanceCard plan={schoolPlan} onJump={onJumpSchoolSetup} />}
+                </div>
+
+                <div className={dockTab === 'analysis' ? 'block' : 'hidden md:block'}>
+                  <div className="rounded-xl border border-line bg-card/60 p-2.5 text-[10px] leading-5 text-slate-300" data-frame-analysis="true">
+                    <div className="mb-1 flex items-center justify-between">
+                      <strong className="text-[11px] text-gold">{t('nav.analysis')}</strong>
+                      <span translate="no">TOP {mergedSetups[0]?.probability ?? 0}%</span>
+                    </div>
+                    {mergedSetups[0] ? (
+                      <p>
+                        <span translate="no">{mergedSetups[0].symbol} · {mergedSetups[0].frame} · {mergedSetups[0].direction.toUpperCase()}</span>
+                        {' '}· TP1 <b className="text-emerald-300" translate="no">{fmtBriefPrice(mergedSetups[0].tp1)}</b>
+                        {' '}· {lang === 'en' ? 'from' : 'من'} {(mergedSetups[0].schools || []).map((s) => s.label).join(' + ') || 'AI'}
+                      </p>
+                    ) : (
+                      <p className="text-slate-500">{lang === 'en' ? 'Run an AI scan to build the live analysis.' : 'شغّل تحليل AI لبناء التحليل الحي.'}</p>
+                    )}
+                    <div className="mt-2 flex gap-1.5">
+                      <button type="button" onClick={openAi} className="min-h-9 flex-1 rounded-lg border border-gold/50 bg-gold/10 px-2 py-1.5 text-[10px] font-bold text-gold">
+                        {lang === 'en' ? 'Full AI analysis' : 'تحليل AI الكامل'}
+                      </button>
+                      <button type="button" onClick={() => setAnalysisBoardOpen(true)} className="min-h-9 flex-1 rounded-lg border border-line px-2 py-1.5 text-[10px] text-slate-300">
+                        {lang === 'en' ? 'Analysis board' : 'لوحة التحليل'}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <div className={dockTab === 'lists' ? 'block' : 'hidden md:block'}>
+                  <div className="grid grid-cols-3 gap-2" dir="ltr" data-frame-watchlist="true">
+                    {Object.entries(meta)
+                      .filter(([key, m]) => ['btc', 'eth', 'sol', 'bnb', 'xrp', 'ada', 'avax', 'link', 'dot', 'gold', 'silver', 'us500', 'nas100'].includes(key) && (!islamicMode || m?.tradableSpot !== false))
+                      .map(([key, m]) => (
+                        <button
+                          key={key}
+                          type="button"
+                          data-frame-watchlist-symbol={key}
+                          onClick={() => { selectSymbol(key); setDockTab('trade'); }}
+                          className={`min-h-9 rounded-lg border px-2 py-2 text-left ${key === symbol ? 'border-gold bg-gold/10' : 'border-line bg-card'}`}
+                        >
+                          <div className="text-[11px] font-bold text-slate-100">{m.code}</div>
+                          <div className="text-[9px] text-slate-500">{m.last.toLocaleString('en-US')}</div>
+                        </button>
+                      ))}
+                  </div>
+                </div>
+              </div>
             </div>
             <StrategyDock
               layers={layers}
@@ -1160,32 +1304,6 @@ export default function Page() {
           </>
         )}
       />
-
-      {activeTab === 'strategies' && (
-        <div className="fixed inset-x-0 bottom-14 top-11 z-40 overflow-y-auto bg-ink p-3 md:hidden" data-strategy-hub="mobile" role="dialog" aria-label={t('nav.strategies')}>
-          <div className="mb-3 flex items-center justify-between">
-            <h2 className="text-sm font-bold text-gold">{t('nav.strategies')}</h2>
-            <button onClick={() => setActiveTab('chart')} className="min-h-9 rounded-lg border border-line px-3 text-xs text-slate-300">{t('common.close')} ✕</button>
-          </div>
-          <SchoolsAccordion
-            active={schoolActive ? activeSchool : 'omni'}
-            onSelect={applySchool}
-            onSettings={openFamilySettings}
-            onAnalyze={openAi}
-            lang={lang === 'en' ? 'en' : 'ar'}
-            stats={subSchoolStats}
-          />
-          <StrategyControls
-            active={activeControls}
-            onToggle={toggleControl}
-            onSettings={openSettingsFromHub}
-            settingsBadges={settingsBadges}
-            onCustomize={() => setCustomizeOpen(true)}
-            onAutoDraw={runAi}
-            t={t}
-          />
-        </div>
-      )}
 
       <AnalysisDashboardDrawer
         open={analysisBoardOpen}
@@ -1207,7 +1325,7 @@ export default function Page() {
 
       {activeTab === 'chart' && (() => {
         const wheelDock = (
-          <div className="fixed bottom-14 left-0 right-0 z-40 md:hidden" data-wheel-dock="true">
+          <div className="pointer-events-none fixed bottom-20 left-2 z-40 md:hidden" data-wheel-dock="true">
             <WheelPicker symbol={symbol} frame={frame} meta={meta} onSymbol={setSymbol} onFrame={setFrame} />
           </div>
         );

@@ -163,6 +163,39 @@ export function isolationInstitutional(id: SchoolId): boolean {
   return id === 'smc' || id === 'omni';
 }
 
+/** Union of every overlay owned by the selected schools (empty = nothing drawn). */
+export function unionLayers(ids: SchoolId[]): StrategyLayers {
+  const out: StrategyLayers = { ...NONE };
+  for (const id of ids) {
+    const layers = isolationLayers(id);
+    (Object.keys(out) as (keyof StrategyLayers)[]).forEach((key) => {
+      out[key] = out[key] || layers[key];
+    });
+  }
+  return out;
+}
+
+export function unionFlow(ids: SchoolId[]): {
+  profile: boolean;
+  delta: boolean;
+  sniper: boolean;
+  replay: boolean;
+} {
+  const out = { profile: false, delta: false, sniper: false, replay: false };
+  for (const id of ids) {
+    const flow = isolationFlow(id);
+    out.profile = out.profile || flow.profile;
+    out.delta = out.delta || flow.delta;
+    out.sniper = out.sniper || flow.sniper;
+    out.replay = out.replay || flow.replay;
+  }
+  return out;
+}
+
+export function unionInstitutional(ids: SchoolId[]): boolean {
+  return ids.some((id) => isolationInstitutional(id));
+}
+
 export function toAnalyticsKey(id: SchoolId): SchoolKey {
   return schoolById(id).key;
 }

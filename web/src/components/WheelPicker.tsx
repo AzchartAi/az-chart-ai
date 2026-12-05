@@ -1,9 +1,11 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { ALL_TIMEFRAMES, type MarketMeta } from '@/lib/data';
 
 const FRAMES = [...ALL_TIMEFRAMES];
+const STEP = 360 / FRAMES.length;
+const RADIUS = 70;
 
 interface Props {
   symbol: string;
@@ -33,17 +35,56 @@ function coinTone(symbol: string): { from: string; to: string; glow: string } {
   if (symbol === 'btc' || symbol === 'gold') return { from: '#FFF3C4', to: '#F59E0B', glow: 'rgba(245,158,11,.55)' };
   if (symbol === 'eth' || symbol === 'link' || symbol === 'dot') return { from: '#DBEAFE', to: '#4F8CF7', glow: 'rgba(79,140,247,.5)' };
   if (symbol === 'sol' || symbol === 'nvda') return { from: '#D9F99D', to: '#22C55E', glow: 'rgba(34,197,94,.45)' };
-  if (symbol === 'xrp' || symbol === 'ada' || symbol === 'avax') return { from: '#E0E7FF', to: '#8B5CF6', glow: 'rgba(139,92,246,.45)' };
-  return { from: '#FFF7D6', to: '#D97706', glow: 'rgba(232,200,126,.45)' };
+  if (symbol === 'xrp' || symbol === 'ada' || symbol === 'avax') return { from: '#DDE3FF', to: '#8B5CF6', glow: 'rgba(139,92,180,.45)' };
+  return { from: '#FFF7D6', to: '#F59E0B', glow: 'rgba(245,192,66,.16)' };
 }
 
-/** Circular-only mobile dial: coin logo in the centre + all timeframes around the outer ring. */
+const normIndex = (value: number) => ((Math.round(value) % FRAMES.length) + FRAMES.length) % FRAMES.length;
+const pointerAngle = (clientX: number, clientY: number, cx: number, cy: number) =>
+  (Math.atan2(clientY - cy, clientX - cx) * 180) / Math.PI;
+const shortestDelta = (delta: number) => {
+  let d = delta;
+  while (d > 180) d -= 360;
+  while (d < -180) d += 360;
+  return d;
+};
+
+/**
+ * Rotary timeframe dial (mobile, fixed on the left edge).
+ * Drag in a circle like clock hands - the ring rotates and snaps so the
+ * chosen frame lands at the top, directly above the coin in the centre,
+ * lit by a beam to the coin core. A plain tap on a chip rotates it there too.
+ */
 export default function WheelPicker({ symbol, frame, meta, onSymbol, onFrame }: Props) {
   const symbols = useMemo(
     () => Array.from(new Set<string>([...Object.keys(meta), symbol])).filter(Boolean),
     [meta, symbol],
   );
   const [coinOpen, setCoinOpen] = useState(false);
+  const dialRef = useRef<HTMLDivElement | null>(null);
+  const dragRef = useRef<{ lastAngle: number; rotation: number; moved: boolean; chipIndex: number | null } | null>(null);
+  const suppressClickRef = useRef(false);
+  const [dragging, setDragging] = useState(false);
+
+  const frameIndex = Math.max(0, FRAMES.indexOf(frame as never));
+  const [rotation, setRotation] = useState(() => -frameIndex * STEP);
+  const rotationRef = useRef(rotation);
+  rotationRef.current = rotation;
+
+  const rotateToIndex = useCallback((index: number) => {
+    const current = normIndex(-rotationRef.current / STEP);
+    let diff = index - current;
+    if (diff > FRAMES.length / 2) diff -= FRAMES.length;
+    if (diff < -FRAMES.length / 2) diff += FRAMES.length;
+    const next = rotationRef.current - diff * STEP;
+    rotationRef.current = next;
+    setRotation(next);
+  }, []);
+
+  useEffect(() => {
+    if (dragRef.current) return;
+    rotateToIndex(frameIndex);
+  }, [frame, frameIndex, rotateToIndex]);
 
   const tone = coinTone(symbol);
   const index = Math.max(0, symbols.indexOf(symbol));
@@ -56,29 +97,92 @@ export default function WheelPicker({ symbol, frame, meta, onSymbol, onFrame }: 
     setCoinOpen(false);
   };
 
-  const selectFrame = (value: string) => {
+  const selectFrameAt = (position: number) => {
+    if (suppressClickRef.current || dragRef.current?.moved) return;
     bump();
-    onFrame(value);
+    rotateToIndex(position);
+    onFrame(FRAMES[position]);
   };
 
-  const frameAngle = (position: number) => (position / FRAMES.length) * Math.PI * 2 - Math.PI / 2;
-  const frameRadius = 70;
+  const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if ((event.target as HTMLElement).closest('.coin-core')) return;
+    const rect = dialRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    const chipEl = (event.target as HTMLElement).closest('[data-orbit-chip="true"]');
+    const chipFrame = chipEl?.getAttribute('data-orbit-frame');
+    dragRef.current = {
+      lastAngle: pointerAngle(event.clientX, event.clientY, cx, cy),
+      rotation: rotationRef.current,
+      moved: false,
+      chipIndex: chipFrame ? FRAMES.indexOf(chipFrame as never) : null,
+    };
+    try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* jsdom */ }
+  };
+
+  const onPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const drag = dragRef.current;
+    const rect = dialRef.current?.getBoundingClientRect();
+    if (!drag || !rect) return;
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    const angle = pointerAngle(event.clientX, event.clientY, cx, cy);
+    const delta = shortestDelta(angle - drag.lastAngle);
+    drag.lastAngle = angle;
+    if (Math.abs(delta) > 0.5) drag.moved = true;
+    const before = normIndex(-drag.rotation / STEP);
+    drag.rotation += delta;
+    rotationRef.current = drag.rotation;
+    setRotation(drag.rotation);
+    setDragging(true);
+    const after = normIndex(-drag.rotation / STEP);
+    if (after !== before) bump();
+  };
+
+  const finishDrag = () => {
+    const drag = dragRef.current;
+    if (!drag) return;
+    const snappedIndex = normIndex(-drag.rotation / STEP);
+    const snapped = -snappedIndex * STEP;
+    // Choose the equivalent snapped angle closest to the dragged rotation.
+    let target = snapped;
+    while (target - drag.rotation > 180) target -= 360;
+    while (target - drag.rotation < -180) target += 360;
+    const wasMoved = drag.moved;
+    const chipIndex = drag.chipIndex;
+    dragRef.current = null;
+    setDragging(false);
+    if (wasMoved) {
+      rotationRef.current = target;
+      setRotation(target);
+      suppressClickRef.current = true;
+      window.setTimeout(() => { suppressClickRef.current = false; }, 350);
+      bump();
+      onFrame(FRAMES[snappedIndex]);
+    } else if (chipIndex != null && chipIndex >= 0) {
+      // Pointer capture retargets the click to the dial, so a plain tap on a
+      // chip is honoured here on pointer-up instead of via onClick.
+      bump();
+      rotateToIndex(chipIndex);
+      onFrame(FRAMES[chipIndex]);
+    }
+  };
 
   return (
-    <div
-      className="wheel-picker four-d-card md:hidden"
-      data-wheel-picker="true"
-      data-orbit-mode="coin-and-frames"
-      data-coin-symbol={symbol}
-      data-orbit-frame={frame}
-      dir="ltr"
-    >
-      <div className="rotary-dial" data-rotary-dial="true" data-radar-pulse="true" data-orbit-rail="true">
-        <span className="radar-pulse radar-pulse-1" aria-hidden="true" />
-        <span className="radar-pulse radar-pulse-2" aria-hidden="true" />
-
+    <div className="wheel-picker four-d-card md:hidden" data-wheel-picker="true" data-orbit-mode="rotary" data-coin-symbol={symbol} data-orbit-frame={frame} dir="ltr">
+      <div
+        ref={dialRef}
+        className={`rotary-dial${dragging ? ' wheel-dragging' : ''}`}
+        data-rotary-dial="true"
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={finishDrag}
+        onPointerCancel={() => { dragRef.current = null; setDragging(false); }}
+      >
+        <span className="wheel-beam" aria-hidden="true" />
         {FRAMES.map((item, position) => {
-          const angle = frameAngle(position);
+          const angle = ((position * STEP - 90 + rotation) * Math.PI) / 180;
           const selected = item === frame;
           return (
             <button
@@ -87,12 +191,12 @@ export default function WheelPicker({ symbol, frame, meta, onSymbol, onFrame }: 
               data-orbit-chip="true"
               data-orbit-frame={item}
               data-selected={selected ? 'true' : 'false'}
-              className={`frame-orbit-chip ${selected ? 'frame-orbit-chip-active' : ''}`}
+              className={`frame-orbit-chip${selected ? ' frame-orbit-chip-active' : ''}`}
               style={{
-                left: `calc(50% + ${Math.cos(angle) * frameRadius}px)`,
-                top: `calc(50% + ${Math.sin(angle) * frameRadius}px)`,
+                left: `calc(50% + ${Math.cos(angle) * RADIUS}px)`,
+                top: `calc(50% + ${Math.sin(angle) * RADIUS}px)`,
               }}
-              onClick={() => selectFrame(item)}
+              onClick={() => selectFrameAt(position)}
               translate="no"
               aria-label={`Frame ${item.toUpperCase()}`}
             >
@@ -116,7 +220,7 @@ export default function WheelPicker({ symbol, frame, meta, onSymbol, onFrame }: 
         >
           <span className="coin-glyph" translate="no">{coinGlyph(symbol)}</span>
           <b>{symbol.toUpperCase()}</b>
-          <small>{frame.toUpperCase()}</small>
+          <small data-selected-frame="true">{frame.toUpperCase()}</small>
         </button>
 
         {coinOpen && (

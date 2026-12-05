@@ -22,19 +22,25 @@ function Stat({ label, value, accent }: { label: string; value: string; accent?:
 }
 
 function SetupPills({ setup }: { setup: SchoolSetup }) {
-  const pills: { label: string; value: number; className: string }[] = [
-    { label: 'Entry', value: setup.entry, className: 'school-pill-entry' },
-    { label: 'SL', value: setup.sl, className: 'school-pill-sl' },
-    { label: 'R / S', value: setup.rLevels[0] || setup.entry, className: 'school-pill-rs' },
-    { label: 'TP1', value: setup.tp1, className: 'school-pill-tp' },
-    { label: 'TP2', value: setup.tp2, className: 'school-pill-tp' },
-    { label: 'TP3', value: setup.tp3, className: 'school-pill-tp' },
-  ];
+  const targets = setup.targets && setup.targets.length
+    ? setup.targets.slice(0, 5)
+    : [
+      { label: 'TP1', price: setup.tp1, rr: 1 },
+      { label: 'TP2', price: setup.tp2, rr: 2 },
+      { label: 'TP3', price: setup.tp3, rr: 3 },
+    ];
   return (
     <div className="flex flex-wrap gap-1.5" data-future-pills="true">
-      {pills.map((pill) => (
-        <span key={pill.label} className={`school-pill ${pill.className}`} translate="no">
-          <b>{pill.label}</b> {price(pill.value)}
+      <span className="school-pill school-pill-entry" translate="no">
+        <b>Entry</b> {price(setup.entry)}
+      </span>
+      <span className="school-pill school-pill-sl" translate="no">
+        <b>SL</b> {price(setup.sl)}
+      </span>
+      {targets.map((target) => (
+        <span key={`${target.label}-${target.price}`} className="school-pill school-pill-tp" translate="no" title={`${target.rr}R`}>
+          <b>{target.label}</b> {price(target.price)}
+          <span className="text-[8px] text-slate-400"> · {target.rr}R</span>
         </span>
       ))}
     </div>
@@ -65,16 +71,17 @@ export default function SchoolPerformanceCard({ plan, onJump }: Props) {
 
       <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
         <Stat label="HISTORICAL SETUPS" value={String(plan.totalSetups)} />
-        <Stat label="WIN RATE" value={`${plan.winRate}%`} accent="text-emerald-400" />
+        <Stat label="WIN RATE · TP1" value={`${plan.winRate}%`} accent="text-emerald-400" />
+        <Stat label="TP2 / TP3" value={`${plan.winRateTp2}% / ${plan.winRateTp3}%`} accent="text-emerald-300" />
         <Stat label="PROFIT FACTOR" value={plan.profitFactor.toFixed(2)} accent="text-emerald-400" />
-        <Stat label="DOMINANT" value={plan.dominantPattern} />
       </div>
 
       <div className="mt-2 flex flex-wrap items-center gap-2 text-[9px] text-slate-500">
         <span translate="no">SCANNED {plan.scannedBars} BARS</span>
         <span translate="no">FRAMES {plan.framesScanned.join(' / ')}</span>
+        <span translate="no">EXPECTANCY {plan.expectancy}R</span>
         <span translate="no">COMPLETED {plan.completed}</span>
-        <span className="text-emerald-400" translate="no">✅ HIT TP3 × {plan.pastSetups.filter((setup) => setup.hitTp3).length}</span>
+        <span className="text-emerald-400" translate="no">✅ HIT TP1 × {plan.pastSetups.filter((setup) => setup.hitTp1).length}</span>
       </div>
 
       {plan.pastSetups.length > 0 && (
@@ -98,7 +105,9 @@ export default function SchoolPerformanceCard({ plan, onJump }: Props) {
         <div className="mt-2 rounded-lg border border-gold/30 bg-gold/5 p-2" data-future-setup="true">
           <div className="mb-1.5 flex items-center justify-between gap-2 text-[9px] text-slate-400">
             <span translate="no">FUTURE ACTIVE · {plan.futureSetup.label}</span>
-            <span className="text-gold" translate="no">{plan.futureSetup.confidence}% · {plan.futureSetup.direction.toUpperCase()}</span>
+            <span className={plan.futureQualified ? 'text-emerald-300' : 'text-gold'} translate="no">
+              {plan.futureSetup.confidence}% · {plan.futureSetup.direction.toUpperCase()} {plan.futureQualified ? '✓' : '· low sample'}
+            </span>
           </div>
           <SetupPills setup={plan.futureSetup} />
         </div>

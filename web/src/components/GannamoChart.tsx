@@ -1817,13 +1817,17 @@ export default function GannamoChart({
 
       const future = schoolPlan.futureSetup;
       if (future) {
+        const targetRows = future.targets && future.targets.length
+          ? future.targets.map((target) => ({ label: target.label, value: target.price, color: '#34d399', text: target.label }))
+          : [
+            { label: 'TP1', value: future.tp1, color: '#34d399', text: 'TP1' },
+            { label: 'TP2', value: future.tp2, color: '#34d399', text: 'TP2' },
+            { label: 'TP3', value: future.tp3, color: '#34d399', text: 'TP3' },
+          ];
         const rows: { label: string; value: number; color: string; text: string }[] = [
           { label: 'Entry', value: future.entry, color: '#3b82f6', text: 'Entry' },
           { label: 'SL', value: future.sl, color: '#fb7185', text: 'SL' },
-          { label: 'R / S', value: future.rLevels[0] || future.entry, color: '#cbd5e1', text: 'R / S' },
-          { label: 'TP1', value: future.tp1, color: '#34d399', text: 'TP1' },
-          { label: 'TP2', value: future.tp2, color: '#34d399', text: 'TP2' },
-          { label: 'TP3', value: future.tp3, color: '#34d399', text: 'TP3' },
+          ...targetRows,
         ];
         const futureBadges: BadgeItem[] = [];
         rows.forEach((row, index) => {
@@ -2143,38 +2147,6 @@ export default function GannamoChart({
         style={{ top: 4 }}
       >
         {countdown}
-      </div>
-      <div className="level-ladder-panel" data-level-ladder-panel="true" dir="rtl">
-        <div className="mb-1 flex items-center justify-between gap-2">
-          <span className="text-[9px] font-bold text-gold">سلم المستويات</span>
-          <span className="text-[8px] text-slate-400" translate="no">{ladder.bias.toUpperCase()} · {ladder.scannedBars}B</span>
-        </div>
-        <div className="level-ladder-scroll">
-          {ladder.levels.slice(0, 18).map((level) => (
-            <button
-              key={level.key}
-              type="button"
-              data-level-row={level.key}
-              data-level-condition={level.condition}
-              onClick={() => {
-                setLevelFocus((current) => current === level.key ? null : level.key);
-                onStatus?.(`${level.label} $${fmt(level.price, unit)} · SL ${fmt(level.sl, unit)} · TP ${fmt(level.tp, unit)}`);
-              }}
-              className={`level-ladder-row ${levelFocus === level.key ? 'level-ladder-focus' : ''}`}
-              translate="no"
-            >
-              <span className="level-dot" style={{ background: level.color }} />
-              <span className="level-frame">{level.frame}</span>
-              <span className="level-name">{level.label}</span>
-              <b className="level-price">{fmt(level.price, unit)}</b>
-              {level.rare && <span className="level-rare">RARE</span>}
-            </button>
-          ))}
-        </div>
-        <div className="mt-1 flex justify-between text-[8px] text-slate-400" translate="no">
-          <span>SL {fmt(ladderAnchors.sl, unit)}</span>
-          <span>TP {fmt(ladderAnchors.tp, unit)}</span>
-        </div>
       </div>
       {elliott.scenarios.length > 0 && (
         <div className="elliott-scenario-legend" data-elliott-scenario-legend="true" dir="rtl">

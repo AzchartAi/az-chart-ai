@@ -92,7 +92,10 @@ result.activeBadgeExactPrices = activeBadgeTexts.length > 0 && activeBadgeTexts.
 await page.locator('[data-strategy-dock] button[data-control="structure"]').click();
 await page.waitForTimeout(250);
 
-// Line Inspector: click a planetary price line
+// Line Inspector: click a planetary price line.
+// Toggling dock layers scrolls the deck into view; return to the chart first.
+await page.evaluate(() => window.scrollTo(0, 0));
+await page.waitForTimeout(300);
 const inspectorY = Number(await chartRoot.getAttribute('data-inspector-target-y') || 0);
 if (inspectorY > 0) {
   const chartBoxForInspector = await page.locator('#chart-canvas').boundingBox();
@@ -332,10 +335,10 @@ await page.waitForTimeout(200);
 result.stickyMobileTop = Math.round(await page.locator('header').evaluate((el) => el.getBoundingClientRect().top));
 await page.evaluate(() => window.scrollTo(0, 0));
 
-// Mobile Strategies Hub shares the same state and settings dispatch
+// Mobile: strategies live inside the one fixed home frame (dock tab), sharing state/dispatch
 await page.locator('nav.fixed button').filter({ hasText: 'الاستراتيجيات' }).click();
-await page.waitForTimeout(250);
-const mobileHub = page.locator('[data-strategy-hub="mobile"]');
+await page.waitForTimeout(600);
+const mobileHub = page.locator('[data-mobile-frame="true"]');
 result.mobileHubVisible = await mobileHub.isVisible();
 result.mobileHubSections = await mobileHub.locator('[data-section]').count();
 result.mobileHubControls = await mobileHub.locator('button[data-control]').count();
@@ -350,10 +353,11 @@ await page.waitForSelector('[role="dialog"]');
 result.mobileGearFocus = await page.locator('[role="dialog"] [data-section="smc-fvg"]').count() === 1;
 await page.locator('[role="dialog"] button:has-text("إغلاق ✕")').click();
 
-// Watchlist coins and auto switch back to chart
+// Watchlist tab inside the same frame; selecting a coin switches back to chart
 await page.locator('nav.fixed button').filter({ hasText: 'قوائم المراقبة' }).click();
-result.watchlistMarkets = await page.locator('.fixed.bottom-14 .grid button').count();
-await page.locator('.fixed.bottom-14 .grid button').filter({ hasText: 'SOLUSDT' }).click();
+await page.waitForTimeout(600);
+result.watchlistMarkets = await page.locator('[data-frame-watchlist-symbol]').count();
+await page.locator('[data-frame-watchlist-symbol]').filter({ hasText: 'SOLUSDT' }).click();
 await page.waitForTimeout(1200);
 result.symbolAfterSelect = await page.locator('select[aria-label="symbol"]').inputValue();
 result.backToChart = (await page.locator('nav.fixed button[aria-current="page"]').innerText()).includes('الشارت');
@@ -365,17 +369,27 @@ result.solCycle0 = solCycleCounts['0'] || 0;
 result.solCycle1 = solCycleCounts['1'] || 0;
 result.solCycle2 = solCycleCounts['2'] || 0;
 
-// Institutional 7-school architecture: strict isolation, omni fusion, wheel and countdown.
+// Institutional 7-school architecture: independent toggles, omni fusion, wheel and countdown.
 result.schoolTabs = await page.locator('[data-school-selector] button[data-school]').count();
-result.schoolDefault = await page.locator('[data-school-selector] button[aria-selected="true"]').getAttribute('data-school');
+result.schoolDefault = await page.locator('[data-school-selector] button[data-school="all"]').getAttribute('data-school-active');
 result.performanceCard = await page.locator('[data-school-performance]').count();
 result.futurePills = await page.locator('[data-future-pills] .school-pill').count();
 result.wheelPicker = await page.locator('[data-wheel-picker]').count();
 result.countdownLive = await page.locator('[data-countdown-live]').count();
+// From master (omni) mode, tapping one school hides only that school.
 await page.locator('[data-school-selector] button[data-school="smc"]').click();
 await page.waitForTimeout(250);
-result.schoolIsolated = await page.locator('[data-school-selector] button[aria-selected="true"]').getAttribute('data-school');
+result.schoolSmcPressed = await page.locator('[data-school-selector] button[data-school="smc"]').getAttribute('aria-pressed');
+result.schoolGannPressed = await page.locator('[data-school-selector] button[data-school="gann"]').getAttribute('aria-pressed');
+// Master switch clears every school filter when anything is shown.
+await page.locator('[data-school-selector] button[data-school="all"]').click();
+await page.waitForTimeout(250);
+result.schoolAllCleared = await page.locator('[data-school-selector] button[data-school][aria-pressed="true"]').count();
 result.foreignLayerHidden = await page.locator('[data-strategy-dock] button[data-control="gpl"][aria-pressed="true"]').count() === 0;
+// Master switch again shows every school.
+await page.locator('[data-school-selector] button[data-school="all"]').click();
+await page.waitForTimeout(250);
+result.schoolAllRestored = await page.locator('[data-school-selector] button[data-school="all"]').getAttribute('data-school-active');
 
 result.errors = errors;
 console.log(JSON.stringify(result, null, 2));
@@ -430,6 +444,7 @@ const ok = !errors.length &&
   result.mobileStructureBefore !== result.mobileStructureAfter && result.mobileGearFocus &&
   result.watchlistMarkets === 13 && result.symbolAfterSelect === 'sol' && result.backToChart &&
   result.solUnit === 0.1 && result.solCycleSpan === 36 && result.solActiveCycle === 1 && result.solCycle0 === 0 && result.solCycle1 > 0 && result.solCycle2 > 0 &&
-  result.schoolTabs === 8 && result.schoolDefault === 'omni' && result.performanceCard === 1 && result.futurePills >= 6 &&
-  result.wheelPicker === 1 && result.countdownLive === 1 && result.schoolIsolated === 'smc' && result.foreignLayerHidden;
+  result.schoolTabs === 8 && result.schoolDefault === 'true' && result.performanceCard === 1 && result.futurePills >= 6 &&
+  result.wheelPicker === 1 && result.countdownLive === 1 && result.schoolSmcPressed === 'false' && result.schoolGannPressed === 'true' &&
+  result.schoolAllCleared === 0 && result.schoolAllRestored === 'true' && result.foreignLayerHidden;
 if (!ok) process.exit(1);
