@@ -61,6 +61,8 @@ export default function WheelPicker({ symbol, frame, meta, onSymbol, onFrame }: 
     [meta, symbol],
   );
   const [coinOpen, setCoinOpen] = useState(false);
+  const [coinShift, setCoinShift] = useState(0);
+  const coinDragRef = useRef<{ startY: number; moved: boolean } | null>(null);
   const dialRef = useRef<HTMLDivElement | null>(null);
   const dragRef = useRef<{ lastAngle: number; rotation: number; moved: boolean; chipIndex: number | null } | null>(null);
   const suppressClickRef = useRef(false);
@@ -95,6 +97,38 @@ export default function WheelPicker({ symbol, frame, meta, onSymbol, onFrame }: 
     bump();
     onSymbol(value);
     setCoinOpen(false);
+    setCoinShift(0);
+  };
+
+  // Vertical coin drag: drag up = next coin rises from below, drag down =
+  // previous coin descends from above. Neighbours peek only while choosing.
+  const onCoinDown = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    coinDragRef.current = { startY: event.clientY, moved: false };
+    try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* jsdom */ }
+  };
+  const onCoinMove = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    const drag = coinDragRef.current;
+    if (!drag) return;
+    const dy = Math.max(-56, Math.min(56, event.clientY - drag.startY));
+    if (Math.abs(dy) > 10) drag.moved = true;
+    if (drag.moved) {
+      setCoinOpen(false);
+      setCoinShift(dy);
+    }
+  };
+  const onCoinUp = (event: ReactPointerEvent<HTMLButtonElement>) => {
+    const drag = coinDragRef.current;
+    coinDragRef.current = null;
+    try {
+      if (event.currentTarget.hasPointerCapture?.(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+    } catch { /* jsdom */ }
+    if (!drag?.moved) return; // plain tap: handled by onClick below
+    suppressClickRef.current = true;
+    window.setTimeout(() => { suppressClickRef.current = false; }, 350);
+    const dy = Math.max(-56, Math.min(56, event.clientY - drag.startY));
+    setCoinShift(0);
+    if (dy <= -28) selectSymbol(next);
+    else if (dy >= 28) selectSymbol(previous);
   };
 
   const selectFrameAt = (position: number) => {
@@ -205,33 +239,58 @@ export default function WheelPicker({ symbol, frame, meta, onSymbol, onFrame }: 
           );
         })}
 
-        <button
-          type="button"
-          className="coin-core"
-          data-market-dial="true"
-          data-coin-open={coinOpen ? 'true' : 'false'}
-          onClick={() => { bump(); setCoinOpen((value) => !value); }}
-          translate="no"
-          aria-label={`Currency ${symbol.toUpperCase()}, open currency selector`}
-          style={{
-            background: `radial-gradient(circle at 34% 28%, ${tone.from}, ${tone.to} 62%, #6b3b05 100%)`,
-            boxShadow: `0 0 26px ${tone.glow}, inset 0 1px 0 rgba(255,255,255,.65)`,
-          }}
-        >
-          <span className="coin-glyph" translate="no">{coinGlyph(symbol)}</span>
-          <b>{symbol.toUpperCase()}</b>
-          <small data-selected-frame="true">{frame.toUpperCase()}</small>
-        </button>
-
-        {coinOpen && (
-          <div className="currency-selector" data-currency-selector="true" dir="ltr">
-            <button type="button" data-currency-step="up" onClick={() => selectSymbol(previous)} aria-label="Previous currency">▲</button>
-            <button type="button" data-currency-choice={previous} onClick={() => selectSymbol(previous)} translate="no">{previous.toUpperCase()}</button>
-            <button type="button" data-currency-choice={symbol} data-selected="true" onClick={() => setCoinOpen(false)} translate="no">{symbol.toUpperCase()}</button>
-            <button type="button" data-currency-choice={next} onClick={() => selectSymbol(next)} translate="no">{next.toUpperCase()}</button>
-            <button type="button" data-currency-step="down" onClick={() => selectSymbol(next)} aria-label="Next currency">▼</button>
-          </div>
-        )}
+        <div className={`coin-slot${coinShift !== 0 ? ' coin-dragging' : ''}`} data-coin-slot="true">
+          {(coinOpen || coinShift !== 0) && (
+            <button
+              type="button"
+              className="coin-peek coin-peek-prev"
+              data-coin-peek="prev"
+              data-currency-choice={previous}
+              onClick={() => selectSymbol(previous)}
+              translate="no"
+              aria-label={`Previous currency ${previous.toUpperCase()}`}
+              style={{ transform: `translate(-50%, ${coinShift}px)`, opacity: coinOpen ? 1 : Math.min(1, Math.abs(coinShift) / 28) }}
+            >
+              {previous.toUpperCase()}
+            </button>
+          )}
+          <button
+            type="button"
+            className="coin-core"
+            data-market-dial="true"
+            data-coin-open={coinOpen ? 'true' : 'false'}
+            onPointerDown={onCoinDown}
+            onPointerMove={onCoinMove}
+            onPointerUp={onCoinUp}
+            onPointerCancel={() => { coinDragRef.current = null; setCoinShift(0); }}
+            onClick={() => { if (suppressClickRef.current) return; bump(); setCoinOpen((value) => !value); }}
+            translate="no"
+            aria-label={`Currency ${symbol.toUpperCase()}, drag up or down to change currency`}
+            style={{
+              background: `radial-gradient(circle at 34% 28%, ${tone.from}, ${tone.to} 62%, #6b3b05 100%)`,
+              boxShadow: `0 0 26px ${tone.glow}, inset 0 1px 0 rgba(255,255,255,.65)`,
+              transform: coinShift !== 0 ? `translateY(${coinShift * 0.25}px)` : undefined,
+            }}
+          >
+            <span className="coin-glyph" translate="no">{coinGlyph(symbol)}</span>
+            <b>{symbol.toUpperCase()}</b>
+            <small data-selected-frame="true">{frame.toUpperCase()}</small>
+          </button>
+          {(coinOpen || coinShift !== 0) && (
+            <button
+              type="button"
+              className="coin-peek coin-peek-next"
+              data-coin-peek="next"
+              data-currency-choice={next}
+              onClick={() => selectSymbol(next)}
+              translate="no"
+              aria-label={`Next currency ${next.toUpperCase()}`}
+              style={{ transform: `translate(-50%, ${coinShift}px)`, opacity: coinOpen ? 1 : Math.min(1, Math.abs(coinShift) / 28) }}
+            >
+              {next.toUpperCase()}
+            </button>
+          )}
+        </div>
       </div>
     </div>
   );

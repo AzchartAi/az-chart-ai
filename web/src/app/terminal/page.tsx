@@ -1188,27 +1188,6 @@ export default function Page() {
           <>
             <div className="px-1 pb-1 md:px-3" data-school-performance-dock="true">
               <div ref={dockRef} className="mobile-home-frame" data-mobile-frame="true">
-                <div className="mb-2 flex gap-1 md:hidden" role="tablist" aria-label="AZ sections" data-dock-tabs="true">
-                  {([
-                    ['trade', lang === 'en' ? 'Trade' : 'الصفقة'],
-                    ['strategies', t('nav.strategies')],
-                    ['analysis', t('nav.analysis')],
-                    ['lists', t('nav.watchlists')],
-                  ] as const).map(([id, label]) => (
-                    <button
-                      key={id}
-                      type="button"
-                      role="tab"
-                      aria-selected={dockTab === id}
-                      data-dock-tab={id}
-                      onClick={() => setDockTab(id)}
-                      className={`min-h-9 flex-1 rounded-lg border px-1 py-1.5 text-[10px] font-bold ${dockTab === id ? 'border-gold bg-gold/15 text-gold' : 'border-line text-slate-400'}`}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
-
                 <div className={dockTab === 'trade' ? 'block' : 'hidden md:block'}>
                   <TradePlanPanel
                     plans={schoolAudit.members.length ? schoolAudit.members : schoolAudit.plans}
@@ -1324,12 +1303,44 @@ export default function Page() {
       />
 
       {activeTab === 'chart' && (() => {
-        const wheelDock = (
-          <div className="pointer-events-none fixed bottom-20 left-2 z-40 md:hidden" data-wheel-dock="true">
-            <WheelPicker symbol={symbol} frame={frame} meta={meta} onSymbol={setSymbol} onFrame={setFrame} />
+        const deck = (
+          <div className="pointer-events-none fixed inset-x-0 bottom-14 z-40 md:hidden" data-mobile-deck="true" data-wheel-dock="true" dir="ltr">
+            <div className="flex items-end justify-between px-2">
+              <div className="pointer-events-auto">
+                <WheelPicker symbol={symbol} frame={frame} meta={meta} onSymbol={setSymbol} onFrame={setFrame} />
+              </div>
+              <div className="pointer-events-auto flex flex-col gap-1.5" data-deck-buttons="true">
+                {([
+                  ['trade', '▥', t('nav.chart')],
+                  ['strategies', '⚙', t('nav.strategies')],
+                  ['analysis', '✦', t('nav.analysis')],
+                  ['lists', '★', t('nav.watchlists')],
+                ] as const).map(([id, icon, label]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    data-deck-btn={id}
+                    aria-pressed={dockTab === id}
+                    onClick={() => {
+                      if (id === 'trade') {
+                        setDockTab('trade');
+                        setActiveTab('chart');
+                        window.scrollTo({ top: 0, behavior: 'smooth' });
+                      } else if (id === 'strategies') navigate('strategies');
+                      else if (id === 'analysis') navigate('analysis');
+                      else navigate('watchlists');
+                    }}
+                    className={`flex min-h-11 min-w-[92px] items-center justify-center gap-1.5 rounded-xl border px-2.5 py-2 text-[11px] font-bold backdrop-blur ${dockTab === id ? 'border-gold bg-gold/20 text-gold' : 'border-line bg-panel/90 text-slate-300'}`}
+                  >
+                    <span aria-hidden="true">{icon}</span>
+                    <span>{label}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
           </div>
         );
-        return typeof document === 'undefined' ? wheelDock : createPortal(wheelDock, document.body);
+        return typeof document === 'undefined' ? deck : createPortal(deck, document.body);
       })()}
 
       <BottomNav

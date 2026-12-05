@@ -687,6 +687,45 @@ export default function GannamoChart({
     requestAnimationFrame(() => drawRef.current());
   }, [ready, aspectLines, cfg.lineStyle, cfg.thickness, unit, disableAstro, layers.gpl, cfg.showPlanetLines]);
 
+  // New-strategy levels on the price axis: entry/SL/targets as dashed price
+  // lines with axis tags (label + measured win%), coloured by level source.
+  const futureLinesRef = useRef<any[]>([]);
+  useEffect(() => {
+    const candle = candleRef.current, LWC = lwcRef.current;
+    for (const line of futureLinesRef.current) {
+      try { candle?.removePriceLine(line); } catch { /* noop */ }
+    }
+    futureLinesRef.current = [];
+    if (!ready || !candle || !LWC) return;
+    const future = schoolPlan?.futureSetup;
+    if (!future) return;
+    const styles = LWC.LineStyle || {};
+    const SOURCE_COLORS: Record<string, string> = {
+      sq9: '#F5C542', liquidity: '#60A5FA', wave: '#A78BFA', measured: '#F472B6',
+      poc: '#22D3EE', atr: '#94A3B8', structure: '#34D399', fib: '#34D399',
+    };
+    const mk = (price: number, color: string, title: string) => {
+      try {
+        futureLinesRef.current.push(candle.createPriceLine({
+          price, color, lineWidth: 1, lineStyle: styles.Dashed ?? 2,
+          axisLabelVisible: true, title,
+        }));
+      } catch { /* noop */ }
+    };
+    mk(future.entry, '#3b82f6', `Entry ${fmt(future.entry, unit)}`);
+    mk(future.sl, '#fb7185', `SL ${fmt(future.sl, unit)}`);
+    (future.targets ?? []).forEach((target) => {
+      mk(target.price, SOURCE_COLORS[target.source] ?? '#34d399',
+        `${target.label} ${fmt(target.price, unit)}${target.winRate != null ? ` · ${target.winRate}%` : ''}`);
+    });
+    return () => {
+      for (const line of futureLinesRef.current) {
+        try { candle.removePriceLine(line); } catch { /* noop */ }
+      }
+      futureLinesRef.current = [];
+    };
+  }, [ready, schoolPlan, unit]);
+
   const draw = useCallback(() => {
     let ringsDrawn = 0;
     const chart = chartRef.current, canvas = canvasRef.current;
@@ -1817,8 +1856,17 @@ export default function GannamoChart({
 
       const future = schoolPlan.futureSetup;
       if (future) {
+        const SOURCE_COLORS: Record<string, string> = {
+          sq9: '#F5C542', liquidity: '#60A5FA', wave: '#A78BFA', measured: '#F472B6',
+          poc: '#22D3EE', atr: '#94A3B8', structure: '#34D399', fib: '#34D399',
+        };
         const targetRows = future.targets && future.targets.length
-          ? future.targets.map((target) => ({ label: target.label, value: target.price, color: '#34d399', text: target.label }))
+          ? future.targets.map((target) => ({
+            label: target.label,
+            value: target.price,
+            color: SOURCE_COLORS[target.source] ?? '#34d399',
+            text: `${target.label} · ${target.source}${target.winRate != null ? ` · ${target.winRate}%` : ''}`,
+          }))
           : [
             { label: 'TP1', value: future.tp1, color: '#34d399', text: 'TP1' },
             { label: 'TP2', value: future.tp2, color: '#34d399', text: 'TP2' },
@@ -1833,14 +1881,13 @@ export default function GannamoChart({
         rows.forEach((row, index) => {
           const y = yOf(row.value);
           if (y == null) return;
-          const x = Math.min(chartRight - 8, originX + barWidth * (2 + index * 3));
           ctx.save();
           ctx.setLineDash([6, 4]);
           ctx.strokeStyle = row.color;
           ctx.lineWidth = 1;
           ctx.beginPath();
           ctx.moveTo(originX, y);
-          ctx.lineTo(x, y);
+          ctx.lineTo(chartRight, y);
           ctx.stroke();
           ctx.restore();
           futureBadges.push({
@@ -1848,35 +1895,15 @@ export default function GannamoChart({
             text: `${row.text} ${fmt(row.value, unit)}`,
             color: row.color,
             y,
-            x,
-            anchor: 'center',
+            x: chartRight - 10,
+            anchor: 'right',
             priority: 12 - index,
           });
         });
         const placedFuture = placeBadges(ctx, futureBadges, {
-          width: w, height: h, axisWidth, minGapPx: 18, maxVisible: 6, display: arabicDisplayLabel,
+          width: w, height: h, axisWidth, minGapPx: 16, maxVisible: 8, display: arabicDisplayLabel,
         });
         schoolFuturePills = placedFuture.length;
-
-        // Chart → Decision flow: glowing bezier links from the symbol area to TP pills.
-        const sourceX = 12;
-        const sourceY = 16;
-        for (const pill of placedFuture) {
-          if (!/TP1|TP2/.test(pill.text)) continue;
-          const targetX = pill.x ?? w - axisWidth - 40;
-          const targetY = pill.drawnY;
-          ctx.save();
-          ctx.beginPath();
-          ctx.moveTo(sourceX, sourceY);
-          ctx.bezierCurveTo(sourceX + 70, sourceY + 10, targetX - 60, targetY - 30, targetX, targetY);
-          ctx.strokeStyle = 'rgba(56,189,248,.55)';
-          ctx.lineWidth = 1.4;
-          ctx.shadowBlur = 12;
-          ctx.shadowColor = '#38BDF8';
-          ctx.stroke();
-          ctx.restore();
-          schoolDecisionFlow += 1;
-        }
       }
     }
 

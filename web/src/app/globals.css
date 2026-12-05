@@ -1413,6 +1413,12 @@ canvas { display: block; }
   margin-bottom: 6px;
 }
 
+/* Mobile: golden orb sits far-right above the fixed deck buttons. */
+@media (max-width: 767px) {
+  .copilot-orb { bottom: 288px !important; right: 12px !important; }
+  .copilot-hub { bottom: 348px !important; right: 12px !important; }
+}
+
 /* Light beam from the selected (top) frame down to the coin core. */
 .wheel-beam {
   position: absolute;
@@ -2400,8 +2406,31 @@ button[data-settings] em[data-settings-badge] {
   place-items: center;
   align-content: center;
   gap: 0;
-  transition: transform .28s ease-out, box-shadow .28s ease-out;
+  touch-action: none;
+  transition: transform .18s ease-out, box-shadow .28s ease-out;
 }
+
+/* Vertical coin slot: previous coin peeks above, next coin below - only
+   while choosing (dragging the core or after a tap). */
+.coin-slot { position: relative; z-index: 7; width: 68px; height: 68px; }
+.coin-peek {
+  position: absolute;
+  left: 50%;
+  min-width: 54px;
+  height: 24px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(245,192,66,.55);
+  background: rgba(7,12,21,.92);
+  color: #fde68a;
+  font-size: 9px;
+  font-weight: 700;
+  z-index: 8;
+  transition: transform .18s ease-out, opacity .18s ease-out;
+}
+.coin-peek-prev { bottom: calc(100% + 2px); }
+.coin-peek-next { top: calc(100% + 2px); }
+.coin-slot.coin-dragging .coin-peek { transition: none; }
 .coin-core:active { transform: scale(.94); }
 .coin-glyph { font-size: 24px; font-weight: 900; line-height: 1; text-shadow: 0 1px 0 rgba(255,255,255,.45); }
 .coin-core b { font-size: 10px; font-weight: 900; letter-spacing: .04em; line-height: 1.1; }
