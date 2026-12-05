@@ -1415,8 +1415,8 @@ canvas { display: block; }
 
 /* Mobile: golden orb sits far-right above the fixed deck buttons. */
 @media (max-width: 767px) {
-  .copilot-orb { bottom: 288px !important; right: 12px !important; }
-  .copilot-hub { bottom: 348px !important; right: 12px !important; }
+  .copilot-orb { bottom: 212px !important; right: 20px !important; }
+  .copilot-hub { bottom: 272px !important; right: 12px !important; }
 }
 
 /* Light beam from the selected (top) frame down to the coin core. */

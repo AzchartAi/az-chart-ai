@@ -14,7 +14,6 @@ import SchoolPerformanceCard from '@/components/SchoolPerformanceCard';
 import SchoolSelector from '@/components/SchoolSelector';
 import SchoolsAccordion from '@/components/SchoolsAccordion';
 import WheelPicker from '@/components/WheelPicker';
-import ResearchCard from '@/components/ResearchCard';
 import TradePlanPanel from '@/components/TradePlanPanel';
 import YAxisCountdown from '@/components/YAxisCountdown';
 import GannamoChart, { type AiChartUpdate } from '@/components/GannamoChart';
@@ -39,7 +38,7 @@ import { DEFAULT_GPL, effectiveUnit, migrateGplConfig, pairKey, PLANETS, TEMPLAT
 import { DEFAULT_GANN, migrateGannConfig, type GannConfig, type ManualPivot, type Sq9Mark } from '@/lib/gannTools';
 import { DEFAULT_HARMONIC, migrateHarmonicConfig } from '@/lib/harmonics';
 import { DEFAULT_LIQUIDITY, migrateLiquidityConfig } from '@/lib/liquidity';
-import { loadMarketContext, type MarketContextResult } from '@/lib/marketContext';
+import { loadMarketContext, type BarLite, type MarketContextResult } from '@/lib/marketContext';
 import { DEFAULT_ORDER_FLOW, migrateOrderFlowConfig, type FlowSettingsSection, type FlowToolId, type OrderFlowConfig } from '@/lib/orderFlow';
 import { DEFAULT_SMC, type SmcConfig } from '@/lib/smc';
 import { recordInspection, recordReplaySession, recordSchoolActivation, type SchoolKey } from '@/lib/analytics';
@@ -174,6 +173,16 @@ export default function Page() {
   const [aiOpen, setAiOpen] = useState(false);
   const [aiData, setAiData] = useState<AiChartUpdate>({ setups: [] as AiSetup[], status: '', generatedAt: 0 });
   const [market, setMarket] = useState<MarketContextResult | null>(null);
+  const [chartBars, setChartBars] = useState<BarLite[]>([]);
+  const handleChartBars = useCallback((next: BarLite[]) => {
+    setChartBars((prev) => {
+      if (prev === next) return prev;
+      const a = prev[prev.length - 1];
+      const b = next[next.length - 1];
+      if (prev.length === next.length && a?.ts === b?.ts && a?.c === b?.c) return prev;
+      return next;
+    });
+  }, []);
   const [activeTab, setActiveTab] = useState<Tab>('chart');
   const [dockTab, setDockTab] = useState<'trade' | 'strategies' | 'analysis' | 'lists'>('trade');
   const dockRef = useRef<HTMLDivElement | null>(null);
@@ -302,7 +311,7 @@ export default function Page() {
   /** Full-history audit for every selected school; multi-select fuses into one consensus. */
   const schoolAudit = useMemo(
     () => (selectedSchools.length
-      ? auditSchools(selectedSchools, market, effectiveAutoScan, symbol, frame)
+      ? auditSchools(selectedSchools, market, effectiveAutoScan, symbol, frame, chartBars)
       : {
         result: null,
         plans: [] as SchoolPlan[],
@@ -310,7 +319,7 @@ export default function Page() {
         combined: null,
         members: [] as SchoolPlan[],
       }),
-    [selectedSchools, market, effectiveAutoScan, symbol, frame],
+    [selectedSchools, market, effectiveAutoScan, symbol, frame, chartBars],
   );
   const chartPlan: SchoolPlan | null = schoolAudit.combined ?? schoolAudit.members[0] ?? null;
   const schoolPlan: SchoolPlan | null = chartPlan;
@@ -1155,7 +1164,7 @@ export default function Page() {
                     laserToken={laserToken}
                     simpleMode={!proMode}
                     disableAstro={juliusVip}
-                    onManualPivot={handleManualPivot} onStatus={setStatus} onPrice={setLastPrice}
+                    onManualPivot={handleManualPivot} onStatus={setStatus} onPrice={setLastPrice} onChartBars={handleChartBars}
                     onNetworkError={setNetworkError} retryKey={retryKey} t={t}
                   />
                   <YAxisCountdown frame={frame} />
@@ -1198,7 +1207,6 @@ export default function Page() {
                     livePrice={livePrice}
                     onJump={onJumpSchoolSetup}
                   />
-                  <ResearchCard symbol={symbol} />
                 </div>
 
                 <div className={dockTab === 'strategies' ? 'block' : 'hidden md:block'}>
@@ -1268,6 +1276,7 @@ export default function Page() {
                 </div>
               </div>
             </div>
+            <div className="hidden md:block">
             <StrategyDock
               layers={layers}
               onToggle={toggleLayer}
@@ -1280,6 +1289,7 @@ export default function Page() {
               t={t}
               lang={lang}
             />
+            </div>
           </>
         )}
       />
@@ -1305,37 +1315,56 @@ export default function Page() {
       {activeTab === 'chart' && (() => {
         const deck = (
           <div className="pointer-events-none fixed inset-x-0 bottom-14 z-40 md:hidden" data-mobile-deck="true" data-wheel-dock="true" dir="ltr">
-            <div className="flex items-end justify-between px-2">
-              <div className="pointer-events-auto">
+            <div className="mobile-deck-square pointer-events-auto mx-2 mb-1 rounded-2xl border border-gold/35 bg-panel/95 p-2 shadow-2xl backdrop-blur">
+              <div className="flex items-start gap-2">
                 <WheelPicker symbol={symbol} frame={frame} meta={meta} onSymbol={setSymbol} onFrame={setFrame} />
+                <div className="flex flex-1 flex-col gap-1.5">
+                  <div className="flex h-[52px] items-center justify-end pr-1" data-deck-orb-slot="true">
+                    <span className="text-[8px] tracking-widest text-slate-500" translate="no">AZ AI</span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5" data-deck-buttons="true">
+                    {([
+                      ['trade', '▥', t('nav.chart')],
+                      ['strategies', '⚙', t('nav.strategies')],
+                      ['analysis', '✦', t('nav.analysis')],
+                      ['lists', '★', t('nav.watchlists')],
+                    ] as const).map(([id, icon, label]) => (
+                      <button
+                        key={id}
+                        type="button"
+                        data-deck-btn={id}
+                        aria-pressed={dockTab === id}
+                        onClick={() => {
+                          if (id === 'trade') {
+                            setDockTab('trade');
+                            setActiveTab('chart');
+                            window.scrollTo({ top: 0, behavior: 'smooth' });
+                          } else if (id === 'strategies') navigate('strategies');
+                          else if (id === 'analysis') navigate('analysis');
+                          else navigate('watchlists');
+                        }}
+                        className={`flex min-h-11 items-center justify-center gap-1 rounded-xl border px-1.5 py-2 text-[10px] font-bold ${dockTab === id ? 'border-gold bg-gold/20 text-gold' : 'border-line bg-card/80 text-slate-300'}`}
+                      >
+                        <span aria-hidden="true">{icon}</span>
+                        <span>{label}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
               </div>
-              <div className="pointer-events-auto flex flex-col gap-1.5" data-deck-buttons="true">
-                {([
-                  ['trade', '▥', t('nav.chart')],
-                  ['strategies', '⚙', t('nav.strategies')],
-                  ['analysis', '✦', t('nav.analysis')],
-                  ['lists', '★', t('nav.watchlists')],
-                ] as const).map(([id, icon, label]) => (
-                  <button
-                    key={id}
-                    type="button"
-                    data-deck-btn={id}
-                    aria-pressed={dockTab === id}
-                    onClick={() => {
-                      if (id === 'trade') {
-                        setDockTab('trade');
-                        setActiveTab('chart');
-                        window.scrollTo({ top: 0, behavior: 'smooth' });
-                      } else if (id === 'strategies') navigate('strategies');
-                      else if (id === 'analysis') navigate('analysis');
-                      else navigate('watchlists');
-                    }}
-                    className={`flex min-h-11 min-w-[92px] items-center justify-center gap-1.5 rounded-xl border px-2.5 py-2 text-[11px] font-bold backdrop-blur ${dockTab === id ? 'border-gold bg-gold/20 text-gold' : 'border-line bg-panel/90 text-slate-300'}`}
-                  >
-                    <span aria-hidden="true">{icon}</span>
-                    <span>{label}</span>
-                  </button>
-                ))}
+              <div className="mt-1.5 flex gap-1.5 overflow-x-auto" data-deck-dock-row="true">
+                <button type="button" data-deck-action="autoscan" onClick={runAutoScanPro} className="flex min-h-9 flex-1 items-center justify-center gap-1 rounded-lg border border-line bg-card/80 px-2 text-[10px] font-bold text-slate-200">
+                  ⌁ {lang === 'en' ? 'Auto-Scan' : 'مسح تلقائي'}
+                </button>
+                <button type="button" data-deck-action="customize" onClick={() => setCustomizeOpen(true)} className="flex min-h-9 flex-1 items-center justify-center gap-1 rounded-lg border border-line bg-card/80 px-2 text-[10px] font-bold text-slate-200">
+                  ⚙ {lang === 'en' ? 'Customize' : 'تخصيص'}
+                </button>
+                <button type="button" data-deck-action="watchlist" onClick={() => navigate('watchlists')} className="flex min-h-9 flex-1 items-center justify-center gap-1 rounded-lg border border-line bg-card/80 px-2 text-[10px] font-bold text-slate-200">
+                  ★ {t('nav.watchlists')}
+                </button>
+                <button type="button" data-deck-action="analysis" onClick={() => setAnalysisBoardOpen(true)} className="flex min-h-9 flex-1 items-center justify-center gap-1 rounded-lg border border-line bg-card/80 px-2 text-[10px] font-bold text-slate-200">
+                  ✦ {t('nav.analysis')}
+                </button>
               </div>
             </div>
           </div>

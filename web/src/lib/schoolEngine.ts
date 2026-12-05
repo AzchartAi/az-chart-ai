@@ -460,6 +460,7 @@ function auditSchoolUncached(
   scan: AutoScanResult | null,
   symbol: string,
   activeFrame: string,
+  chartBars?: BarLite[],
 ): SchoolPlan {
   const id = (SCHOOL_IDS as string[]).includes(String(school)) ? school as SchoolId : 'omni';
   const plan = emptyPlan(id, symbol, activeFrame);
@@ -467,7 +468,7 @@ function auditSchoolUncached(
   if (id === 'omni') {
     // Omni fuses the seven real schools; each keeps its own measured stats.
     const families: SchoolId[] = ['gann', 'smc', 'elliott', 'harmonics', 'priceAction', 'quant', 'volume'];
-    const members = families.map((family) => auditSchool(family, market, scan, symbol, activeFrame));
+    const members = families.map((family) => auditSchool(family, market, scan, symbol, activeFrame, chartBars));
     const usable = members.filter((member) => member.totalSetups > 0);
     if (!usable.length) return plan;
     const fused = fusePlans(usable.map((member) => member.futureSetup).filter((setup): setup is SchoolSetup => Boolean(setup)));
@@ -558,7 +559,10 @@ function auditSchoolUncached(
 
   const activeSeries = series.find((item) => normFrame(item.frame) === active) ?? series[0];
   const activeBars = (activeSeries?.bars ?? []).filter((bar) => bar && Number.isFinite(bar.c));
-  const future = buildFuture(id, activeFrame, activeBars, patterns);
+  // Future projection anchors to the chart's own live bars when supplied, so
+  // entry/targets sit at the live price instead of a stale scan payload.
+  const futureBars = chartBars && chartBars.length >= 20 ? chartBars : activeBars;
+  const future = buildFuture(id, activeFrame, futureBars, patterns);
   plan.futureSetup = future.setup;
   plan.futureQualified = future.qualified;
   return plan;
@@ -578,19 +582,23 @@ export function auditSchool(
   scan: AutoScanResult | null,
   symbol: string,
   activeFrame: string,
+  chartBars?: BarLite[],
 ): SchoolPlan {
   if (!market || typeof market !== 'object') {
-    return auditSchoolUncached(school, market, scan, symbol, activeFrame);
+    return auditSchoolUncached(school, market, scan, symbol, activeFrame, chartBars);
   }
   let cache = AUDIT_CACHE.get(market);
   if (!cache) {
     cache = new Map<string, SchoolPlan>();
     AUDIT_CACHE.set(market, cache);
   }
-  const key = `${String(school)}|${symbol}|${activeFrame}`;
+  const chartPrint = chartBars?.length
+    ? `|${chartBars.length}:${chartBars[chartBars.length - 1]?.ts ?? 0}:${Math.round(chartBars[chartBars.length - 1]?.c ?? 0)}`
+    : '';
+  const key = `${String(school)}|${symbol}|${activeFrame}${chartPrint}`;
   const hit = cache.get(key);
   if (hit) return hit;
-  const result = auditSchoolUncached(school, market, scan, symbol, activeFrame);
+  const result = auditSchoolUncached(school, market, scan, symbol, activeFrame, chartBars);
   cache.set(key, result);
   return result;
 }
@@ -602,10 +610,11 @@ export function auditSchools(
   scan: AutoScanResult | null,
   symbol: string,
   activeFrame: string,
+  chartBars?: BarLite[],
 ): FusedPlan {
   const unique = [...new Set(schools)];
   const ids: SchoolId[] = unique.length ? unique : ['omni'];
-  const plans = ids.map((id) => auditSchool(id, market, scan, symbol, activeFrame));
+  const plans = ids.map((id) => auditSchool(id, market, scan, symbol, activeFrame, chartBars));
   const members = plans.flatMap((plan) => (plan.members && plan.members.length ? plan.members : [plan]));
   const futures = members.map((plan) => plan.futureSetup).filter((setup): setup is SchoolSetup => Boolean(setup));
   const result = futures.length > 1 ? fusePlans(futures) : null;

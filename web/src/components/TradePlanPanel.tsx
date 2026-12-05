@@ -193,6 +193,17 @@ export default function TradePlanPanel({ plans, fused, symbol, frame, lang, live
 
   return (
     <section className="trade-plan-panel space-y-2" data-trade-plan="true" data-plan-symbol={symbol} data-plan-frame={frame}>
+      {(() => {
+        const refEntry = fused?.entry ?? active.find((plan) => plan.futureSetup)?.futureSetup?.entry ?? 0;
+        const mismatch = livePrice != null && livePrice > 0 && refEntry > 0 && Math.abs(livePrice - refEntry) / refEntry > 0.02;
+        return mismatch ? (
+          <p className="rounded border border-amber-500/40 bg-amber-500/10 px-2 py-1.5 text-[9px] leading-4 text-amber-200" data-plan-price-mismatch="true">
+            {lang === 'ar'
+              ? `تنبيه مصدر بيانات: السعر الحالي ${price(livePrice)} يختلف عن دخول الفحص ${price(refEntry)} — حدّث بيانات الفحص لتطابق الشارت.`
+              : `Data-source notice: live price ${price(livePrice)} differs from scan entry ${price(refEntry)} — refresh scan data to match the chart.`}
+          </p>
+        ) : null;
+      })()}
       {fused && combined && (
         <div className="rounded-xl border border-gold/40 bg-gold/5 p-2.5" data-fused-plan="true">
           <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
@@ -272,13 +283,6 @@ export default function TradePlanPanel({ plans, fused, symbol, frame, lang, live
                   onJump={onJump ? () => onJump(setup) : undefined}
                   lang={lang}
                 />
-                {livePrice != null && livePrice > 0 && setup.entry > 0 && Math.abs(livePrice - setup.entry) / setup.entry > 0.02 && (
-                  <p className="mt-1 rounded border border-amber-500/40 bg-amber-500/10 px-1.5 py-1 text-[9px] leading-4 text-amber-200" data-plan-price-mismatch="true">
-                    {lang === 'ar'
-                      ? `تنبيه مصدر بيانات: السعر الحالي ${price(livePrice)} يختلف عن دخول الفحص ${price(setup.entry)} — حدّث بيانات الفحص لتطابق الشارت.`
-                      : `Data-source notice: live price ${price(livePrice)} differs from scan entry ${price(setup.entry)} — refresh scan data to match the chart.`}
-                  </p>
-                )}
               </>
             ) : (
               <p className="text-[10px] text-slate-500">
