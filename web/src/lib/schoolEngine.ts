@@ -162,7 +162,9 @@ function combinePlans(
     return b.winRate - a.winRate || b.samples - a.samples;
   });
   base.qualifiedPatterns = base.patterns.filter((pattern) => pattern.qualified);
-  base.pastSetups = usable.flatMap((plan) => plan.pastSetups).slice(-8);
+  base.pastSetups = usable.flatMap((plan) => plan.pastSetups)
+    .sort((a, b) => a.anchorTime - b.anchorTime)
+    .slice(-600);
   base.dominantPattern = base.qualifiedPatterns[0]?.label ?? base.patterns[0]?.label ?? PATTERN_NAMES.omni[0];
   base.futureSetup = fused
     ? fusionSetup(fused, plans, null, base.qualifiedPatterns[0]?.label ?? base.dominantPattern)
@@ -551,7 +553,6 @@ function auditSchoolUncached(
   const statByLabel = new Map(patterns.map((pattern) => [pattern.label, pattern]));
   plan.pastSetups = allSetups
     .filter((setup) => setup.completed && setup.hitTp1)
-    .slice(-8)
     .map((setup) => {
       const stat = statByLabel.get(setup.label);
       return { ...setup, confidence: stat ? stat.winRate : setup.confidence };

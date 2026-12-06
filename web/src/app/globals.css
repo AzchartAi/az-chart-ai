@@ -1415,8 +1415,8 @@ canvas { display: block; }
 
 /* Mobile: golden orb sits far-right above the fixed deck buttons. */
 @media (max-width: 767px) {
-  .copilot-orb { bottom: 212px !important; right: 20px !important; }
-  .copilot-hub { bottom: 272px !important; right: 12px !important; }
+  .copilot-orb { bottom: 112px !important; right: 20px !important; }
+  .copilot-hub { bottom: 172px !important; right: 12px !important; }
 }
 
 /* Light beam from the selected (top) frame down to the coin core. */
@@ -2429,7 +2429,9 @@ button[data-settings] em[data-settings-badge] {
   transition: transform .18s ease-out, opacity .18s ease-out;
 }
 .coin-peek-prev { bottom: calc(100% + 2px); }
+.coin-peek-prev2 { bottom: calc(100% + 30px); }
 .coin-peek-next { top: calc(100% + 2px); }
+.coin-peek-next2 { top: calc(100% + 30px); }
 .coin-slot.coin-dragging .coin-peek { transition: none; }
 .coin-core:active { transform: scale(.94); }
 .coin-glyph { font-size: 24px; font-weight: 900; line-height: 1; text-shadow: 0 1px 0 rgba(255,255,255,.45); }

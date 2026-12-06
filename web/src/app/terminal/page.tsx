@@ -8,7 +8,6 @@ import AdvancedSettingsDrawer, { DEFAULT_ADVANCED, type AdvancedConfig } from '@
 import AiAnalysisDrawer from '@/components/AiAnalysisDrawer';
 import AnalysisDashboardDrawer from '@/components/AnalysisDashboardDrawer';
 import AuthModal from '@/components/AuthModal';
-import BottomNav from '@/components/BottomNav';
 import OrderFlowSettingsDrawer from '@/components/OrderFlowSettingsDrawer';
 import SchoolPerformanceCard from '@/components/SchoolPerformanceCard';
 import SchoolSelector from '@/components/SchoolSelector';
@@ -1314,7 +1313,7 @@ export default function Page() {
 
       {activeTab === 'chart' && (() => {
         const deck = (
-          <div className="pointer-events-none fixed inset-x-0 bottom-14 z-40 md:hidden" data-mobile-deck="true" data-wheel-dock="true" dir="ltr">
+          <div className="pointer-events-none fixed inset-x-0 bottom-0 z-40 md:hidden" data-mobile-deck="true" data-wheel-dock="true" dir="ltr">
             <div className="mobile-deck-square pointer-events-auto mx-2 mb-1 rounded-2xl border border-gold/35 bg-panel/95 p-2 shadow-2xl backdrop-blur">
               <div className="flex items-start gap-2">
                 <WheelPicker symbol={symbol} frame={frame} meta={meta} onSymbol={setSymbol} onFrame={setFrame} />
@@ -1352,26 +1351,11 @@ export default function Page() {
                   </div>
                 </div>
               </div>
-              <div className="mt-1.5 flex gap-1.5 overflow-x-auto" data-deck-dock-row="true">
-                <button type="button" data-deck-action="autoscan" onClick={runAutoScanPro} className="flex min-h-9 flex-1 items-center justify-center gap-1 rounded-lg border border-line bg-card/80 px-2 text-[10px] font-bold text-slate-200">
-                  ⌁ {lang === 'en' ? 'Auto-Scan' : 'مسح تلقائي'}
-                </button>
-                <button type="button" data-deck-action="customize" onClick={() => setCustomizeOpen(true)} className="flex min-h-9 flex-1 items-center justify-center gap-1 rounded-lg border border-line bg-card/80 px-2 text-[10px] font-bold text-slate-200">
-                  ⚙ {lang === 'en' ? 'Customize' : 'تخصيص'}
-                </button>
-              </div>
             </div>
           </div>
         );
         return typeof document === 'undefined' ? deck : createPortal(deck, document.body);
       })()}
-
-      <BottomNav
-        active={activeTab} onNavigate={navigate}
-        symbol={symbol} meta={meta}
-        watchlistOpen={watchlistOpen} onToggleWatchlist={() => setWatchlistOpen((v) => !v)}
-        onSelectSymbol={selectSymbol} islamicMode={islamicMode} t={t}
-      />
 
       <GplDrawer open={modal === 'gpl'} onClose={closeModal} onBack={settingsFromHub ? settingsBack : undefined} cfg={cfg} unit={unit} onChange={setCfg} t={t}
         focus={focus?.modal === 'gpl' ? { section: focus.section, seq: focus.seq } : undefined} />

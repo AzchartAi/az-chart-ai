@@ -61,6 +61,22 @@ export default function WheelPicker({ symbol, frame, meta, onSymbol, onFrame }: 
     [meta, symbol],
   );
   const [coinOpen, setCoinOpen] = useState(false);
+  const [favorites, setFavorites] = useState<string[]>(() => {
+    try { const raw = window.localStorage.getItem('az-fav-coins-v1'); const parsed = raw ? JSON.parse(raw) : []; return Array.isArray(parsed) ? parsed.filter((s) => typeof s === 'string') : []; } catch { return []; }
+  });
+  const orderedSymbols = useMemo(() => {
+    const favs = favorites.filter((s) => symbols.includes(s));
+    const rest = symbols.filter((s) => !favs.includes(s));
+    return [...favs, ...rest];
+  }, [symbols, favorites]);
+  const toggleFavorite = useCallback((sym: string) => {
+    bump();
+    setFavorites((prev) => {
+      const nextSet = prev.includes(sym) ? prev.filter((s) => s !== sym) : [...prev, sym];
+      try { window.localStorage.setItem('az-fav-coins-v1', JSON.stringify(nextSet)); } catch { /* optional */ }
+      return nextSet;
+    });
+  }, []);
   const [coinShift, setCoinShift] = useState(0);
   const coinDragRef = useRef<{ startY: number; moved: boolean } | null>(null);
   const dialRef = useRef<HTMLDivElement | null>(null);
@@ -89,9 +105,13 @@ export default function WheelPicker({ symbol, frame, meta, onSymbol, onFrame }: 
   }, [frame, frameIndex, rotateToIndex]);
 
   const tone = coinTone(symbol);
-  const index = Math.max(0, symbols.indexOf(symbol));
-  const previous = symbols[(index - 1 + symbols.length) % symbols.length] || symbol;
-  const next = symbols[(index + 1) % symbols.length] || symbol;
+  const index = Math.max(0, orderedSymbols.indexOf(symbol));
+  const len = Math.max(1, orderedSymbols.length);
+  const at = (offset: number) => orderedSymbols[((index + offset) % len + len) % len] || symbol;
+  const previous = at(-1);
+  const next = at(1);
+  const previous2 = at(-2);
+  const next2 = at(2);
 
   const selectSymbol = (value: string) => {
     bump();
@@ -109,7 +129,7 @@ export default function WheelPicker({ symbol, frame, meta, onSymbol, onFrame }: 
   const onCoinMove = (event: ReactPointerEvent<HTMLButtonElement>) => {
     const drag = coinDragRef.current;
     if (!drag) return;
-    const dy = Math.max(-56, Math.min(56, event.clientY - drag.startY));
+    const dy = Math.max(-112, Math.min(112, event.clientY - drag.startY));
     if (Math.abs(dy) > 10) drag.moved = true;
     if (drag.moved) {
       setCoinOpen(false);
@@ -125,10 +145,13 @@ export default function WheelPicker({ symbol, frame, meta, onSymbol, onFrame }: 
     if (!drag?.moved) return; // plain tap: handled by onClick below
     suppressClickRef.current = true;
     window.setTimeout(() => { suppressClickRef.current = false; }, 350);
-    const dy = Math.max(-56, Math.min(56, event.clientY - drag.startY));
+    const dy = Math.max(-112, Math.min(112, event.clientY - drag.startY));
     setCoinShift(0);
-    if (dy <= -28) selectSymbol(next);
-    else if (dy >= 28) selectSymbol(previous);
+    if (Math.abs(dy) >= 28) {
+      const steps = Math.max(1, Math.min(2, Math.round(Math.abs(dy) / 56)));
+      const target = dy < 0 ? at(steps) : at(-steps);
+      selectSymbol(target);
+    }
   };
 
   const selectFrameAt = (position: number) => {
@@ -139,7 +162,7 @@ export default function WheelPicker({ symbol, frame, meta, onSymbol, onFrame }: 
   };
 
   const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if ((event.target as HTMLElement).closest('.coin-core')) return;
+    if ((event.target as HTMLElement).closest('.coin-core, .coin-peek, [data-coin-fav]')) return;
     const rect = dialRef.current?.getBoundingClientRect();
     if (!rect) return;
     const cx = rect.left + rect.width / 2;
@@ -241,18 +264,32 @@ export default function WheelPicker({ symbol, frame, meta, onSymbol, onFrame }: 
 
         <div className={`coin-slot${coinShift !== 0 ? ' coin-dragging' : ''}`} data-coin-slot="true">
           {(coinOpen || coinShift !== 0) && (
-            <button
-              type="button"
-              className="coin-peek coin-peek-prev"
-              data-coin-peek="prev"
-              data-currency-choice={previous}
-              onClick={() => selectSymbol(previous)}
-              translate="no"
-              aria-label={`Previous currency ${previous.toUpperCase()}`}
-              style={{ transform: `translate(-50%, ${coinShift}px)`, opacity: coinOpen ? 1 : Math.min(1, Math.abs(coinShift) / 28) }}
-            >
-              {previous.toUpperCase()}
-            </button>
+            <>
+              <button
+                type="button"
+                className="coin-peek coin-peek-prev2"
+                data-coin-peek="prev2"
+                data-currency-choice={previous2}
+                onClick={() => selectSymbol(previous2)}
+                translate="no"
+                aria-label={`Currency two steps back ${previous2.toUpperCase()}`}
+                style={{ transform: `translate(-50%, ${coinShift}px)`, opacity: coinOpen ? 0.55 : Math.min(0.85, Math.abs(coinShift) / 56) }}
+              >
+                {previous2.toUpperCase()}
+              </button>
+              <button
+                type="button"
+                className="coin-peek coin-peek-prev"
+                data-coin-peek="prev"
+                data-currency-choice={previous}
+                onClick={() => selectSymbol(previous)}
+                translate="no"
+                aria-label={`Previous currency ${previous.toUpperCase()}`}
+                style={{ transform: `translate(-50%, ${coinShift}px)`, opacity: coinOpen ? 1 : Math.min(1, Math.abs(coinShift) / 28) }}
+              >
+                {previous.toUpperCase()}
+              </button>
+            </>
           )}
           <button
             type="button"
@@ -277,18 +314,42 @@ export default function WheelPicker({ symbol, frame, meta, onSymbol, onFrame }: 
             <small data-selected-frame="true">{frame.toUpperCase()}</small>
           </button>
           {(coinOpen || coinShift !== 0) && (
-            <button
-              type="button"
-              className="coin-peek coin-peek-next"
-              data-coin-peek="next"
-              data-currency-choice={next}
-              onClick={() => selectSymbol(next)}
-              translate="no"
-              aria-label={`Next currency ${next.toUpperCase()}`}
-              style={{ transform: `translate(-50%, ${coinShift}px)`, opacity: coinOpen ? 1 : Math.min(1, Math.abs(coinShift) / 28) }}
-            >
-              {next.toUpperCase()}
-            </button>
+            <>
+              <button
+                type="button"
+                className="coin-peek coin-peek-next"
+                data-coin-peek="next"
+                data-currency-choice={next}
+                onClick={() => selectSymbol(next)}
+                translate="no"
+                aria-label={`Next currency ${next.toUpperCase()}`}
+                style={{ transform: `translate(-50%, ${coinShift}px)`, opacity: coinOpen ? 1 : Math.min(1, Math.abs(coinShift) / 28) }}
+              >
+                {next.toUpperCase()}
+              </button>
+              <button
+                type="button"
+                className="coin-peek coin-peek-next2"
+                data-coin-peek="next2"
+                data-currency-choice={next2}
+                onClick={() => selectSymbol(next2)}
+                translate="no"
+                aria-label={`Currency two steps ahead ${next2.toUpperCase()}`}
+                style={{ transform: `translate(-50%, ${coinShift}px)`, opacity: coinOpen ? 0.55 : Math.min(0.85, Math.abs(coinShift) / 56) }}
+              >
+                {next2.toUpperCase()}
+              </button>
+              <button
+                type="button"
+                data-coin-fav="toggle"
+                aria-pressed={favorites.includes(symbol)}
+                aria-label={favorites.includes(symbol) ? 'Remove from favorites' : 'Add to favorites'}
+                onClick={(event) => { event.stopPropagation(); toggleFavorite(symbol); }}
+                className="absolute -right-2 -top-2 z-[9] flex h-6 w-6 items-center justify-center rounded-full border border-gold/60 bg-panel text-[11px] text-gold"
+              >
+                {favorites.includes(symbol) ? '★' : '☆'}
+              </button>
+            </>
           )}
         </div>
       </div>

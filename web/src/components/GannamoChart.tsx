@@ -171,6 +171,7 @@ export default function GannamoChart({
   const barsRef = useRef<Bar[]>([]);
   const olderLoadingRef = useRef(false);
   const pendingTimeRangeRef = useRef<{ from: any; to: any } | null>(null);
+  const fitAllRef = useRef(false);
   const olderLoadCheckRef = useRef<((range: { from: number; to: number }) => void) | null>(null);
   const countdownRef = useRef<HTMLDivElement>(null);
   const autoAnchorMountedRef = useRef(false);
@@ -195,6 +196,7 @@ export default function GannamoChart({
   const [replaySpeed, setReplaySpeed] = useState(1);
   const [flowAlert, setFlowAlert] = useState('');
   const [levelFocus, setLevelFocus] = useState<string | null>(null);
+  const [showPastHits, setShowPastHits] = useState(true);
 
   barsRef.current = bars;
   autoAnchorRef.current = { kind: autoAnchorKind, onAddSq9Pivot, onAddFanPivot };
@@ -559,6 +561,7 @@ export default function GannamoChart({
   }, []);
 
   const loadOlder = useCallback(async (range: { from: number; to: number }) => {
+    if (fitAllRef.current) { fitAllRef.current = false; return; }
     if (olderLoadingRef.current || !barsRef.current.length || !canUseRest(symbol) || range.from >= 20) return;
     const oldest = barsRef.current[0].ts;
     const savedLogical = chartRef.current?.timeScale().getVisibleLogicalRange();
@@ -1809,32 +1812,61 @@ export default function GannamoChart({
       const originX = lastX ?? chartRight - 40;
 
       const pastBadges: BadgeItem[] = [];
-      for (const setup of (schoolPlan.pastSetups || []).slice(-3)) {
-        if (!setup.hitTp3) continue;
-        const x = xOf(setup.anchorIndex);
-        const y = yOf(setup.entry);
-        if (x == null || y == null || !inView(x)) continue;
-        ctx.save();
-        ctx.setLineDash([3, 3]);
-        ctx.strokeStyle = 'rgba(52,211,153,.6)';
-        ctx.lineWidth = 1;
-        ctx.beginPath();
-        ctx.moveTo(x, y);
-        ctx.lineTo(x + barWidth * 2, yOf(setup.tp3) ?? y);
-        ctx.stroke();
-        ctx.restore();
-        pastBadges.push({
-          id: `school-hit-${setup.id}`,
-          text: '✅ HIT TP3',
-          color: '#34d399',
-          y,
-          x,
-          anchor: 'center',
-          priority: 6,
+      if (showPastHits) {
+        // Map each achieved setup to the chart by its anchor TIME (scan-series
+        // indices belong to other frames), then cluster nearby hits into one
+        // counter badge (✓ ×N) so zoomed-out views stay readable.
+        const indexAtTime = (ts: number): number => {
+          let lo = 0;
+          let hi = cleanBars.length - 1;
+          let best = -1;
+          while (lo <= hi) {
+            const mid = Math.floor((lo + hi) / 2);
+            const barTs = cleanBars[mid]?.ts ?? 0;
+            if (barTs === ts) return mid;
+            if (barTs < ts) { best = mid; lo = mid + 1; } else { hi = mid - 1; }
+          }
+          return best;
+        };
+        const buckets = new Map<number, { count: number; x: number; y: number }>();
+        for (const setup of schoolPlan.pastSetups || []) {
+          if (setup.targetsHit <= 0) continue;
+          const idx = setup.anchorTime > 0
+            ? indexAtTime(setup.anchorTime)
+            : setup.frame === frame ? setup.anchorIndex : -1;
+          if (idx < 0) continue;
+          const x = xOf(idx);
+          const y = yOf(setup.entry);
+          if (x == null || y == null || !inView(x)) continue;
+          const reachedPrice = setup.targets?.[setup.targetsHit - 1]?.price ?? setup.tp3;
+          ctx.save();
+          ctx.setLineDash([3, 3]);
+          ctx.strokeStyle = 'rgba(52,211,153,.45)';
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(x, y);
+          ctx.lineTo(x + barWidth * 2, yOf(reachedPrice) ?? y);
+          ctx.stroke();
+          ctx.restore();
+          const key = Math.floor(idx / 20);
+          const bucket = buckets.get(key);
+          if (bucket) bucket.count += 1;
+          else buckets.set(key, { count: 1, x, y });
+          schoolPastHits++;
+        }
+        buckets.forEach((bucket, key) => {
+          pastBadges.push({
+            id: `school-hit-bucket-${key}`,
+            text: bucket.count > 1 ? `✓ ×${bucket.count}` : '✓ TP',
+            color: '#34d399',
+            y: bucket.y,
+            x: bucket.x,
+            anchor: 'center',
+            priority: 6,
+          });
         });
-        schoolPastHits++;
+        placeBadges(ctx, pastBadges, { width: w, height: h, axisWidth, minGapPx: 18, maxVisible: 24, display: arabicDisplayLabel });
       }
-      placeBadges(ctx, pastBadges, { width: w, height: h, axisWidth, minGapPx: 18, maxVisible: 3, display: arabicDisplayLabel });
 
       const future = schoolPlan.futureSetup;
       if (future) {
@@ -2012,7 +2044,7 @@ export default function GannamoChart({
     root?.setAttribute('data-unicorn-count', String(institutionalCounts.unicorn));
 
     ctx.restore();
-  }, [bars, frame, mode, cfg, smcCfg, gannCfg, layers, ephemeris, aspectLines, smc, pivot, fanRays, renderSq9Pivots, unit, visibleRange, olderLoads, tick, macd, gannCfg.showMacd, inspector, orderFlow, profiles, deltaData, sweeps, replayIndex, flowAlert, displayBars, elliott, harmonics, liquidityData, mergedSetups, advanced, market, autoScan, schoolPlan, institutionalCounts, target, laserToken, simpleMode, ladder, ladderAnchors, levelFocus]);
+  }, [bars, frame, mode, cfg, smcCfg, gannCfg, layers, ephemeris, aspectLines, smc, pivot, fanRays, renderSq9Pivots, unit, visibleRange, olderLoads, tick, macd, gannCfg.showMacd, inspector, orderFlow, profiles, deltaData, sweeps, replayIndex, flowAlert, displayBars, elliott, harmonics, liquidityData, mergedSetups, advanced, market, autoScan, schoolPlan, institutionalCounts, target, laserToken, simpleMode, ladder, ladderAnchors, levelFocus, showPastHits]);
 
   drawRef.current = draw;
   useEffect(() => { requestAnimationFrame(draw); }, [draw, ready]);
@@ -2341,6 +2373,42 @@ export default function GannamoChart({
         {status}
       </div>
       <div className="absolute bottom-10 right-2 z-20 flex flex-col gap-1">
+        <button
+          type="button"
+          data-zoom="all"
+          aria-label="Fit all loaded candles"
+          title="الكل — من أول شمعة"
+          onClick={() => {
+            try {
+              const ts = chartRef.current?.timeScale();
+              if (!ts) return;
+              fitAllRef.current = true;
+              const widthPx = boxRef.current?.clientWidth ?? 390;
+              const spacing = Math.max(0.05, (widthPx - 70) / Math.max(1, cleanBars.length));
+              ts.applyOptions({ barSpacing: spacing, minBarSpacing: 0.05 });
+              const range = { from: -5, to: Math.max(0, cleanBars.length - 1) };
+              ts.setVisibleLogicalRange(range);
+              visibleRef.current = range;
+              setVisibleRange(range);
+              requestAnimationFrame(() => drawRef.current());
+            } catch { /* keep current view */ }
+          }}
+          className="flex h-8 min-w-8 items-center justify-center rounded-lg border border-line bg-panel/90 px-1 text-[8px] font-bold text-slate-200 hover:border-gold"
+          translate="no"
+        >
+          الكل
+        </button>
+        <button
+          type="button"
+          data-chart-past-toggle="true"
+          aria-pressed={showPastHits}
+          aria-label="Toggle achieved trades markers"
+          title="الصفقات المحققة"
+          onClick={() => setShowPastHits((value) => !value)}
+          className={`flex h-8 w-8 items-center justify-center rounded-lg border text-sm ${showPastHits ? 'border-emerald-500/60 bg-emerald-500/15 text-emerald-300' : 'border-line bg-panel/90 text-slate-500 hover:border-gold'}`}
+        >
+          ✓
+        </button>
         <button
           type="button"
           data-zoom="in"

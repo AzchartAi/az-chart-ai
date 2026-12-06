@@ -17,7 +17,7 @@ const result = {};
 result.title = await page.title();
 result.notranslate = await page.locator('html').getAttribute('translate');
 const bodyText = await page.locator('body').innerText();
-result.hasArabicNav = bodyText.includes('الشارت');
+result.hasArabicNav = bodyText.includes('الوضع المبسط');
 result.forbiddenText = ['Institutional rules', 'OFF = visible', '60fps', 'اضغط رسم ذكي', 'Charting Library requires', 'native drawing tools'].filter((s) => bodyText.includes(s));
 result.tvProGone = !bodyText.includes('📈') && !bodyText.includes('🔒');
 
@@ -319,13 +319,13 @@ await page.locator('header button:has-text("تغيير اللغة")').click();
 result.englishNav = (await page.locator('body').innerText()).includes('Chart');
 await page.locator('header button[aria-label="More"]').click();
 await page.locator('header button:has-text("Switch language")').click();
-result.arabicRestored = (await page.locator('body').innerText()).includes('الشارت');
+result.arabicRestored = (await page.locator('body').innerText()).includes('الوضع المبسط');
 
 await page.setViewportSize({ width: 390, height: 844 });
 await page.waitForTimeout(1200);
 const canvas = page.locator('#chart-canvas');
 result.mobileToolbarScrollable = await page.locator('header .no-scrollbar').evaluate((el) => el.scrollWidth > el.clientWidth);
-result.bottomNavVisible = await page.locator('nav.fixed').isVisible();
+result.bottomNavVisible = await page.locator('[data-mobile-deck="true"]').isVisible();
 result.chartWidth = Math.round(await canvas.evaluate((el) => el.getBoundingClientRect().width));
 result.chartHeight = Math.round(await canvas.evaluate((el) => el.getBoundingClientRect().height));
 result.chartWidthRatio = +(result.chartWidth / 390).toFixed(3);
@@ -336,7 +336,7 @@ result.stickyMobileTop = Math.round(await page.locator('header').evaluate((el) =
 await page.evaluate(() => window.scrollTo(0, 0));
 
 // Mobile: strategies live inside the one fixed home frame (dock tab), sharing state/dispatch
-await page.locator('nav.fixed button').filter({ hasText: 'الاستراتيجيات' }).click();
+await page.locator('[data-deck-btn="strategies"]').click();
 await page.waitForTimeout(600);
 const mobileHub = page.locator('[data-mobile-frame="true"]');
 result.mobileHubVisible = await mobileHub.isVisible();
@@ -354,13 +354,13 @@ result.mobileGearFocus = await page.locator('[role="dialog"] [data-section="smc-
 await page.locator('[role="dialog"] button:has-text("إغلاق ✕")').click();
 
 // Watchlist tab inside the same frame; selecting a coin switches back to chart
-await page.locator('nav.fixed button').filter({ hasText: 'قوائم المراقبة' }).click();
+await page.locator('[data-deck-btn="lists"]').click();
 await page.waitForTimeout(600);
 result.watchlistMarkets = await page.locator('[data-frame-watchlist-symbol]').count();
 await page.locator('[data-frame-watchlist-symbol]').filter({ hasText: 'SOLUSDT' }).click();
 await page.waitForTimeout(1200);
 result.symbolAfterSelect = await page.locator('select[aria-label="symbol"]').inputValue();
-result.backToChart = (await page.locator('nav.fixed button[aria-current="page"]').innerText()).includes('الشارت');
+result.backToChart = (await page.locator('[data-deck-btn="trade"]').getAttribute('aria-pressed')) === 'true';
 result.solUnit = Number(await chartRoot.getAttribute('data-unit') || 0);
 result.solCycleSpan = Number(await chartRoot.getAttribute('data-cycle-span') || 0);
 result.solActiveCycle = Number(await chartRoot.getAttribute('data-active-cycle') || 0);
@@ -407,7 +407,7 @@ const ok = !errors.length &&
   result.liquidityPools > 0 && result.ironcladLevels >= 0 && result.manipulations > 0 &&
   result.aiSetups > 0 && result.aiProbabilities.length > 0 && result.aiProbabilities.every((p) => p >= 75 && p <= 99) &&
   result.institutionalHits > 0 && result.smtCount > 0 && result.amdCount > 0 && result.unicornCount > 0 && result.institutionStrip === 1 &&
-  result.zoomButtons === 2 && result.zoomButtonWorks && result.lineInspectorOpens && result.lineInspectorText &&
+  result.zoomButtons === 3 && result.zoomButtonWorks && result.lineInspectorOpens && result.lineInspectorText &&
   result.priceLines >= 0 && result.astroBootOff === 'false' && result.activePriceLines > 0 && result.headerGplRestored && result.cleanBootBadges && result.badgesAfterActivation > 0 && result.activeBadgeExactPrices && result.signalBadgeCap && result.axisNumericOnly &&
   result.smcEvents > 0 && result.smcFvgs > 0 && result.gannPivot.length > 0 &&
   result.activePairs === 6 && result.duplicateBadges === 0 && result.showSq9 === 'false' &&
