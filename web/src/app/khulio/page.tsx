@@ -60,6 +60,7 @@ export default function KhulioPage() {
   const [livePrice, setLivePrice] = useState(0);
   const [barsLite, setBarsLite] = useState<{ ts?: number; c: number; h: number; l: number; v?: number }[]>([]);
   const [fitToken, setFitToken] = useState(0);
+  const [panel, setPanel] = useState<'target' | 'smc' | 'liquidity' | 'harmonic' | null>('target');
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -239,6 +240,114 @@ export default function KhulioPage() {
         </div>
       </header>
 
+      {/* Mobile: info panels as top buttons above the chart; demo stays below. */}
+      <section className="mx-auto max-w-6xl px-3 pt-3 lg:hidden" data-khulio-mobile-panels="true">
+        <div className="mb-2 flex items-center justify-between gap-2">
+          <strong className="text-[11px] text-gold">لوحات المعلومات</strong>
+          <span
+            className="inline-flex items-center gap-1.5 rounded-full border px-2 py-1 text-[9px] font-bold"
+            data-khulio-sniper-mini={sniper.status}
+            style={{ borderColor: sniper.status === 'triggered' ? 'rgba(245,192,66,.8)' : 'var(--line)', color: sniper.status === 'triggered' ? '#FDE68A' : '#94A3B8' }}
+          >
+            <i className="h-1.5 w-1.5 rounded-full" style={{ background: sniper.status === 'triggered' ? '#F5C542' : sniper.status === 'armed' ? '#38BDF8' : '#64748B' }} />
+            قنص: {sniper.status === 'triggered' ? 'تم الإطلاق' : sniper.status === 'armed' ? 'داخل المنطقة' : 'انتظار'}
+          </span>
+        </div>
+        <div className="grid grid-cols-4 gap-1.5" role="tablist" aria-label="لوحات خوليو">
+          {([
+            ['target', 'الهدف', target ? Math.round(target.distancePct) + '%' : ''],
+            ['smc', 'خلاصة', ''],
+            ['liquidity', 'سيولة', liquidity ? String(Math.min(liquidity.pools.length, 99)) : ''],
+            ['harmonic', 'هارمونيك', harmonics ? String(Math.min(harmonics.patterns.length, 99)) : ''],
+          ] as const).map(([id, label, badge]) => (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              aria-selected={panel === id}
+              data-khulio-panel-btn={id}
+              onClick={() => setPanel((prev) => (prev === id ? null : id))}
+              className={`min-h-11 rounded-xl border px-1 text-[11px] font-black ${panel === id ? 'border-gold bg-gold/15 text-gold shadow-[inset_0_0_0_1px_rgba(255,179,0,.5)]' : 'border-line bg-panel text-slate-300'}`}
+            >
+              {label}{badge ? <span className="mr-1 text-[8px] text-slate-500" translate="no"> {badge}</span> : null}
+            </button>
+          ))}
+        </div>
+
+        {panel === 'target' && (
+          <div className="mt-2 rounded-2xl border border-gold/40 bg-card/70 p-3" data-khulio-mobile-panel="target">
+            {target ? (
+              <>
+                <p className="text-[11px] leading-6 text-slate-200">
+                  <span translate="no">{target.school}</span> · <b translate="no">{target.label}</b> · <span translate="no">{target.direction.toUpperCase()}</span>
+                </p>
+                <p className="text-[9px] text-slate-500">{target.detail}</p>
+                <svg viewBox="0 0 320 70" className="mt-1 w-full" role="img" aria-label="مسار التوقع">
+                  <polygon points={`10,35 310,${target.direction === 'long' ? 6 : 64} 310,${target.direction === 'long' ? 18 : 52}`} fill={target.direction === 'long' ? 'rgba(245,192,66,.10)' : 'rgba(56,189,248,.10)'} />
+                  <line x1="10" y1="35" x2="310" y2={target.direction === 'long' ? 12 : 58} stroke={target.direction === 'long' ? '#F5C542' : '#38BDF8'} strokeWidth="2" strokeDasharray="6 4" />
+                  <circle cx="10" cy="35" r="4" fill="#FDE68A" />
+                  <circle cx="310" cy={target.direction === 'long' ? 12 : 58} r="4" fill={target.direction === 'long' ? '#F5C542' : '#38BDF8'} />
+                </svg>
+                <dl className="grid grid-cols-4 gap-1 text-center text-[9px]">
+                  {([['الدخول', target.entry], ['الوقف', target.sl], ['TP1', target.tp1], ['TP2', target.tp2]] as const).map(([label, value]) => (
+                    <div key={label} className="rounded-lg border border-line bg-ink/50 px-1 py-1.5">
+                      <dt className="text-slate-500">{label}</dt>
+                      <dd className="font-black text-slate-100" translate="no">{fmt(value)}</dd>
+                    </div>
+                  ))}
+                </dl>
+                <p className="mt-1 text-[9px] text-slate-500">بعد الهدف <span translate="no">{target.distancePct.toFixed(2)}%</span> · TP3 <span translate="no">{fmt(target.tp3)}</span> · {sniper.text}</p>
+              </>
+            ) : <p className="text-[10px] text-slate-500">بانتظار نمط هارمونيك أو تجمع سيولة…</p>}
+          </div>
+        )}
+
+        {panel === 'smc' && (
+          <div className="mt-2 rounded-2xl border border-line bg-card/70 p-3" data-khulio-mobile-panel="smc">
+            {smcSummary ? (
+              <dl className="grid grid-cols-2 gap-1.5 text-[10px] leading-5 text-slate-300">
+                <div className="rounded-lg border border-line bg-ink/50 px-2 py-1.5"><dt className="text-slate-500">انحياز البنية</dt><dd className="font-bold text-slate-100">{smcSummary.trend === 'up' ? 'صاعد' : 'هابط'} · {smcSummary.zone}</dd></div>
+                <div className="rounded-lg border border-line bg-ink/50 px-2 py-1.5"><dt className="text-slate-500">آخر كسر / تحوّل</dt><dd className="font-bold text-slate-100" translate="no">{smcSummary.lastEvent ? `${smcSummary.lastEvent.type} ${fmt(smcSummary.lastEvent.price)}` : '—'}</dd></div>
+                <div className="rounded-lg border border-line bg-ink/50 px-2 py-1.5"><dt className="text-slate-500">أقرب طلب</dt><dd className="font-bold text-emerald-300" translate="no">{smcSummary.nearestDemand ? fmt(smcSummary.nearestDemand.top) : '—'} <span className="text-[8px] text-slate-500">{smcSummary.demandState}</span></dd></div>
+                <div className="rounded-lg border border-line bg-ink/50 px-2 py-1.5"><dt className="text-slate-500">أقرب عرض</dt><dd className="font-bold text-rose-300" translate="no">{smcSummary.nearestSupply ? fmt(smcSummary.nearestSupply.bottom) : '—'} <span className="text-[8px] text-slate-500">{smcSummary.supplyState}</span></dd></div>
+                <div className="rounded-lg border border-line bg-ink/50 px-2 py-1.5"><dt className="text-slate-500">موقع السعر في النطاق</dt><dd className="font-bold text-slate-100" translate="no">{smcSummary.zonePct.toFixed(0)}% · {smcSummary.zone}</dd></div>
+                <div className="rounded-lg border border-line bg-ink/50 px-2 py-1.5"><dt className="text-slate-500">آخر قمة / قاع</dt><dd className="font-bold text-slate-100" translate="no">{fmt(smcSummary.lastHigh?.price || 0)} / {fmt(smcSummary.lastLow?.price || 0)}</dd></div>
+              </dl>
+            ) : <p className="text-[10px] text-slate-500">جارٍ تحميل الشارت…</p>}
+          </div>
+        )}
+
+        {panel === 'liquidity' && (
+          <div className="mt-2 rounded-2xl border border-line bg-card/70 p-3" data-khulio-mobile-panel="liquidity">
+            {liquidity?.pools.length ? (
+              <ul className="space-y-1 text-[10px] text-slate-300">
+                {[...liquidity.pools].sort((a, b) => Math.abs(a.price - price) - Math.abs(b.price - price)).slice(0, 6).map((p) => (
+                  <li key={p.id} className="flex items-center justify-between gap-2 rounded-lg border border-line bg-ink/50 px-2 py-1.5">
+                    <span>{p.side === 'BSL' ? 'سيولة شرائية BSL' : 'سيولة بيعية SSL'} <span className="text-slate-500" translate="no">· {p.source}</span></span>
+                    <span translate="no">{fmt(p.price)}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : <p className="text-[10px] text-slate-500">لا تجمعات سيولة بعد.</p>}
+          </div>
+        )}
+
+        {panel === 'harmonic' && (
+          <div className="mt-2 rounded-2xl border border-line bg-card/70 p-3" data-khulio-mobile-panel="harmonic">
+            {harmonics?.patterns.length ? (
+              <ul className="space-y-1 text-[10px] text-slate-300">
+                {harmonics.patterns.slice(0, 6).map((p) => (
+                  <li key={p.id} className="flex items-center justify-between gap-2 rounded-lg border border-line bg-ink/50 px-2 py-1.5">
+                    <span translate="no">{p.direction === 'bull' ? '▲' : '▼'} {p.name}</span>
+                    <span translate="no">TP1 {fmt(p.tp1)}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : <p className="text-[10px] text-slate-500">لا أنماط مطابقة حاليًا.</p>}
+          </div>
+        )}
+      </section>
+
       <main className="mx-auto grid max-w-6xl gap-3 p-3 lg:grid-cols-[1.7fr_1fr]">
         <section className="overflow-hidden rounded-2xl border border-line bg-panel" data-khulio-chart-wrap="true">
           <div className="flex items-center justify-between border-b border-line px-3 py-2">
@@ -276,6 +385,7 @@ export default function KhulioPage() {
         </section>
 
         <aside className="space-y-3">
+          <div className="hidden space-y-3 lg:block" data-khulio-desktop-cards="true">
           <section className="rounded-2xl border border-line bg-card/60 p-3" data-smc-summary="true">
             <h2 className="mb-2 text-[12px] font-black text-gold">خلاصة SMC</h2>
             {smcSummary ? (
@@ -377,6 +487,7 @@ export default function KhulioPage() {
               </ul>
             ) : <p className="text-[10px] text-slate-500">لا تجمعات بعد.</p>}
           </section>
+          </div>
 
           <DemoTrading
             symbol={symbol}
