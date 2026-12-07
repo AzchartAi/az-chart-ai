@@ -730,7 +730,10 @@ export default function Page() {
     const unit = effectiveUnit(DEFAULT_GPL, info?.unit ?? 10, price);
     const trend = findTrend(market, key, code);
     const trendKey = trend?.direction === 'up' ? 'pulse.trendUp'
-      : trend?.direction === 'down' ? 'pulse.trendDown' : 'pulse.trendFlat';
+      : trend?.direction === 'down' ? 'pulse.trendDown'
+      : change > 0.05 ? 'pulse.trendUp' : change < -0.05 ? 'pulse.trendDown' : 'pulse.trendFlat';
+    const momentumBoost = trend ? Math.min(28, Math.abs(Number(trend.momentum) || 0) * 4000) : 0;
+    const score = Math.max(52, Math.min(97, Math.round(52 + Math.abs(change) * 6 + momentumBoost)));
     return {
       key,
       code,
@@ -739,7 +742,7 @@ export default function Page() {
       priceText: price.toFixed(2),
       change,
       closes,
-      score: 95,
+      score,
       unitText: unit >= 1 ? String(Math.round(unit)) : unit.toFixed(2),
       trendKey,
     };
@@ -803,8 +806,6 @@ export default function Page() {
       <main>
         <section className="obsidian-hero" id="top">
           <HeroMotionLayer />
-          <img className="hero-ambient hero-ambient-eye" src={`${BASE}/brand/inspiration/insp-02.jpg`} alt="" aria-hidden="true" loading="lazy" />
-          <img className="hero-ambient hero-ambient-candles" src={`${BASE}/brand/inspiration/insp-03.jpg`} alt="" aria-hidden="true" loading="lazy" />
           <div className="obsidian-hero-copy">
             <div className="obsidian-eyebrow hero-copy-line hero-float" style={{ '--hero-i': 0 } as CSSProperties}><i className="pulse-dot" />{t('hero.eyebrow')}</div>
             <h1 className="hero-copy-line hero-float" style={{ '--hero-i': 1 } as CSSProperties}>
@@ -962,6 +963,14 @@ export default function Page() {
           </div>
         </section>
 
+        <section className="eye-band-section" aria-label={lang === 'ar' ? 'عين التحليل' : 'Analysis Eye'}>
+          <img className="eye-band-img" src={`${BASE}/brand/inspiration/insp-02.jpg`} alt="" aria-hidden="true" loading="lazy" />
+          <div className="eye-band-copy">
+            <span className="obsidian-kicker"><i className="pulse-dot" />{lang === 'ar' ? 'عين التحليل' : 'Analysis Eye'}</span>
+            <p className="mt-1 text-[11px] text-slate-400">{lang === 'ar' ? 'رؤية واحدة شاملة للسوق — سعر وزمن ومخاطر في لقطة واحدة.' : 'One complete market view — price, time and risk in a single frame.'}</p>
+          </div>
+        </section>
+
         <section className="obsidian-section obsidian-schools">
           <div className="obsidian-section-head" data-reveal="true">
             <span className="obsidian-kicker">07</span>
@@ -1021,7 +1030,6 @@ export default function Page() {
         </section>
 
         <section className="obsidian-section" id="features">
-          <img className="section-ambient" src={`${BASE}/brand/inspiration/insp-02.jpg`} alt="" aria-hidden="true" loading="lazy" />
           <div className="obsidian-section-head" data-reveal="true">
             <span className="obsidian-kicker">✦</span>
             <h2>{t('features.title')}</h2>

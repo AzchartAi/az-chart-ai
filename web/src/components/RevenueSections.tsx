@@ -17,6 +17,7 @@ export default function RevenueSections({ t }: { t: Translate }) {
   return (
     <>
       <section className="obsidian-section" id="affiliate">
+        <img className="partner-ambient" src="/app-next/brand/inspiration/insp-03.jpg" alt="" aria-hidden="true" loading="lazy" />
         <div className="obsidian-section-head" data-reveal="true">
           <span className="obsidian-kicker">⌁</span>
           <h2>{t('rev.affiliate.title')}</h2>
@@ -39,7 +40,6 @@ export default function RevenueSections({ t }: { t: Translate }) {
                 <svg className="partner-spark" viewBox="0 0 54 16" aria-hidden="true" preserveAspectRatio="none">
                   <polyline points="0,12 8,9 16,11 24,5 32,7 40,3 48,6 54,2" fill="none" stroke={index % 2 ? '#34d399' : '#f5c542'} strokeWidth="1.4" />
                 </svg>
-                <span className="partner-rank" translate="no">{partner.rank}</span>
                 <span className="partner-name" translate="no">{partner.label}</span>
               </a>
             ))}

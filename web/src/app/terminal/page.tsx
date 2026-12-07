@@ -1359,46 +1359,61 @@ export default function Page() {
             <div className="mobile-deck-square pointer-events-auto mx-2 mb-1 rounded-2xl border border-gold/35 bg-panel/95 p-2 shadow-2xl backdrop-blur">
               <div className="flex items-center gap-2">
                 <WheelPicker symbol={symbol} frame={frame} meta={meta} onSymbol={setSymbol} onFrame={setFrame} />
-                <div className="grid flex-1 grid-cols-2 gap-1.5" data-deck-buttons="true">
-                  {([
-                    ['trade', '▥', t('nav.chart')],
-                    ['strategies', '⚙', t('nav.strategies')],
-                    ['analysis', '✦', t('nav.analysis')],
-                    ['lists', '★', t('nav.watchlists')],
-                  ] as const).map(([id, icon, label]) => (
-                    <button
-                      key={id}
-                      type="button"
-                      data-deck-btn={id}
-                      aria-pressed={dockTab === id}
-                      onClick={() => {
-                        if (id === 'trade') {
-                          setDockTab('trade');
-                          setActiveTab('chart');
-                          window.scrollTo({ top: 0, behavior: 'smooth' });
-                        } else if (id === 'strategies') navigate('strategies');
-                        else if (id === 'analysis') navigate('analysis');
-                        else navigate('watchlists');
-                      }}
-                      className={`flex min-h-11 items-center justify-center gap-1 rounded-xl border px-1.5 py-2 text-[10px] font-bold ${dockTab === id ? 'border-gold bg-gold/20 text-gold' : 'border-line bg-card/80 text-slate-300'}`}
-                    >
-                      <span aria-hidden="true">{icon}</span>
-                      <span>{label}</span>
-                    </button>
-                  ))}
+                <div className="flex flex-1 flex-col items-center justify-center gap-0.5" data-deck-orb-slot="true">
+                  <div className="h-[52px] w-[62px]" />
+                  <span className="text-[8px] tracking-widest text-slate-500" translate="no">AZ AI</span>
                 </div>
-                <div className="flex w-[92px] flex-col gap-1.5">
-                  <div className="flex h-[52px] items-center justify-end pr-1" data-deck-orb-slot="true">
-                    <span className="text-[8px] tracking-widest text-slate-500" translate="no">AZ AI</span>
-                  </div>
+                <div className="relative h-[120px] w-[120px] shrink-0" data-deck-circle="buttons" data-deck-buttons="true">
+                  <div className="absolute inset-0 rounded-full border border-gold/30" aria-hidden="true" />
+                  {([
+                    ['home', '⌂', lang === 'en' ? 'Home' : 'الرئيسية', -90],
+                    ['trade', '▥', t('nav.chart'), -18],
+                    ['strategies', '⚙', t('nav.strategies'), 54],
+                    ['analysis', '✦', t('nav.analysis'), 126],
+                    ['lists', '★', t('nav.watchlists'), 198],
+                  ] as const).map(([id, icon, label, angle]) => {
+                    const rad = (angle * Math.PI) / 180;
+                    const active = id === dockTab;
+                    return (
+                      <button
+                        key={id}
+                        type="button"
+                        data-deck-btn={id}
+                        aria-pressed={id === 'home' ? false : active}
+                        aria-label={label}
+                        title={label}
+                        onClick={() => {
+                          if (id === 'home') window.location.assign('/app-next/');
+                          else if (id === 'trade') {
+                            setDockTab('trade');
+                            setActiveTab('chart');
+                            window.scrollTo({ top: 0, behavior: 'smooth' });
+                          } else if (id === 'strategies') navigate('strategies');
+                          else if (id === 'analysis') navigate('analysis');
+                          else navigate('watchlists');
+                        }}
+                        className={`absolute flex h-10 w-10 items-center justify-center rounded-full border text-[13px] font-bold backdrop-blur ${active ? 'border-gold bg-gold/20 text-gold shadow-[0_0_12px_rgba(255,179,0,.35)]' : 'border-line bg-panel/90 text-slate-300'}`}
+                        style={{
+                          left: `calc(50% + ${Math.cos(rad) * 46}px)`,
+                          top: `calc(50% + ${Math.sin(rad) * 46}px)`,
+                          transform: 'translate(-50%, -50%)',
+                        }}
+                      >
+                        <span aria-hidden="true">{icon}</span>
+                      </button>
+                    );
+                  })}
                   <button
                     type="button"
-                    data-deck-btn="home"
-                    onClick={() => { window.location.assign('/app-next/'); }}
-                    className="flex min-h-11 items-center justify-center gap-1 rounded-xl border border-line bg-card/80 px-1.5 py-2 text-[10px] font-bold text-slate-300"
+                    data-deck-center="true"
+                    aria-label={dockTab}
+                    onClick={() => { setDockTab('trade'); setActiveTab('chart'); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
+                    className="absolute left-1/2 top-1/2 flex h-12 w-12 -translate-x-1/2 -translate-y-1/2 flex-col items-center justify-center rounded-full border border-gold/50 bg-panel/95 text-gold"
                   >
-                    <span aria-hidden="true">⌂</span>
-                    <span>{lang === 'en' ? 'Home' : 'الرئيسية'}</span>
+                    <span aria-hidden="true" className="text-sm leading-none">{dockTab === 'strategies' ? '⚙' : dockTab === 'analysis' ? '✦' : dockTab === 'lists' ? '★' : '▥'}</span>
+                    <span className="max-w-[44px] truncate text-[7px] font-bold">
+                      {dockTab === 'strategies' ? t('nav.strategies') : dockTab === 'analysis' ? t('nav.analysis') : dockTab === 'lists' ? t('nav.watchlists') : t('nav.chart')}
+                    </span>
                   </button>
                 </div>
               </div>

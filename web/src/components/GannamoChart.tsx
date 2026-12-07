@@ -841,19 +841,22 @@ export default function GannamoChart({
           ctx.setLineDash(level.label === 'POC' ? [7, 3] : [3, 4]);
           ctx.stroke();
           ctx.setLineDash([]);
-          badges.push({
-            id: `flow-${key}-${level.label}`,
-            text: `${key} ${level.label} $${fmt(level.price, unit)}`,
-            color: level.color,
-            y,
-            priority: 7,
-            info: {
-              source: `${key} ${level.label}`,
-              price: level.price,
-              time: src[src.length - 1]?.t || '',
-              detail: 'Volume Profile',
-            },
-          });
+          // Only POC carries a text label; VAH/VAL/VWAP stay as quiet lines.
+          if (level.label === 'POC') {
+            badges.push({
+              id: `flow-${key}-${level.label}`,
+              text: `${key} ${level.label} $${fmt(level.price, unit)}`,
+              color: level.color,
+              y,
+              priority: 7,
+              info: {
+                source: `${key} ${level.label}`,
+                price: level.price,
+                time: src[src.length - 1]?.t || '',
+                detail: 'Volume Profile',
+              },
+            });
+          }
           profileLineCount++;
         }
       }
@@ -1946,7 +1949,15 @@ export default function GannamoChart({
     const keptIds = new Set(signalBadges.slice(0, 3).map((badge) => badge.id));
     const visibleBadges = badges.filter((b) => !signalSet.has(b) || keptIds.has(b.id));
 
-    const placed = placeBadges(ctx, visibleBadges, { width: w, height: h, axisWidth, minGapPx: 18, display: arabicDisplayLabel });
+    // Label budget: keep highest-priority badges, drop any within 14px vertically
+    // of an already kept one so the right/left edges never stack into a column.
+    const culledBadges: BadgeItem[] = [];
+    for (const badge of [...visibleBadges].sort((a, b) => (b.priority ?? 0) - (a.priority ?? 0))) {
+      if (culledBadges.length >= 12) break;
+      if (culledBadges.some((kept) => Math.abs(kept.y - badge.y) < 14)) continue;
+      culledBadges.push(badge);
+    }
+    const placed = placeBadges(ctx, culledBadges, { width: w, height: h, axisWidth, minGapPx: 18, maxVisible: 12, display: arabicDisplayLabel });
     ctx.font = '11px Tahoma, Arial';
     placedBadgesRef.current = placed.map((item, i) => {
       const pillW = Math.ceil(ctx.measureText(item.text).width) + 18;
