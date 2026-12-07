@@ -2767,3 +2767,50 @@ body { background: var(--obsidian); }
   -webkit-mask-image: radial-gradient(ellipse 80% 70% at 50% 50%, #000 25%, transparent 75%);
   mask-image: radial-gradient(ellipse 80% 70% at 50% 50%, #000 25%, transparent 75%);
 }
+
+/* ---------- Phase 3: three-part mobile layout + professional AI sheet ---------- */
+@media (max-width: 767px) {
+  [data-split-pane="top"] { height: 100dvh !important; }
+  [data-split-pane="bottom"] {
+    position: fixed !important;
+    left: 8px;
+    right: 8px;
+    bottom: 148px;
+    top: auto !important;
+    z-index: 30;
+    max-height: 42vh;
+    overflow-y: auto;
+    border-radius: 16px;
+  }
+  .sheet-closed [data-split-pane="bottom"] { display: none !important; }
+
+  .copilot-hub {
+    left: 8px !important;
+    right: 8px !important;
+    width: auto !important;
+    bottom: 148px !important;
+    max-height: 56dvh !important;
+    overflow-y: auto;
+    background: rgba(15, 18, 28, .94) !important;
+  }
+  .copilot-tool-grid {
+    display: flex !important;
+    overflow-x: auto;
+    gap: 6px;
+    padding-bottom: 4px;
+  }
+  .copilot-tool { min-width: 78px; flex: 0 0 auto; }
+}
+.copilot-row { display: flex; gap: 6px; align-items: stretch; }
+.copilot-hub { background: rgba(15, 18, 28, .92); }
+.copilot-row input { flex: 1; min-width: 0; }
+.copilot-row button { flex: 0 0 auto; }
+.az-skeleton {
+  height: 44px;
+  border-radius: 10px;
+  margin-bottom: 6px;
+  background: linear-gradient(90deg, rgba(255,255,255,.04), rgba(255,255,255,.11), rgba(255,255,255,.04));
+  background-size: 200% 100%;
+  animation: az-skel 1.2s linear infinite;
+}
+@keyframes az-skel { to { background-position: -200% 0; } }

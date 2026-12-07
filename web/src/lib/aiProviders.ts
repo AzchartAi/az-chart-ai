@@ -152,11 +152,11 @@ export function localDeterministicAnswer(question: string, card: { direction: st
     : '—';
   if (!card) return 'تعذّر فحص السوق الآن. جرّب مرة تانية بعد لحظة.';
   if (/r\s*\/\s*s|ما معنى r|مضاعف|risk/.test(lower)) return 'R = مضاعف المخاطرة. لو مسافة الوقف 100 نقطة، فـ 1R = 100 و2R = 200 و5R = 500. مستوى R/S في البطاقة بيوضّح المخاطرة مقابل العائد.';
-  if (/tp|هدف|target/.test(lower)) return `أهداف ${symbol.toUpperCase()} على ${frame}: TP1 ${fmtValue(card.tp1)} · TP2 ${fmtValue(card.tp2)} · TP3 ${fmtValue(card.tp3)}. الوقاية ${fmtValue(card.sl)}. TP4 وTP5 مضافين في البحث كأهداف ممتدة.`;
+  if (/tp|هدف|target/.test(lower)) return `أهداف ${symbol.toUpperCase()} على ${frame}: TP1 ${fmtValue(card.tp1)} · TP2 ${fmtValue(card.tp2)} · TP3 ${fmtValue(card.tp3)}. الوقف ${fmtValue(card.sl)}. TP4 وTP5 مضافين في البحث كأهداف ممتدة.`;
   if (/rare|نادرة/.test(lower)) return 'RARE يعني إن النمط أو المستوى ظهر مرة لثلاث مرات بس في البيانات المحمّلة. ده observed مش نسبة فوز موثوقة.';
   if (/غان|gann|فلك|astro|زمن/.test(lower)) return `المدرسة المهيمنة حاليًا: ${card.school}. التقارب ${card.confluence}% — الخطوط الفلكية بتتحسب من الدرجة × وحدة السعر + دورات 360°.`;
   if (/smc|مال|سيولة|liquidity/.test(lower)) return `قراءة السيولة: ${card.direction} بتقارب ${card.confluence}%، دخول ${fmtValue(card.entry)}. ابحث عن تجمعات السيولة قبل TP1.`;
-  return `${symbol.toUpperCase()} · ${frame}: اتجاه ${card.direction} بتقارب ${card.confluence}% عبر ${card.school}. الدخول ${fmtValue(card.entry)} والوقاية ${fmtValue(card.sl)}.`;
+  return `${symbol.toUpperCase()} · ${frame}: اتجاه ${card.direction} بتقارب ${card.confluence}% عبر ${card.school}. الدخول ${fmtValue(card.entry)} والوقف ${fmtValue(card.sl)}.`;
 }
 
 export function loadByokKeys(): Partial<Record<ProviderId, string>> {

@@ -8,7 +8,7 @@ import { askProviders, loadByokKeys, localDeterministicAnswer, saveByokKeys, typ
 import { generateImage } from '@/lib/imageGen';
 import { getTrades, journalStats, saveTrades as saveJournalTrades, type TradeRecord } from '@/lib/analytics';
 
-type ToolId = 'chat' | 'web' | 'scan' | 'risk' | 'info' | 'explain' | 'studio' | 'providers' | 'journal' | 'social' | 'share' | 'admin';
+type ToolId = 'chat' | 'web' | 'scan' | 'risk' | 'info' | 'explain' | 'studio' | 'providers' | 'social' | 'share' | 'admin';
 
 interface InfoContext {
   title: string;
@@ -40,7 +40,6 @@ const TOOLS: { id: ToolId; icon: string; label: string }[] = [
   { id: 'explain', icon: '🧠', label: 'مُفسِّر المدارس' },
   { id: 'studio', icon: '🎨', label: 'استوديو المظهر' },
   { id: 'providers', icon: '🔌', label: 'مصادر الذكاء' },
-  { id: 'journal', icon: '📓', label: 'سجل الصفقات' },
   { id: 'social', icon: '📣', label: 'صانع المحتوى' },
   { id: 'share', icon: '🔗', label: 'المشاركة الذكية' },
 ];
@@ -119,6 +118,21 @@ export default function CopilotOrb() {
   const [copied, setCopied] = useState(false);
   const [info, setInfo] = useState<InfoContext | null>(null);
   const [hasInfo, setHasInfo] = useState(false);
+  const [liveSignal, setLiveSignal] = useState<{
+    symbol: string; frame: string; direction: 'long' | 'short';
+    entry: number; sl: number; tp1: number; tp2: number; tp3: number;
+    winRate: number; school: string;
+  } | null>(null);
+  const [webSearched, setWebSearched] = useState(false);
+
+  useEffect(() => {
+    const onLive = (event: Event) => {
+      const detail = (event as CustomEvent<typeof liveSignal>).detail;
+      if (detail && detail.entry > 0) setLiveSignal(detail);
+    };
+    window.addEventListener('az:live-signal', onLive);
+    return () => window.removeEventListener('az:live-signal', onLive);
+  }, []);
   const [byok, setByok] = useState<Partial<Record<ProviderId, string>>>({});
   const [cfAccountId, setCfAccountId] = useState('');
   const [proxyEndpoint, setProxyEndpoint] = useState('');
@@ -168,20 +182,35 @@ export default function CopilotOrb() {
     const query = webQuery.trim();
     if (!query) return;
     setBusy(true);
+    setWebResults([]);
+    setWebSearched(false);
     const clean = (text: string) => String(text || '').replace(/<[^>]+>/g, '').slice(0, 220);
     try {
-      const wikiUrl = `https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(query)}&format=json&origin=*&srlimit=4`;
+      const host = /[\u0600-\u06FF]/.test(query) ? 'ar.wikipedia.org' : 'en.wikipedia.org';
+      const wikiUrl = `https://${host}/w/api.php?action=opensearch&search=${encodeURIComponent(query)}&limit=8&namespace=0&format=json&origin=*`;
       const ddgUrl = `https://api.duckduckgo.com/?q=${encodeURIComponent(query)}&format=json&no_html=1&skip_disambig=1`;
       const [wiki, ddg] = await Promise.allSettled([
         fetch(wikiUrl).then((res) => res.json()),
         fetch(ddgUrl).then((res) => res.json()),
       ]);
       const rows: { title: string; url: string; snippet: string; source: string }[] = [];
-      if (wiki.status === 'fulfilled' && Array.isArray(wiki.value?.query?.search)) {
+      if (wiki.status === 'fulfilled' && Array.isArray(wiki.value?.[1])) {
+        const titles: string[] = wiki.value[1];
+        const descriptions: string[] = Array.isArray(wiki.value?.[2]) ? wiki.value[2] : [];
+        const urls: string[] = Array.isArray(wiki.value?.[3]) ? wiki.value[3] : [];
+        titles.forEach((title, i) => {
+          rows.push({
+            title: String(title || ''),
+            url: String(urls[i] || `https://${host}/wiki/${encodeURIComponent(String(title || '').replace(/ /g, '_'))}`),
+            snippet: clean(descriptions[i] || ''),
+            source: 'Wikipedia',
+          });
+        });
+      } else if (wiki.status === 'fulfilled' && Array.isArray(wiki.value?.query?.search)) {
         for (const item of wiki.value.query.search) {
           rows.push({
             title: String(item.title || ''),
-            url: `https://en.wikipedia.org/wiki/${encodeURIComponent(String(item.title || '').replace(/ /g, '_'))}`,
+            url: `https://${host}/wiki/${encodeURIComponent(String(item.title || '').replace(/ /g, '_'))}`,
             snippet: clean(item.snippet),
             source: 'Wikipedia',
           });
@@ -189,7 +218,7 @@ export default function CopilotOrb() {
       }
       if (ddg.status === 'fulfilled') {
         const data = ddg.value || {};
-        if (data.AbstractText && data.AbstractURL) {
+        if (data.AbstractText && data.AbstractURL && !rows.some((r) => r.url === data.AbstractURL)) {
           rows.unshift({ title: String(data.Heading || query), url: String(data.AbstractURL), snippet: clean(data.AbstractText), source: 'DuckDuckGo' });
         }
         for (const topic of (Array.isArray(data.RelatedTopics) ? data.RelatedTopics : []).slice(0, 3)) {
@@ -199,8 +228,10 @@ export default function CopilotOrb() {
         }
       }
       setWebResults(rows.slice(0, 8));
+      setWebSearched(true);
     } catch {
-      setWebResults([{ title: 'بحث غير متاح', url: '', snippet: 'ما قدرتش أوصل لمصدر البحث.', source: 'error' }]);
+      setWebResults([{ title: 'بحث غير متاح', url: '', snippet: 'ما قدرتش أوصل لمصدر البحث. تحقق من الاتصال ثم أعد المحاولة.', source: 'خطأ' }]);
+      setWebSearched(true);
     } finally {
       setBusy(false);
     }
@@ -292,9 +323,10 @@ export default function CopilotOrb() {
       `liquidity=${pick('data-liquidity-pools')}`,
       `winRate=${pick('data-school-winrate')}`,
       `journal=${JSON.stringify(journalStats(trades))}`,
+      liveSignal ? `liveDir=${liveSignal.direction} liveEntry=${fmt(liveSignal.entry)} liveSl=${fmt(liveSignal.sl)} liveTp1=${fmt(liveSignal.tp1)} liveTp2=${fmt(liveSignal.tp2)} liveTp3=${fmt(liveSignal.tp3)} liveWin=${liveSignal.winRate}% liveSchool=${liveSignal.school}` : '',
       `risk=${card ? `entry ${fmt(card.entry)} sl ${fmt(card.sl)} tp1 ${fmt(card.tp1)} tp3 ${fmt(card.tp3)}` : ''}`,
     ].filter(Boolean).join(' · ');
-  }, [symbol, frame, card, trades]);
+  }, [symbol, frame, card, trades, liveSignal]);
 
   const askAZ = useCallback(async (preset?: string) => {
     const question = (preset ?? chatInput).trim();
@@ -320,6 +352,16 @@ export default function CopilotOrb() {
       return;
     }
     const result = await runScan();
+    const effectiveResult = liveSignal ? {
+      direction: liveSignal.direction === 'long' ? 'صعود' : 'هبوط',
+      school: liveSignal.school,
+      confluence: liveSignal.winRate || 70,
+      entry: liveSignal.entry,
+      sl: liveSignal.sl,
+      tp1: liveSignal.tp1,
+      tp2: liveSignal.tp2,
+      tp3: liveSignal.tp3,
+    } : result;
     let answer: string;
     let providerLabel = 'local';
     try {
@@ -336,7 +378,7 @@ export default function CopilotOrb() {
       answer = reply.text;
       providerLabel = `${reply.provider}:${reply.model}`;
     } catch {
-      answer = localDeterministicAnswer(question, result, symbol, frame);
+      answer = localDeterministicAnswer(question, effectiveResult, liveSignal?.symbol || symbol, liveSignal?.frame || frame);
       providerLabel = 'local:deterministic';
     }
     setProviderStatus(providerLabel);
@@ -564,7 +606,13 @@ export default function CopilotOrb() {
                   <button type="button" onClick={() => void runWebSearch()} disabled={busy}>{busy ? '…' : 'ابحث'}</button>
                 </div>
                 <div className="az-web-results" data-web-results="true">
-                  {webResults.length === 0 && <small>اكتب كلمة وابحث. النتائج للتعليم فقط، مش توصية تداول.</small>}
+                  {busy && (<>
+                    <div className="az-skeleton" aria-hidden="true" />
+                    <div className="az-skeleton" aria-hidden="true" />
+                    <div className="az-skeleton" aria-hidden="true" />
+                  </>)}
+                  {!busy && webSearched && webResults.length === 0 && <small>لا توجد نتائج مطابقة. جرّب كلمات مختلفة.</small>}
+                  {!busy && !webSearched && webResults.length === 0 && <small>اكتب كلمة وابحث. النتائج للتعليم فقط، مش توصية تداول.</small>}
                   {webResults.map((row, index) => (
                     <div className="az-web-item" key={`${row.url}-${index}`}>
                       <span>{row.source}</span>
@@ -720,72 +768,6 @@ export default function CopilotOrb() {
                 </div>
                 <p className="az-provider-note">مفيش مفتاح؟ الشات هيشتغل بالوضع المحلي. المفاتيح بتتخزن على جهازك فقط. لمسحها نهائيًا من حساب المزود، اعمل Revoke من موقع المزود كمان.</p>
                 <div className="az-provider-status" data-provider-status="true" translate="no">{providerStatus}</div>
-              </>
-            )}
-            {tool === 'journal' && (
-              <>
-                <div className="az-journal-head">
-                  <b>سجل الصفقات</b>
-                  <span>تسجيل يدوي فقط · المنصة لا ترسل أوامر · not advice</span>
-                </div>
-                <div className="az-journal-stats">
-                  <span>الكل: {trades.length}</span>
-                  <span>رابحة: {trades.filter((t) => t.result === 'win').length}</span>
-                  <span>خاسرة: {trades.filter((t) => t.result === 'loss').length}</span>
-                  <span>مفتوحة: {trades.filter((t) => t.result === 'open').length}</span>
-                </div>
-                <div className="az-journal-form">
-                  <input aria-label="journal symbol" value={journalDraft.symbol} onChange={(e) => setJournalDraft({ ...journalDraft, symbol: e.target.value })} placeholder="BTC" translate="no" />
-                  <select aria-label="journal direction" value={journalDraft.direction} onChange={(e) => setJournalDraft({ ...journalDraft, direction: e.target.value as 'long' | 'short' })}>
-                    <option value="long">long</option>
-                    <option value="short">short</option>
-                  </select>
-                  <input aria-label="journal entry" type="number" value={journalDraft.entry} onChange={(e) => setJournalDraft({ ...journalDraft, entry: e.target.value })} placeholder="Entry" translate="no" />
-                  <input aria-label="journal sl" type="number" value={journalDraft.sl} onChange={(e) => setJournalDraft({ ...journalDraft, sl: e.target.value })} placeholder="SL" translate="no" />
-                  <input aria-label="journal tp" type="number" value={journalDraft.tp} onChange={(e) => setJournalDraft({ ...journalDraft, tp: e.target.value })} placeholder="TP" translate="no" />
-                  <input aria-label="journal notes" value={journalDraft.notes} onChange={(e) => setJournalDraft({ ...journalDraft, notes: e.target.value })} placeholder="ملاحظة" />
-                </div>
-                <div className="az-journal-actions">
-                  <button type="button" className="copilot-action" onClick={() => {
-                    const entry = Number(journalDraft.entry) || 0;
-                    const sl = Number(journalDraft.sl) || 0;
-                    const tp = Number(journalDraft.tp) || 0;
-                    if (!entry) return;
-                    const next: TradeRecord = {
-                      id: `${Date.now()}`,
-                      symbol: journalDraft.symbol.toUpperCase(),
-                      direction: journalDraft.direction,
-                      entry, sl, tp,
-                      result: 'open',
-                      notes: journalDraft.notes,
-                      date: new Date().toISOString(),
-                    };
-                    saveTrades([next, ...trades]);
-                    setJournalDraft({ symbol: journalDraft.symbol, direction: journalDraft.direction, entry: '', sl: '', tp: '', notes: '' });
-                  }}>＋ أضف صفقة</button>
-                  {card && <button type="button" className="copilot-action" onClick={() => setJournalDraft({
-                    symbol, direction: card.direction === 'long' ? 'long' : 'short',
-                    entry: String(card.entry), sl: String(card.sl), tp: String(card.tp1), notes: 'من بطاقة المسح',
-                  })}>من بطاقة المسح</button>}
-                </div>
-                <div className="az-journal-list" data-journal-list="true">
-                  {trades.length === 0 && <small>مفيش صفقات مسجلة لسه.</small>}
-                  {trades.map((trade) => (
-                    <div className="az-journal-item" key={trade.id}>
-                      <span className={`az-journal-tag az-journal-${trade.result}`}>{trade.result === 'win' ? 'R' : trade.result === 'loss' ? 'L' : 'O'}</span>
-                      <div>
-                        <b>{trade.symbol} · {trade.direction}</b>
-                        <small>د {fmt(trade.entry)} ·STOP {fmt(trade.sl)} · هدف {fmt(trade.tp)}</small>
-                        {trade.notes && <small>{trade.notes}</small>}
-                      </div>
-                      <div className="az-journal-result">
-                        <button type="button" onClick={() => saveTrades(trades.map((t) => t.id === trade.id ? { ...t, result: 'win' } : t))}>W</button>
-                        <button type="button" onClick={() => saveTrades(trades.map((t) => t.id === trade.id ? { ...t, result: 'loss' } : t))}>L</button>
-                        <button type="button" onClick={() => saveTrades(trades.filter((t) => t.id !== trade.id))}>✕</button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
               </>
             )}
             {tool === 'social' && (

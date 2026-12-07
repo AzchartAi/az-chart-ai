@@ -14,6 +14,7 @@ import SchoolSelector from '@/components/SchoolSelector';
 import SchoolsAccordion from '@/components/SchoolsAccordion';
 import WheelPicker from '@/components/WheelPicker';
 import TradePlanPanel from '@/components/TradePlanPanel';
+import DemoTrading from '@/components/DemoTrading';
 import YAxisCountdown from '@/components/YAxisCountdown';
 import GannamoChart, { type AiChartUpdate } from '@/components/GannamoChart';
 import GannSettingsDrawer, { type GannSection } from '@/components/GannSettingsDrawer';
@@ -184,6 +185,7 @@ export default function Page() {
   const [aiData, setAiData] = useState<AiChartUpdate>({ setups: [] as AiSetup[], status: '', generatedAt: 0 });
   const [market, setMarket] = useState<MarketContextResult | null>(null);
   const [chartBars, setChartBars] = useState<BarLite[]>([]);
+  const [tickers, setTickers] = useState<Record<string, number>>({});
   const handleChartBars = useCallback((next: BarLite[]) => {
     setChartBars((prev) => {
       if (prev === next) return prev;
@@ -194,7 +196,7 @@ export default function Page() {
     });
   }, []);
   const [activeTab, setActiveTab] = useState<Tab>('chart');
-  const [dockTab, setDockTab] = useState<'trade' | 'strategies' | 'analysis' | 'lists'>('trade');
+  const [dockTab, setDockTab] = useState<'trade' | 'strategies' | 'analysis' | 'lists' | 'none'>('none');
   const dockRef = useRef<HTMLDivElement | null>(null);
   const [focus, setFocus] = useState<{ modal: SettingsModal; section: string; seq: number } | null>(null);
   const [insight, setInsight] = useState('—');
@@ -333,6 +335,33 @@ export default function Page() {
   );
   const chartPlan: SchoolPlan | null = schoolAudit.combined ?? schoolAudit.members[0] ?? null;
   const schoolPlan: SchoolPlan | null = chartPlan;
+
+  // Publish the live chart-anchored signal for the AI copilot (chat answers).
+  useEffect(() => {
+    const f = schoolPlan?.futureSetup;
+    if (!f || typeof window === 'undefined') return;
+    window.dispatchEvent(new CustomEvent('az:live-signal', {
+      detail: {
+        symbol, frame, direction: f.direction, entry: f.entry, sl: f.sl,
+        tp1: f.tp1, tp2: f.tp2, tp3: f.tp3,
+        winRate: schoolPlan?.winRate ?? 0, school: f.pattern,
+      },
+    }));
+  }, [schoolPlan, symbol, frame]);
+
+  // Live watchlist prices (Binance tickers; gold via PAXG) when the lists tab opens.
+  useEffect(() => {
+    if (dockTab !== 'lists') return;
+    let cancelled = false;
+    fetch('https://api.binance.com/api/v3/ticker/price', { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : []))
+      .then((rows: { symbol: string; price: string }[]) => {
+        if (cancelled || !Array.isArray(rows)) return;
+        setTickers(Object.fromEntries(rows.map((r) => [r.symbol, Number(r.price)]).filter(([, v]) => Number.isFinite(v))));
+      })
+      .catch(() => { /* keep indicative meta prices */ });
+    return () => { cancelled = true; };
+  }, [dockTab]);
 
   /** Sixteen sub-schools get their own full-history counts from their master family. */
   const subSchoolStats = useMemo<SubSchoolStat[]>(
@@ -801,6 +830,7 @@ export default function Page() {
       scrollDockIntoView();
       return;
     }
+    setDockTab('none');
     setActiveTab('chart');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, [openTool, scrollDockIntoView]);
@@ -1132,7 +1162,7 @@ export default function Page() {
   };
 
   return (
-    <div className="obsidian-terminal four-d-shell min-h-screen bg-ink pb-24 md:pb-20" data-islamic-mode={islamicMode ? 'true' : 'false'} data-pro-mode={proMode ? 'true' : 'false'} data-chart-mode={juliusVip ? 'juliusVip' : proMode ? 'pro' : 'simple'}>
+    <div className={`obsidian-terminal four-d-shell min-h-screen bg-ink pb-24 md:pb-20${dockTab === 'none' ? ' sheet-closed' : ''}`} data-islamic-mode={islamicMode ? 'true' : 'false'} data-pro-mode={proMode ? 'true' : 'false'} data-chart-mode={juliusVip ? 'juliusVip' : proMode ? 'pro' : 'simple'}>
       <SplitScreen
         className="four-d-terminal-split"
         top={(
@@ -1275,9 +1305,15 @@ export default function Page() {
                   <div className="rounded-xl border border-line bg-card/60 p-2.5 text-[10px] leading-5 text-slate-300" data-frame-analysis="true">
                     <div className="mb-1 flex items-center justify-between">
                       <strong className="text-[11px] text-gold">{t('nav.analysis')}</strong>
-                      <span translate="no">TOP {mergedSetups[0]?.probability ?? 0}%</span>
+                      <span translate="no">TOP {schoolPlan?.futureSetup ? `${schoolPlan.winRate}%` : `${mergedSetups[0]?.probability ?? 0}%`}</span>
                     </div>
-                    {mergedSetups[0] ? (
+                    {schoolPlan?.futureSetup ? (
+                      <p>
+                        <span translate="no">{symbol.toUpperCase()} · {frame} · {schoolPlan.futureSetup.direction.toUpperCase()}</span>
+                        {' '}· TP1 <b className="text-emerald-300" translate="no">{fmtBriefPrice(schoolPlan.futureSetup.tp1)}</b>
+                        {' '}· {lang === 'en' ? 'from' : 'من'} {schoolPlan.futureSetup.pattern}
+                      </p>
+                    ) : mergedSetups[0] ? (
                       <p>
                         <span translate="no">{mergedSetups[0].symbol} · {mergedSetups[0].frame} · {mergedSetups[0].direction.toUpperCase()}</span>
                         {' '}· TP1 <b className="text-emerald-300" translate="no">{fmtBriefPrice(mergedSetups[0].tp1)}</b>
@@ -1295,6 +1331,19 @@ export default function Page() {
                       </button>
                     </div>
                   </div>
+                  <div className="mt-2">
+                    <DemoTrading
+                      symbol={symbol}
+                      livePrice={livePrice}
+                      lang={lang === 'en' ? 'en' : 'ar'}
+                      signal={schoolPlan?.futureSetup ? {
+                        entry: schoolPlan.futureSetup.entry,
+                        sl: schoolPlan.futureSetup.sl,
+                        tp1: schoolPlan.futureSetup.tp1,
+                        direction: schoolPlan.futureSetup.direction,
+                      } : null}
+                    />
+                  </div>
                 </div>
 
                 <div className={dockTab === 'lists' ? 'block' : 'hidden md:block'}>
@@ -1310,7 +1359,7 @@ export default function Page() {
                           className={`min-h-9 rounded-lg border px-2 py-2 text-left ${key === symbol ? 'border-gold bg-gold/10' : 'border-line bg-card'}`}
                         >
                           <div className="text-[11px] font-bold text-slate-100">{m.code}</div>
-                          <div className="text-[9px] text-slate-500">{m.last.toLocaleString('en-US')}</div>
+                          <div className="text-[9px] text-slate-500">{(tickers[m.code] ?? (key === 'gold' ? tickers.PAXGUSDT : undefined) ?? m.last).toLocaleString('en-US', { maximumFractionDigits: m.last < 10 ? 4 : 2 })}</div>
                         </button>
                       ))}
                   </div>
@@ -1373,7 +1422,7 @@ export default function Page() {
                     ['lists', '★', t('nav.watchlists'), 198],
                   ] as const).map(([id, icon, label, angle]) => {
                     const rad = (angle * Math.PI) / 180;
-                    const active = id === dockTab;
+                    const active = id === 'trade' ? (dockTab === 'none' || dockTab === 'trade') : id === dockTab;
                     return (
                       <button
                         key={id}
@@ -1385,7 +1434,7 @@ export default function Page() {
                         onClick={() => {
                           if (id === 'home') window.location.assign('/app-next/');
                           else if (id === 'trade') {
-                            setDockTab('trade');
+                            setDockTab('none');
                             setActiveTab('chart');
                             window.scrollTo({ top: 0, behavior: 'smooth' });
                           } else if (id === 'strategies') navigate('strategies');
@@ -1407,7 +1456,12 @@ export default function Page() {
                     type="button"
                     data-deck-center="true"
                     aria-label={dockTab}
-                    onClick={() => { setDockTab('trade'); setActiveTab('chart'); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
+                    onClick={() => {
+                      if (dockTab === 'trade') { setDockTab('none'); return; }
+                      setDockTab('trade');
+                      setActiveTab('chart');
+                      scrollDockIntoView();
+                    }}
                     className="absolute left-1/2 top-1/2 flex h-12 w-12 -translate-x-1/2 -translate-y-1/2 flex-col items-center justify-center rounded-full border border-gold/50 bg-panel/95 text-gold"
                   >
                     <span aria-hidden="true" className="text-sm leading-none">{dockTab === 'strategies' ? '⚙' : dockTab === 'analysis' ? '✦' : dockTab === 'lists' ? '★' : '▥'}</span>
