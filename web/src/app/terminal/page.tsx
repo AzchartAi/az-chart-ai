@@ -363,6 +363,9 @@ export default function Page() {
   );
   const chartPlan: SchoolPlan | null = schoolAudit.combined ?? schoolAudit.members[0] ?? null;
   const schoolPlan: SchoolPlan | null = chartPlan;
+  const analysisPlan: SchoolPlan | null = schoolPlan?.futureSetup
+    ? schoolPlan
+    : (schoolAudit.members.find((m) => m.futureSetup) ?? schoolPlan);
 
   // Publish the live chart-anchored signal for the AI copilot (chat answers).
   useEffect(() => {
@@ -1181,6 +1184,17 @@ export default function Page() {
               onIslamic={onIslamic} onExport={onExport} onBackup={onBackup}
               alertsEnabled={alertsEnabled} islamicMode={islamicMode}
               modeToggle={(
+                <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  data-demo-pill="true"
+                  onClick={() => setDemoManageOpen(true)}
+                  className="flex shrink-0 items-center gap-1 rounded-full border border-emerald-400/50 bg-emerald-500/10 py-1 ps-2 pe-1.5 text-[9px] font-black text-emerald-200"
+                  aria-label={lang === 'en' ? 'Open demo account' : 'فتح الحساب التجريبي'}
+                >
+                  <span translate="no">{demo.equity.toLocaleString('en-US', { maximumFractionDigits: 0 })} USD</span>
+                  <span aria-hidden="true" className="text-slate-300">⋮</span>
+                </button>
                 <div className="flex items-center gap-0.5 rounded-full border border-gold/30 bg-panel/80 p-0.5" role="tablist" aria-label="Chart mode" data-mode-compact="true">
                   <button
                     type="button"
@@ -1203,6 +1217,7 @@ export default function Page() {
                     ✦ Khulio
                   </button>
                 </div>
+                </div>
               )}
               t={t}
             />
@@ -1217,30 +1232,7 @@ export default function Page() {
                   Khulio VIP
                 </button>
               </div>
-              <div className="flex items-center gap-1.5">
-                <div className="min-w-0 flex-1">
-                  <SchoolSelector active={selectedSchools} onToggle={applySchool} onToggleAll={applyAllSchools} onLongPress={openFamilySettings} t={t} />
-                </div>
-                <button
-                  type="button"
-                  data-demo-pill="true"
-                  onClick={() => setDemoManageOpen(true)}
-                  className="flex shrink-0 items-center gap-1 rounded-full border border-emerald-400/50 bg-emerald-500/10 py-1 ps-2 pe-1 text-[9px] font-black text-emerald-300"
-                  aria-label={lang === 'en' ? 'Open demo account' : 'فتح الحساب التجريبي'}
-                >
-                  <span className="rounded-full bg-emerald-500/20 px-1.5 py-0.5" translate="no">Demo</span>
-                  <span translate="no">{fmtBriefPrice(demo.equity)} USD</span>
-                </button>
-                <button
-                  type="button"
-                  data-demo-manage-btn="true"
-                  aria-label={lang === 'en' ? 'Demo account settings' : 'إعدادات الحساب التجريبي'}
-                  onClick={() => setDemoManageOpen(true)}
-                  className="grid h-7 w-7 shrink-0 place-items-center rounded-full border border-line bg-card text-slate-300"
-                >
-                  ⋮
-                </button>
-              </div>
+              <SchoolSelector active={selectedSchools} onToggle={applySchool} onToggleAll={applyAllSchools} onLongPress={openFamilySettings} t={t} />
               </div>
               <aside className="hidden" data-sidebar="left">
                 <div className="sticky top-14 rounded-xl border border-line bg-panel p-2">
@@ -1352,13 +1344,13 @@ export default function Page() {
                   <div className="rounded-xl border border-line bg-card/60 p-2.5 pe-11 text-[10px] leading-5 text-slate-300" data-frame-analysis="true">
                     <div className="mb-1 flex items-center justify-between">
                       <strong className="text-[11px] text-gold">{t('nav.analysis')}</strong>
-                      <span translate="no">TOP {schoolPlan?.futureSetup ? `${schoolPlan.winRate}%` : '—'}</span>
+                      <span translate="no">TOP {analysisPlan?.futureSetup ? `${analysisPlan.winRate}%` : '—'}</span>
                     </div>
-                    {schoolPlan?.futureSetup ? (
+                    {analysisPlan?.futureSetup ? (
                       <p>
-                        <span translate="no">{symbol.toUpperCase()} · {frame} · {schoolPlan.futureSetup.direction.toUpperCase()}</span>
-                        {' '}· TP1 <b className="text-emerald-300" translate="no">{fmtBriefPrice(schoolPlan.futureSetup.tp1)}</b>
-                        {' '}· {lang === 'en' ? 'from' : 'من'} {schoolPlan.futureSetup.pattern}
+                        <span translate="no">{symbol.toUpperCase()} · {frame} · {analysisPlan.futureSetup.direction.toUpperCase()}</span>
+                        {' '}· TP1 <b className="text-emerald-300" translate="no">{fmtBriefPrice(analysisPlan.futureSetup.tp1)}</b>
+                        {' '}· {lang === 'en' ? 'from' : 'من'} {analysisPlan.futureSetup.pattern}
                       </p>
                     ) : (
                       <p className="text-slate-500">{lang === 'en' ? 'No live setup on this chart right now — run a scan to anchor one to the live price.' : 'لا إعداد حي على الشارت الآن — شغّل تحليل AI لتثبيت إعداد على السعر الحي.'}</p>
@@ -1468,13 +1460,13 @@ export default function Page() {
               <div className="flex items-center gap-2">
                 <WheelPicker symbol={symbol} frame={frame} meta={meta} onSymbol={setSymbol} onFrame={setFrame} />
                 <div className="flex flex-1 flex-col items-center justify-center gap-1" data-deck-orb-slot="true">
-                  <div className="h-[30px] w-[62px]" />
+                  <div className="h-[54px] w-[62px]" />
                   <div className="flex w-full max-w-[150px] gap-1.5" data-deck-demo-actions="true">
                     <button
                       type="button"
                       data-deck-sell="true"
                       onClick={() => placeDemo('sell')}
-                      className="flex min-h-11 flex-1 flex-col items-center justify-center rounded-xl border border-rose-400/60 bg-rose-500/15 px-1 text-rose-200"
+                      className="flex min-h-[52px] flex-1 flex-col items-center justify-center rounded-xl border border-rose-400/60 bg-rose-500/15 px-1 text-rose-200"
                     >
                       <span className="text-[10px] font-black leading-none">{lang === 'en' ? 'Sell' : 'بيع'}</span>
                       <span className="text-[9px] font-bold leading-tight" translate="no">{fmtBriefPrice(demoSellPrice)}</span>
@@ -1483,13 +1475,12 @@ export default function Page() {
                       type="button"
                       data-deck-buy="true"
                       onClick={() => placeDemo('buy')}
-                      className="flex min-h-11 flex-1 flex-col items-center justify-center rounded-xl border border-emerald-400/60 bg-emerald-500/15 px-1 text-emerald-200"
+                      className="flex min-h-[52px] flex-1 flex-col items-center justify-center rounded-xl border border-emerald-400/60 bg-emerald-500/15 px-1 text-emerald-200"
                     >
                       <span className="text-[10px] font-black leading-none">{lang === 'en' ? 'Buy' : 'شراء'}</span>
                       <span className="text-[9px] font-bold leading-tight" translate="no">{fmtBriefPrice(demoBuyPrice)}</span>
                     </button>
                   </div>
-                  <span className="text-[8px] tracking-widest text-slate-500" translate="no">AZ AI</span>
                 </div>
                 <div className="relative h-[120px] w-[120px] shrink-0" data-deck-circle="buttons" data-deck-buttons="true">
                   <div className="absolute inset-0 rounded-full border border-gold/30" aria-hidden="true" />

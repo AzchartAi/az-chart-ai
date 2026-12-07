@@ -43,19 +43,6 @@ export default function SchoolSelector({ active, onToggle, onToggleAll, onLongPr
       data-schools-all={allShown ? 'true' : 'false'}
       data-schools-partial={partial ? 'true' : 'false'}
     >
-      <button
-        type="button"
-        data-school="all"
-        data-school-master="true"
-        data-school-active={allShown ? 'true' : 'false'}
-        data-school-partial={partial ? 'true' : 'false'}
-        onClick={onToggleAll}
-        className={`school-tab shrink-0 rounded-lg border px-2.5 py-1.5 text-[10px] font-bold transition ${allShown ? 'border-gold bg-gold/15 text-gold' : partial ? 'border-dashed border-gold/60 text-gold/80' : 'border-line text-slate-400 hover:border-gold/50'}`}
-        title={allShown ? 'Hide all schools' : 'Show all schools'}
-      >
-        <span className="ml-1" translate="no">✧</span>
-        <span translate="no">ALL</span>
-      </button>
       {SCHOOLS.filter((school) => school.id !== 'omni').map((school) => {
         const selected = active.includes(school.id);
         return (

@@ -49,11 +49,6 @@ export default function StrategyControls({
         >
           <span translate="no">{CONTROL_GLYPHS[id]}</span>
           <span>{label}</span>
-          {institutional && (
-            <span className={`inst-state ${isActive ? 'inst-on' : 'inst-off'}`} data-inst-state={isActive ? 'on' : 'off'}>
-              {isActive ? t('common.on') : t('common.off')}
-            </span>
-          )}
           {!institutional && isActive && <span className="text-[8px] text-gold" translate="no">●</span>}
         </button>
         <button

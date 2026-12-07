@@ -371,28 +371,31 @@ result.solCycle2 = solCycleCounts['2'] || 0;
 
 // Institutional 7-school architecture: independent toggles, omni fusion, wheel and countdown.
 result.schoolTabs = await page.locator('[data-school-selector] button[data-school]').count();
-result.schoolDefault = await page.locator('[data-school-selector] button[data-school="all"]').getAttribute('data-school-active');
+result.schoolDefault = await page.locator('[data-school-selector]').getAttribute('data-schools-all');
 result.performanceCard = await page.locator('[data-school-performance]').count();
 result.futurePills = await page.locator('[data-future-pills] .school-pill').count();
 result.wheelPicker = await page.locator('[data-wheel-picker]').count();
 result.countdownLive = await page.locator('[data-countdown-live]').count();
-// From all-shown (omni) mode, first tap isolates that school.
+// From all-shown (omni) mode, first tap isolates that school; toggles stay independent.
 await page.locator('[data-school-selector] button[data-school="smc"]').click();
 await page.waitForTimeout(250);
 result.schoolSmcPressed = await page.locator('[data-school-selector] button[data-school="smc"]').getAttribute('aria-pressed');
 result.schoolGannPressed = await page.locator('[data-school-selector] button[data-school="gann"]').getAttribute('aria-pressed');
-// ALL from a partial mix shows every school; ALL again (all shown) clears.
-await page.locator('[data-school-selector] button[data-school="all"]').click();
+await page.locator('[data-school-selector] button[data-school="gann"]').click();
 await page.waitForTimeout(250);
-result.schoolAllFromPartial = await page.locator('[data-school-selector] button[data-school="all"]').getAttribute('data-school-active');
-await page.locator('[data-school-selector] button[data-school="all"]').click();
+result.schoolAllFromPartial = await page.locator('[data-school-selector]').getAttribute('data-schools-all');
+await page.locator('[data-school-selector] button[data-school="smc"]').click();
+await page.waitForTimeout(250);
+await page.locator('[data-school-selector] button[data-school="gann"]').click();
 await page.waitForTimeout(250);
 result.schoolAllCleared = await page.locator('[data-school-selector] button[data-school][aria-pressed="true"]').count();
 result.foreignLayerHidden = await page.locator('[data-strategy-dock] button[data-control="gpl"][aria-pressed="true"]').count() === 0;
-// ALL from empty shows every school again.
-await page.locator('[data-school-selector] button[data-school="all"]').click();
-await page.waitForTimeout(250);
-result.schoolAllRestored = await page.locator('[data-school-selector] button[data-school="all"]').getAttribute('data-school-active');
+// Turning every school back on individually restores the all-shown state.
+for (const id of ['gann', 'smc', 'elliott', 'harmonics', 'priceAction', 'quant', 'volume']) {
+  await page.locator(`[data-school-selector] button[data-school="${id}"]`).click();
+  await page.waitForTimeout(120);
+}
+result.schoolAllRestored = await page.locator('[data-school-selector]').getAttribute('data-schools-all');
 
 result.errors = errors;
 console.log(JSON.stringify(result, null, 2));
@@ -447,7 +450,7 @@ const ok = !errors.length &&
   result.mobileStructureBefore !== result.mobileStructureAfter && result.mobileGearFocus &&
   result.watchlistMarkets === 13 && result.symbolAfterSelect === 'sol' && result.backToChart &&
   result.solUnit === 0.1 && result.solCycleSpan === 36 && result.solActiveCycle === 1 && result.solCycle0 === 0 && result.solCycle1 > 0 && result.solCycle2 > 0 &&
-  result.schoolTabs === 8 && result.schoolDefault === 'true' && result.performanceCard === 1 && result.futurePills >= 6 &&
-  result.wheelPicker === 1 && result.countdownLive === 1 && result.schoolSmcPressed === 'true' && result.schoolGannPressed === 'false' && result.schoolAllFromPartial === 'true' &&
+  result.schoolTabs === 7 && result.schoolDefault === 'true' && result.performanceCard === 1 && result.futurePills >= 6 &&
+  result.wheelPicker === 1 && result.countdownLive === 1 && result.schoolSmcPressed === 'true' && result.schoolGannPressed === 'false' && result.schoolAllFromPartial === 'false' &&
   result.schoolAllCleared === 0 && result.schoolAllRestored === 'true' && result.foreignLayerHidden;
 if (!ok) process.exit(1);
