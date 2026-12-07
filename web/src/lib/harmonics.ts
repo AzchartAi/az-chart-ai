@@ -36,6 +36,8 @@ export interface HarmonicConfig {
   tolerancePct: number;
   maxPatterns: number;
   showPrz: boolean;
+  /** Scan from the first swing instead of the recent window (archive/Khulio). */
+  fullHistory?: boolean;
   patterns: Record<HarmonicName, boolean>;
 }
 
@@ -81,11 +83,13 @@ export function migrateHarmonicConfig(raw: any): HarmonicConfig {
     for (const name of HARMONIC_PATTERN_NAMES) {
       patterns[name] = boolValue(rawPatterns[name], DEFAULT_HARMONIC.patterns[name]);
     }
+    const fullHistory = boolValue(source.fullHistory, DEFAULT_HARMONIC.fullHistory ?? false);
     return {
       enabled: boolValue(source.enabled, DEFAULT_HARMONIC.enabled),
       tolerancePct: clamp(finiteNumber(source.tolerancePct, DEFAULT_HARMONIC.tolerancePct), 0.05, 5),
-      maxPatterns: Math.round(clamp(finiteNumber(source.maxPatterns, DEFAULT_HARMONIC.maxPatterns), 1, 50)),
+      maxPatterns: Math.round(clamp(finiteNumber(source.maxPatterns, DEFAULT_HARMONIC.maxPatterns), 1, fullHistory ? 10000 : 50)),
       showPrz: boolValue(source.showPrz, DEFAULT_HARMONIC.showPrz),
+      fullHistory,
       patterns,
     };
   } catch {
@@ -243,7 +247,7 @@ export function detectHarmonics(
     }
     if (alt.length < 5) return result;
 
-    const windowStart = Math.max(0, alt.length - 220);
+    const windowStart = config.fullHistory ? 0 : Math.max(0, alt.length - 220);
     const tolerance = (config.tolerancePct / 100) * 2;
     const priceTolerance = config.tolerancePct / 100;
     const lastBar = barList.length ? barList[barList.length - 1] : null;

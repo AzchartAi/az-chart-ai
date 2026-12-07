@@ -15,6 +15,7 @@ import { mergeLiveBar, useBinanceLive } from '@/lib/useBinanceLive';
 import { detectElliottWaves, ELLIOTT_STRUCTURE_COLORS } from '@/lib/elliott';
 import { buildLevelLadder, nearestAnchors, type LadderLevel } from '@/lib/levels';
 import { detectHarmonics } from '@/lib/harmonics';
+import { loadDeviceArchive, mergeWithArchive, persistDeviceArchive, type ArchivedHarmonic } from '@/lib/harmonicArchive';
 import { detectLiquidity } from '@/lib/liquidity';
 import { buildFusionSetups, mergeAiSetups, scoreConfluence, type AiSetup } from '@/lib/aiConfluence';
 import type { MarketContextResult } from '@/lib/marketContext';
@@ -197,6 +198,8 @@ export default function GannamoChart({
   const [flowAlert, setFlowAlert] = useState('');
   const [levelFocus, setLevelFocus] = useState<string | null>(null);
   const [showPastHits, setShowPastHits] = useState(true);
+  const [seedArchive, setSeedArchive] = useState<ArchivedHarmonic[]>([]);
+  const [archiveTick, setArchiveTick] = useState(0);
 
   barsRef.current = bars;
   autoAnchorRef.current = { kind: autoAnchorKind, onAddSq9Pivot, onAddFanPivot };
@@ -211,6 +214,21 @@ export default function GannamoChart({
   useEffect(() => {
     setCountdown(countdownText(frame));
   }, [frame, tick]);
+
+  // Permanent harmonic seed archive for this symbol/frame (survives updates).
+  useEffect(() => {
+    let cancelled = false;
+    if (!layers.harmonic) { setSeedArchive([]); return; }
+    fetch(`/app-next/data/harmonics/${symbol}/${frame}.json`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (cancelled) return;
+        const rows: ArchivedHarmonic[] = Array.isArray(data?.patterns) ? data.patterns : [];
+        setSeedArchive(rows.map((row) => ({ ...row, source: 'seed' as const })));
+      })
+      .catch(() => { if (!cancelled) setSeedArchive([]); });
+    return () => { cancelled = true; };
+  }, [symbol, frame, layers.harmonic]);
 
   const last = bars[bars.length - 1];
   const unit = effectiveUnit(cfg, meta[symbol]?.unit || 10, last?.c);
@@ -272,10 +290,22 @@ export default function GannamoChart({
       .filter((x) => x.profile) as { key: string; profile: NonNullable<typeof profiles.prev> }[],
     [profiles],
   );
-  const harmonics = useMemo(
+  const liveHarmonics = useMemo(
     () => detectHarmonics(displayBars, smc.swings, { ...advanced.harmonic, enabled: advanced.harmonic.enabled || layers.harmonic }),
     [displayBars, smc.swings, advanced.harmonic, layers.harmonic],
   );
+  // Archived drawings (seed + this device) merge under live detections by
+  // timestamp fingerprint, so old patterns never vanish when the window moves.
+  const harmonics = useMemo(() => {
+    if (!layers.harmonic) return liveHarmonics;
+    const archived = [...seedArchive, ...loadDeviceArchive(symbol, frame)];
+    return { patterns: mergeWithArchive(liveHarmonics.patterns, archived, displayBars) };
+  }, [liveHarmonics, seedArchive, symbol, frame, displayBars, layers.harmonic, archiveTick]);
+  useEffect(() => {
+    if (!layers.harmonic || !liveHarmonics.patterns.length) return;
+    const added = persistDeviceArchive(liveHarmonics.patterns, displayBars, symbol, frame);
+    if (added > 0) setArchiveTick((n) => n + 1);
+  }, [liveHarmonics, displayBars, symbol, frame, layers.harmonic]);
   const elliott = useMemo(() => detectElliottWaves(displayBars, smc.swings, { ...advanced.elliott, enabled: advanced.elliott.enabled || layers.elliott }, {
     macd,
     rsi: computeRsi(displayBars),
@@ -2317,7 +2347,7 @@ export default function GannamoChart({
         <div
           dir="ltr"
           data-inspector="true"
-          className="absolute right-10 top-16 z-30 w-64 rounded-xl border border-gold/40 bg-panel/95 p-3 text-[10px] shadow-2xl"
+          className="chart-setup-card absolute right-10 top-16 z-30 w-64 rounded-xl border border-gold/40 bg-panel/95 p-3 text-[10px] shadow-2xl"
         >
           <div className="mb-2 flex items-center justify-between gap-2">
             <span className="font-bold text-gold">{t('inspector.title')}</span>

@@ -112,7 +112,7 @@ export default function TopBar({
   const changeText = `${change24h >= 0 ? '+' : ''}${change24h.toFixed(2)}%`;
 
   return (
-    <header className="sticky top-0 z-40 border-b border-line bg-panel/95 backdrop-blur" dir="ltr">
+    <header className="top-frame-bar sticky top-0 z-50 border-b border-line bg-[rgba(8,10,16,.92)] backdrop-blur-md" dir="ltr" data-top-frame="true">
       <div className="no-scrollbar flex h-11 items-center gap-2 overflow-x-auto px-2 md:px-4">
         <div className="relative shrink-0">
           <button

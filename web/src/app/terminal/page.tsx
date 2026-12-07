@@ -61,7 +61,7 @@ const ALL_LAYERS_ON: StrategyLayers = {
 };
 
 /** Beginner view: candles + structure only; advanced engines are hidden but never deleted. */
-/** خوليو في اي بي: كل المدارس والاستراتيجيات ما عدا القسم الفلكي ورسمه. */
+/** Khulio VIP: كل المدارس والاستراتيجيات ما عدا القسم الفلكي ورسمه. */
 const JULIUS_VIP_LAYERS: StrategyLayers = {
   ...ALL_LAYERS_ON,
   gpl: false,
@@ -237,6 +237,16 @@ export default function Page() {
       .then(([m, d, p]) => { setMeta(m); setDaily(d); setEphemeris(p); })
       .catch((e) => setStatus(String(e.message || e)));
   }, []);
+
+  // Deep links (e.g. back from Khulio) may carry ?symbol=&frame=.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const s = params.get('symbol');
+    const f = params.get('frame');
+    if (s && meta[s]) setSymbol(s);
+    if (f) setFrame(f);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [meta]);
 
   useEffect(() => {
     void loadMarketContext()
@@ -673,45 +683,10 @@ export default function Page() {
     setActiveTab('chart');
   }, [layers, orderFlow, institutional, advanced, selectedSchools]);
 
-  /** خوليو في اي بي: كل المدارس والأدوات اللي أنشأناها، ما عدا القسم الفلكي ورسمه على الشارت. */
-  const applyJuliusVip = useCallback(() => {
-    if (juliusVip) {
-      setJuliusVip(false);
-      setProMode(true);
-      setSelectedSchools(['omni']);
-      setInsight('تم إلغاء خوليو في اي بي');
-      setActiveTab('chart');
-      return;
-    }
-    modeSnapshotRef.current = { layers, orderFlow, institutional, advanced, schools: selectedSchools };
-    setJuliusVip(true);
-    setProMode(true);
-    setSelectedSchools(['omni']);
-    setLayers({ ...JULIUS_VIP_LAYERS });
-    setOrderFlow((current) => ({
-      ...current,
-      sniper: true,
-      profile: { ...current.profile, enabled: true },
-      delta: { ...current.delta, enabled: true },
-      sweep: { ...current.sweep, enabled: true },
-      replay: { ...current.replay, enabled: false },
-    }));
-    setInstitutional((current) => ({ ...current, enabled: true }));
-    setAdvanced((current) => ({
-      ...current,
-      elliott: { ...current.elliott, aiAutoComplete: true, showAiPath: true },
-    }));
-    setGannCfg((current) => ({
-      ...current,
-      showSq9: false,
-      showFan: false,
-      sq9SolarEnabled: false,
-      sq9Pivots: [],
-      fanPivots: [],
-    }));
-    setInsight('خوليو في اي بي · كل المدارس والاستراتيجيات ما عدا القسم الفلكي');
-    setActiveTab('chart');
-  }, [juliusVip, layers, orderFlow, institutional, advanced, selectedSchools]);
+  /** Khulio VIP is a standalone page (harmonics + liquidity + SMC summary). */
+  const goKhulio = useCallback(() => {
+    window.location.assign(`/app-next/khulio/?symbol=${symbol}&frame=${frame}`);
+  }, [symbol, frame]);
 
   const openFamilySettings = useCallback((id: SchoolId) => {
     openSettingsFor(FAMILY_SETTINGS[id] ?? 'aiComplete');
@@ -1202,12 +1177,12 @@ export default function Page() {
                   <button
                     type="button"
                     data-mode="vip"
-                    aria-pressed={juliusVip}
-                    aria-label="خوليو في آي بي Julio VIP"
-                    onClick={applyJuliusVip}
+                    aria-pressed={false}
+                    aria-label="Khulio VIP"
+                    onClick={goKhulio}
                     className={`min-h-8 rounded-full px-2.5 text-[10px] font-bold ${juliusVip ? 'bg-gold/15 text-gold shadow-[inset_0_0_0_1px_rgba(255,179,0,.55)]' : 'text-slate-400'}`}
                   >
-                    ✦ VIP
+                    ✦ Khulio
                   </button>
                 </div>
               )}
@@ -1220,8 +1195,8 @@ export default function Page() {
                 <button type="button" data-mode="pro" aria-pressed={proMode && !juliusVip} onClick={() => applyProMode(true)}>
                   الوضع المتقدم · Advanced Pro
                 </button>
-                <button type="button" data-mode="juliusVip" aria-pressed={juliusVip} onClick={applyJuliusVip}>
-                  خوليو في اي بي
+                <button type="button" data-mode="juliusVip" aria-pressed={false} onClick={goKhulio}>
+                  Khulio VIP
                 </button>
               </div>
               <SchoolSelector active={selectedSchools} onToggle={applySchool} onToggleAll={applyAllSchools} t={t} />
@@ -1453,11 +1428,18 @@ export default function Page() {
                         key={id}
                         type="button"
                         data-deck-btn={id}
+                        data-home-link={id === 'home' ? 'true' : undefined}
                         aria-pressed={id === 'home' ? false : active}
                         aria-label={label}
                         title={label}
                         onClick={() => {
-                          if (id === 'home') window.location.assign('/app-next/');
+                          if (id === 'home') {
+                            setAiOpen(false);
+                            setModal(null);
+                            setDockTab('none');
+                            window.scrollTo(0, 0);
+                            window.location.assign('/app-next/?from=chart');
+                          }
                           else if (id === 'trade') {
                             setDockTab('none');
                             setActiveTab('chart');

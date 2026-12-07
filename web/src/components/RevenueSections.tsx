@@ -17,7 +17,6 @@ export default function RevenueSections({ t }: { t: Translate }) {
   return (
     <>
       <section className="obsidian-section" id="affiliate">
-        <img className="partner-ambient" src="/app-next/brand/inspiration/insp-03.jpg" alt="" aria-hidden="true" loading="lazy" />
         <div className="obsidian-section-head" data-reveal="true">
           <span className="obsidian-kicker">⌁</span>
           <h2>{t('rev.affiliate.title')}</h2>

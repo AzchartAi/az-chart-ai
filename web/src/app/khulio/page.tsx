@@ -1,0 +1,387 @@
+'use client';
+
+import { useEffect, useMemo, useState } from 'react';
+import ar from '@/i18n/ar.json';
+import GannamoChart from '@/components/GannamoChart';
+import DemoTrading from '@/components/DemoTrading';
+import { DEFAULT_ADVANCED } from '@/components/AdvancedSettingsDrawer';
+import type { StrategyLayers } from '@/components/StrategyPills';
+import { DEFAULT_GPL, type Bar, type Ephemeris } from '@/lib/gann';
+import { DEFAULT_GANN } from '@/lib/gannTools';
+import { loadDaily, loadMeta, loadPlanets, type DailyMap, type MetaMap } from '@/lib/data';
+import { DEFAULT_ORDER_FLOW } from '@/lib/orderFlow';
+import { DEFAULT_SMC, computeSmc } from '@/lib/smc';
+import { DEFAULT_HARMONIC, detectHarmonics } from '@/lib/harmonics';
+import { DEFAULT_LIQUIDITY, detectLiquidity } from '@/lib/liquidity';
+
+const FRAMES = ['15m', '30m', '1h', '4h', '1D', '1W'];
+
+const KHULIO_LAYERS: StrategyLayers = {
+  gpl: false, structure: false, orderBlocks: false, fvg: false, equal: false, strength: false,
+  elliott: false, harmonic: true, liquidity: true, manipulation: false,
+  smt: false, powerOfThree: false, unicorn: false,
+};
+
+const KHULIO_ORDER_FLOW = {
+  ...DEFAULT_ORDER_FLOW,
+  sniper: true,
+  profile: { ...DEFAULT_ORDER_FLOW.profile, enabled: false },
+  delta: { ...DEFAULT_ORDER_FLOW.delta, enabled: false },
+  sweep: { ...DEFAULT_ORDER_FLOW.sweep, enabled: false },
+  replay: { ...DEFAULT_ORDER_FLOW.replay, enabled: false },
+};
+
+interface KhulioTarget {
+  school: 'Harmonics' | 'Liquidity';
+  label: string;
+  direction: 'long' | 'short';
+  entry: number;
+  sl: number;
+  tp1: number;
+  tp2: number;
+  tp3: number;
+  distancePct: number;
+  detail: string;
+}
+
+const fmt = (value: number) => Number.isFinite(value) && value > 0
+  ? value.toLocaleString('en-US', { maximumFractionDigits: value < 10 ? 4 : 2 })
+  : '—';
+
+const pct = (from: number, to: number) => (from > 0 ? Math.abs((to - from) / from) * 100 : Infinity);
+
+/** Khulio VIP: standalone page restricted to harmonics + liquidity (+ SMC summary). */
+export default function KhulioPage() {
+  const [meta, setMeta] = useState<MetaMap>({});
+  const [daily, setDaily] = useState<DailyMap>({});
+  const [ephemeris, setEphemeris] = useState<Ephemeris>({} as Ephemeris);
+  const [symbol, setSymbol] = useState('btc');
+  const [frame, setFrame] = useState('4h');
+  const [livePrice, setLivePrice] = useState(0);
+  const [barsLite, setBarsLite] = useState<{ ts?: number; c: number; h: number; l: number; v?: number }[]>([]);
+  const [fitToken, setFitToken] = useState(0);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const s = params.get('symbol'); const f = params.get('frame');
+    if (s) setSymbol(s);
+    if (f && FRAMES.includes(f)) setFrame(f);
+    Promise.all([loadMeta(), loadDaily(), loadPlanets()])
+      .then(([m, d, p]) => { setMeta(m); setDaily(d); setEphemeris(p); })
+      .catch(() => { /* chart shows its own loading state */ });
+  }, []);
+
+  const bars: Bar[] = useMemo(() => barsLite.filter((b) => b.ts != null).map((b) => ({
+    t: new Date((b.ts as number) * 1000).toISOString(),
+    ts: b.ts as number, o: b.c, h: b.h, l: b.l, c: b.c, v: b.v || 0,
+  })), [barsLite]);
+
+  const smc = useMemo(() => (bars.length >= 20 ? computeSmc(bars, DEFAULT_SMC) : null), [bars]);
+  const harmonics = useMemo(() => (bars.length >= 20 && smc
+    ? detectHarmonics(bars, smc.swings, { ...DEFAULT_HARMONIC, enabled: true, fullHistory: true, maxPatterns: 50 })
+    : null), [bars, smc]);
+  const liquidity = useMemo(() => (bars.length >= 20 && smc
+    ? detectLiquidity(bars, smc, [], null, null, DEFAULT_LIQUIDITY)
+    : null), [bars, smc]);
+
+  const price = livePrice > 0 ? livePrice : (bars[bars.length - 1]?.c || meta[symbol]?.last || 0);
+
+  const smcSummary = useMemo(() => {
+    if (!smc || !price) return null;
+    const highs = smc.swings.filter((s) => s.type === 'high');
+    const lows = smc.swings.filter((s) => s.type === 'low');
+    const lastEvent = smc.events[smc.events.length - 1];
+    const activeObs = smc.orderBlocks.filter((o) => !o.mitigated);
+    const nearestDemand = activeObs.filter((o) => o.type === 'demand' && o.top <= price)
+      .sort((a, b) => b.top - a.top)[0];
+    const nearestSupply = activeObs.filter((o) => o.type === 'supply' && o.bottom >= price)
+      .sort((a, b) => a.bottom - b.bottom)[0];
+    const activeFvgs = smc.fvgs.filter((z) => !z.filled);
+    const nearestBullFvg = activeFvgs.filter((z) => z.type === 'bull' && z.top <= price)
+      .sort((a, b) => b.top - a.top)[0];
+    const nearestBearFvg = activeFvgs.filter((z) => z.type === 'bear' && z.bottom >= price)
+      .sort((a, b) => a.bottom - b.bottom)[0];
+    const slice = bars.slice(-200);
+    const hi = Math.max(...slice.map((b) => b.h));
+    const lo = Math.min(...slice.map((b) => b.l));
+    const zonePct = hi > lo ? ((price - lo) / (hi - lo)) * 100 : 50;
+    return {
+      trend: smc.trend,
+      lastEvent,
+      lastHigh: highs[highs.length - 1],
+      lastLow: lows[lows.length - 1],
+      nearestDemand,
+      nearestSupply,
+      nearestBullFvg,
+      nearestBearFvg,
+      zonePct,
+      zone: zonePct < 35 ? 'خصم Discount' : zonePct > 65 ? 'علاوة Premium' : 'منتصف النطاق',
+    };
+  }, [smc, price, bars]);
+
+  const target = useMemo<KhulioTarget | null>(() => {
+    if (!price) return null;
+    const candidates: KhulioTarget[] = [];
+    if (harmonics) {
+      for (const pattern of harmonics.patterns) {
+        const mid = (pattern.prz.low + pattern.prz.high) / 2;
+        if (!Number.isFinite(pattern.tp1) || !Number.isFinite(mid)) continue;
+        const direction = pattern.direction === 'bull' ? 'long' : 'short';
+        const extension = pattern.tp1 - mid;
+        candidates.push({
+          school: 'Harmonics',
+          label: `${pattern.name} · ${direction === 'long' ? 'شراء' : 'بيع'}`,
+          direction,
+          entry: mid,
+          sl: pattern.sl,
+          tp1: pattern.tp1,
+          tp2: pattern.tp2,
+          tp3: mid + extension * 2,
+          distancePct: pct(price, pattern.tp1),
+          detail: `PRZ ${fmt(pattern.prz.low)} – ${fmt(pattern.prz.high)} · مطابقة ${pattern.score}%`,
+        });
+      }
+    }
+    if (liquidity && smc) {
+      const up = smc.trend === 'up';
+      const pool = liquidity.pools
+        .filter((p) => (up ? p.side === 'BSL' && p.price > price : p.side === 'SSL' && p.price < price))
+        .sort((a, b) => Math.abs(a.price - price) - Math.abs(b.price - price))[0]
+        ?? [...liquidity.pools].sort((a, b) => Math.abs(a.price - price) - Math.abs(b.price - price))[0];
+      if (pool) {
+        const direction = pool.price >= price ? 'long' : 'short';
+        const leg = pool.price - price;
+        candidates.push({
+          school: 'Liquidity',
+          label: `${pool.side} · ${direction === 'long' ? 'شراء' : 'بيع'}`,
+          direction,
+          entry: price,
+          sl: price - leg * 0.5,
+          tp1: pool.price,
+          tp2: price + leg * 1.618,
+          tp3: price + leg * 2.618,
+          distancePct: pct(price, pool.price),
+          detail: `${pool.source} · قوة ${pool.strength.toFixed(1)}`,
+        });
+      }
+    }
+    candidates.sort((a, b) => a.distancePct - b.distancePct);
+    return candidates[0] ?? null;
+  }, [harmonics, liquidity, smc, price]);
+
+  const sniper = useMemo(() => {
+    if (!price || !harmonics) return { status: 'waiting' as const, text: 'بانتظار منطقة قنص…' };
+    const inPrz = harmonics.patterns.some((p) => price >= p.prz.low * 0.995 && price <= p.prz.high * 1.005);
+    const nearPool = (liquidity?.pools ?? []).some((p) => pct(price, p.price) < 0.35);
+    const last = bars[bars.length - 1];
+    const prev = bars[bars.length - 2];
+    const aligned = target && last && prev
+      ? (target.direction === 'long' ? last.c >= prev.c : last.c <= prev.c)
+      : false;
+    if ((inPrz || nearPool) && aligned && target) {
+      return { status: 'triggered' as const, text: `تم إطلاق القنص — ${target.label} عند ${fmt(target.entry)}` };
+    }
+    if (inPrz || nearPool) {
+      return { status: 'armed' as const, text: 'داخل منطقة القنص — بانتظار شمعة تأكيد…' };
+    }
+    return { status: 'waiting' as const, text: 'لا منطقة قنص الآن — الخريطة صامتة.' };
+  }, [price, harmonics, liquidity, bars, target]);
+
+  const advanced = useMemo(() => ({
+    ...DEFAULT_ADVANCED,
+    elliott: { ...DEFAULT_ADVANCED.elliott, enabled: false, aiAutoComplete: false, showAiPath: false },
+    harmonic: { ...DEFAULT_HARMONIC, enabled: true, fullHistory: true, maxPatterns: 50 },
+    liquidity: { ...DEFAULT_LIQUIDITY, enabled: true },
+  }), []);
+
+  const symbolOptions = Object.keys(meta).filter((key) => meta[key]?.code);
+  const terminalHref = `/app-next/terminal/?symbol=${symbol}&frame=${frame}`;
+
+  return (
+    <div className="obsidian-terminal four-d-shell min-h-[100dvh] bg-ink" data-khulio-page="true" data-khulio-layers="harmonic,liquidity">
+      <header className="sticky top-0 z-40 border-b border-line bg-[rgba(8,10,16,.92)] backdrop-blur-md" data-khulio-header="true">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-2 px-3 py-2" dir="ltr">
+          <a href={terminalHref} className="flex min-h-9 items-center rounded-lg border border-line bg-panel/80 px-2.5 text-[11px] font-bold text-slate-200" data-khulio-back="true">
+            ← <span translate="no">Terminal</span>
+          </a>
+          <strong className="text-[13px] text-gold" translate="no">Khulio VIP</strong>
+          <select
+            aria-label="العملة"
+            value={symbol}
+            onChange={(e) => setSymbol(e.target.value)}
+            className="min-h-9 rounded-lg border border-line bg-panel px-2 text-[11px] text-slate-100"
+            translate="no"
+            data-khulio-symbol="true"
+          >
+            {(symbolOptions.length ? symbolOptions : ['btc', 'eth', 'sol', 'gold']).map((key) => (
+              <option key={key} value={key} translate="no">{meta[key]?.code || key.toUpperCase()}</option>
+            ))}
+          </select>
+          <select
+            aria-label="الفريم"
+            value={frame}
+            onChange={(e) => setFrame(e.target.value)}
+            className="min-h-9 rounded-lg border border-line bg-panel px-2 text-[11px] text-slate-100"
+            translate="no"
+            data-khulio-frame="true"
+          >
+            {FRAMES.map((f) => <option key={f} value={f} translate="no">{f}</option>)}
+          </select>
+          <span className="text-[13px] font-black text-slate-100" translate="no" data-khulio-price="true">{fmt(price)}</span>
+          <span className="rounded border border-gold/40 bg-gold/10 px-2 py-1 text-[9px] font-bold text-gold">هارمونيك + سيولة + خلاصة SMC</span>
+        </div>
+      </header>
+
+      <main className="mx-auto grid max-w-6xl gap-3 p-3 lg:grid-cols-[1.7fr_1fr]">
+        <section className="overflow-hidden rounded-2xl border border-line bg-panel" data-khulio-chart-wrap="true">
+          <div className="flex items-center justify-between border-b border-line px-3 py-2">
+            <strong className="text-[11px] text-slate-200" translate="no">{meta[symbol]?.code || symbol.toUpperCase()} · {frame}</strong>
+            <button
+              type="button"
+              onClick={() => setFitToken((n) => n + 1)}
+              className="min-h-8 rounded-lg border border-line px-2.5 text-[10px] font-bold text-slate-300"
+              data-khulio-fit="true"
+            >
+              ملاءمة الكل
+            </button>
+          </div>
+          <div className="relative h-[54dvh] min-h-[340px] lg:h-[62dvh]" data-khulio-chart="true">
+            <GannamoChart
+              symbol={symbol} frame={frame} mode="ghannamo"
+              cfg={DEFAULT_GPL} smcCfg={DEFAULT_SMC} gannCfg={{ ...DEFAULT_GANN, showSq9: false, showFan: false, sq9SolarEnabled: false, sq9Pivots: [], fanPivots: [] }}
+              layers={KHULIO_LAYERS} manualPivot={null} pivotPicker={false}
+              gannPicker={null} onAddSq9Pivot={() => {}} onAddFanPivot={() => {}}
+              autoAnchorKind={null} autoAnchorSeq={0}
+              meta={meta} daily={daily} ephemeris={ephemeris}
+              onToggleLayer={() => {}} onOpenSettings={() => {}} onManualPivot={() => {}}
+              orderFlow={KHULIO_ORDER_FLOW}
+              advanced={advanced} market={null}
+              fitRequest={fitToken} disableAstro
+              onPrice={setLivePrice}
+              onChartBars={(next) => setBarsLite((prev) => {
+                const a = prev[prev.length - 1]; const b = next[next.length - 1];
+                if (prev.length === next.length && a?.ts === b?.ts && a?.c === b?.c) return prev;
+                return next;
+              })}
+              t={(key) => (ar as Record<string, string>)[key] ?? key}
+            />
+          </div>
+        </section>
+
+        <aside className="space-y-3">
+          <section className="rounded-2xl border border-line bg-card/60 p-3" data-smc-summary="true">
+            <h2 className="mb-2 text-[12px] font-black text-gold">خلاصة SMC</h2>
+            {smcSummary ? (
+              <dl className="grid grid-cols-2 gap-1.5 text-[10px] leading-5 text-slate-300">
+                <div className="rounded-lg border border-line bg-ink/50 px-2 py-1.5">
+                  <dt className="text-slate-500">انحياز البنية</dt>
+                  <dd className="font-bold text-slate-100">{smcSummary.trend === 'up' ? 'صاعد' : 'هابط'} · {smcSummary.zone}</dd>
+                </div>
+                <div className="rounded-lg border border-line bg-ink/50 px-2 py-1.5">
+                  <dt className="text-slate-500">آخر كسر / تحوّل</dt>
+                  <dd className="font-bold text-slate-100" translate="no">{smcSummary.lastEvent ? `${smcSummary.lastEvent.type} ${fmt(smcSummary.lastEvent.price)}` : '—'}</dd>
+                </div>
+                <div className="rounded-lg border border-line bg-ink/50 px-2 py-1.5">
+                  <dt className="text-slate-500">أقرب طلب أسفل</dt>
+                  <dd className="font-bold text-emerald-300" translate="no">{smcSummary.nearestDemand ? fmt(smcSummary.nearestDemand.top) : '—'}</dd>
+                </div>
+                <div className="rounded-lg border border-line bg-ink/50 px-2 py-1.5">
+                  <dt className="text-slate-500">أقرب عرض أعلى</dt>
+                  <dd className="font-bold text-rose-300" translate="no">{smcSummary.nearestSupply ? fmt(smcSummary.nearestSupply.bottom) : '—'}</dd>
+                </div>
+                <div className="rounded-lg border border-line bg-ink/50 px-2 py-1.5">
+                  <dt className="text-slate-500">موقع السعر في النطاق</dt>
+                  <dd className="font-bold text-slate-100" translate="no">{smcSummary.zonePct.toFixed(0)}% · {smcSummary.zone}</dd>
+                </div>
+                <div className="rounded-lg border border-line bg-ink/50 px-2 py-1.5">
+                  <dt className="text-slate-500">آخر قمة / قاع</dt>
+                  <dd className="font-bold text-slate-100" translate="no">{fmt(smcSummary.lastHigh?.price || 0)} / {fmt(smcSummary.lastLow?.price || 0)}</dd>
+                </div>
+              </dl>
+            ) : <p className="text-[10px] text-slate-500">جارٍ تحميل الشارت…</p>}
+          </section>
+
+          <section className="rounded-2xl border border-gold/40 bg-card/60 p-3" data-khulio-target="true">
+            <h2 className="mb-1 text-[12px] font-black text-gold">الهدف المستقبلي — أقرب مدرسة</h2>
+            {target ? (
+              <>
+                <p className="text-[11px] leading-6 text-slate-200">
+                  <span translate="no">{target.school}</span> · <b translate="no">{target.label}</b>
+                  {' '}· <span translate="no">{target.direction.toUpperCase()}</span>
+                </p>
+                <p className="text-[9px] text-slate-500">{target.detail}</p>
+                <svg viewBox="0 0 320 90" className="mt-2 w-full" role="img" aria-label="مسار التوقع" data-khulio-projection="true">
+                  <polygon
+                    points={`10,45 310,${target.direction === 'long' ? 8 : 82} 310,${target.direction === 'long' ? 22 : 68}`}
+                    fill={target.direction === 'long' ? 'rgba(245,192,66,.10)' : 'rgba(56,189,248,.10)'}
+                  />
+                  <line x1="10" y1="45" x2="310" y2={target.direction === 'long' ? 15 : 75} stroke={target.direction === 'long' ? '#F5C542' : '#38BDF8'} strokeWidth="2" strokeDasharray="6 4" />
+                  <circle cx="10" cy="45" r="4" fill="#FDE68A" />
+                  <circle cx="310" cy={target.direction === 'long' ? 15 : 75} r="4" fill={target.direction === 'long' ? '#F5C542' : '#38BDF8'} />
+                </svg>
+                <dl className="mt-1 grid grid-cols-4 gap-1 text-center text-[9px]">
+                  {([['الدخول', target.entry], ['الوقف', target.sl], ['TP1', target.tp1], ['TP2', target.tp2]] as const).map(([label, value]) => (
+                    <div key={label} className="rounded-lg border border-line bg-ink/50 px-1 py-1.5">
+                      <dt className="text-slate-500">{label}</dt>
+                      <dd className="font-black text-slate-100" translate="no">{fmt(value)}</dd>
+                    </div>
+                  ))}
+                </dl>
+                <p className="mt-1 text-[9px] text-slate-500">
+                  بعد الهدف <span translate="no">{target.distancePct.toFixed(2)}%</span> من السعر الحي · TP3 <span translate="no">{fmt(target.tp3)}</span>
+                </p>
+              </>
+            ) : <p className="text-[10px] text-slate-500">بانتظار نمط هارمونيك أو تجمع سيولة…</p>}
+          </section>
+
+          <section
+            className="rounded-2xl border p-3"
+            data-khulio-sniper={sniper.status}
+            style={{ borderColor: sniper.status === 'triggered' ? 'rgba(245,192,66,.7)' : 'var(--line)', background: sniper.status === 'triggered' ? 'rgba(245,192,66,.08)' : undefined }}
+          >
+            <h2 className="mb-1 text-[12px] font-black text-gold">قناص خوليو</h2>
+            <p className="text-[10px] leading-5 text-slate-300">{sniper.text}</p>
+          </section>
+
+          <section className="rounded-2xl border border-line bg-card/60 p-3" data-khulio-harmonics="true">
+            <h2 className="mb-1.5 text-[11px] font-black text-gold">أنماط هارمونيك نشطة</h2>
+            {harmonics?.patterns.length ? (
+              <ul className="space-y-1 text-[10px] text-slate-300">
+                {harmonics.patterns.slice(0, 5).map((p) => (
+                  <li key={p.id} className="flex items-center justify-between gap-2 rounded-lg border border-line bg-ink/50 px-2 py-1.5">
+                    <span translate="no">{p.direction === 'bull' ? '▲' : '▼'} {p.name}</span>
+                    <span translate="no">TP1 {fmt(p.tp1)}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : <p className="text-[10px] text-slate-500">لا أنماط مطابقة حاليًا.</p>}
+          </section>
+
+          <section className="rounded-2xl border border-line bg-card/60 p-3" data-khulio-liquidity="true">
+            <h2 className="mb-1.5 text-[11px] font-black text-gold">تجمعات السيولة الأقرب</h2>
+            {liquidity?.pools.length ? (
+              <ul className="space-y-1 text-[10px] text-slate-300">
+                {[...liquidity.pools].sort((a, b) => Math.abs(a.price - price) - Math.abs(b.price - price)).slice(0, 5).map((p) => (
+                  <li key={p.id} className="flex items-center justify-between gap-2 rounded-lg border border-line bg-ink/50 px-2 py-1.5">
+                    <span translate="no">{p.side} · {p.source}</span>
+                    <span translate="no">{fmt(p.price)}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : <p className="text-[10px] text-slate-500">لا تجمعات بعد.</p>}
+          </section>
+
+          <DemoTrading
+            symbol={symbol}
+            livePrice={price}
+            lang="ar"
+            signal={target ? { entry: target.entry, sl: target.sl, tp1: target.tp1, direction: target.direction } : null}
+          />
+          <p className="text-[9px] leading-4 text-slate-500">
+            صفحة تعليمية تجريبية — الأهداف سيناريوهات مقاسة تاريخيًا وليست توصية تداول أو وعدًا بالربح.
+          </p>
+        </aside>
+      </main>
+    </div>
+  );
+}

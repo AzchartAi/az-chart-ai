@@ -4,7 +4,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, PointerEvent as ReactPointerEvent, ReactNode, TouchEvent as ReactTouchEvent } from 'react';
 import AuthModal from '@/components/AuthModal';
 import MotionBackdrop from '@/components/MotionBackdrop';
-import QuantumEmblem from '@/components/QuantumEmblem';
 import HeroMotionLayer from '@/components/HeroMotionLayer';
 import FingerprintLogo from '@/components/FingerprintLogo';
 import RevenueSections from '@/components/RevenueSections';
@@ -370,27 +369,53 @@ const FALLBACK_PRICES: Record<string, number> = {
   avax: 32, link: 17, dot: 6.4, gold: 2380, silver: 29, us500: 5250, nas100: 18600,
 };
 
-const BULLION_CANDLES = [
-  { h: '38%', up: true }, { h: '54%', up: false }, { h: '70%', up: true },
-  { h: '62%', up: true }, { h: '84%', up: false }, { h: '96%', up: true },
-  { h: '74%', up: false }, { h: '58%', up: true },
-] as const;
-
-const BULLION_FACETS = [
-  { clip: 'polygon(50% 2%, 76% 19%, 61% 47%, 32% 33%)', tone: 'light' },
-  { clip: 'polygon(76% 19%, 99% 50%, 79% 77%, 61% 47%)', tone: 'mid' },
-  { clip: 'polygon(50% 99%, 22% 81%, 38% 53%, 68% 67%)', tone: 'deep' },
-  { clip: 'polygon(1% 50%, 22% 22%, 32% 33%, 38% 53%, 22% 79%)', tone: 'mid' },
-  { clip: 'polygon(61% 47%, 79% 77%, 50% 99%, 38% 53%)', tone: 'light' },
-  { clip: 'polygon(32% 33%, 61% 47%, 38% 53%)', tone: 'core' },
-] as const;
-
-const BULLION_SPARKS = [
-  { left: '8%', top: '18%', size: 20 }, { left: '86%', top: '12%', size: 14 },
-  { left: '94%', top: '58%', size: 18 }, { left: '12%', top: '76%', size: 13 },
-  { left: '68%', top: '92%', size: 16 }, { left: '46%', top: '4%', size: 12 },
-  { left: '4%', top: '48%', size: 11 }, { left: '78%', top: '88%', size: 12 },
-] as const;
+/** Single luxury astrolabe/glass-core hero mark (replaces stacked emblems). */
+function AstrolabeCore() {
+  const ticks = Array.from({ length: 72 }, (_, i) => (i * Math.PI) / 36);
+  return (
+    <svg className="astrolabe-core" viewBox="0 0 400 400" preserveAspectRatio="xMidYMid meet" aria-hidden="true" data-astrolabe="true">
+      <defs>
+        <radialGradient id="astrolabe-glow" cx="38%" cy="32%" r="78%">
+          <stop offset="0%" stopColor="#FFFBEB" />
+          <stop offset="34%" stopColor="#F5C542" />
+          <stop offset="68%" stopColor="#0EA5E9" stopOpacity=".55" />
+          <stop offset="100%" stopColor="#0B1220" stopOpacity="0" />
+        </radialGradient>
+        <linearGradient id="astrolabe-ring" x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stopColor="#FDE68A" />
+          <stop offset="55%" stopColor="#F5C542" />
+          <stop offset="100%" stopColor="#38BDF8" />
+        </linearGradient>
+      </defs>
+      <circle cx="200" cy="200" r="196" fill="url(#astrolabe-glow)" opacity=".34" />
+      <g className="astrolabe-spin-slow">
+        <circle cx="200" cy="200" r="178" fill="none" stroke="url(#astrolabe-ring)" strokeWidth="1.6" />
+        {ticks.map((angle, i) => (
+          <line key={i} x1={200 + Math.cos(angle) * (i % 6 === 0 ? 164 : 170)} y1={200 + Math.sin(angle) * (i % 6 === 0 ? 164 : 170)} x2={200 + Math.cos(angle) * 178} y2={200 + Math.sin(angle) * 178} stroke={i % 6 === 0 ? '#FDE68A' : 'rgba(148,163,184,.55)'} strokeWidth={i % 6 === 0 ? 2 : 1} />
+        ))}
+      </g>
+      <g className="astrolabe-spin-rev">
+        <circle cx="200" cy="200" r="142" fill="none" stroke="rgba(56,189,248,.75)" strokeWidth="1.2" strokeDasharray="26 10" />
+        <ellipse cx="200" cy="200" rx="168" ry="54" fill="none" stroke="rgba(245,192,66,.5)" strokeWidth="1" transform="rotate(-24 200 200)" />
+        <ellipse cx="200" cy="200" rx="168" ry="54" fill="none" stroke="rgba(56,189,248,.38)" strokeWidth="1" transform="rotate(38 200 200)" />
+      </g>
+      <circle cx="200" cy="200" r="108" fill="rgba(8,12,22,.55)" stroke="rgba(253,230,138,.75)" strokeWidth="1.4" />
+      <g fill="none" stroke="rgba(253,230,138,.8)" strokeWidth="1.6">
+        <path d="M200 128a72 72 0 1 1-50 122" />
+        <path d="M200 148a52 52 0 1 1-36 88" opacity=".75" />
+        <path d="M200 168a32 32 0 1 1-22 54" opacity=".6" />
+        <path d="M200 188a13 13 0 1 1-9 22" opacity=".5" />
+      </g>
+      <path d="M200 92 L214 200 L200 308 L186 200 Z" fill="rgba(245,192,66,.16)" stroke="rgba(253,230,138,.65)" strokeWidth="1.2" />
+      <path d="M92 200 L200 186 L308 200 L200 214 Z" fill="rgba(56,189,248,.12)" stroke="rgba(125,211,252,.55)" strokeWidth="1" />
+      <circle cx="200" cy="200" r="17" fill="#F5C542" stroke="#FFFBEB" strokeWidth="2" />
+      <circle cx="200" cy="200" r="6" fill="#0B1220" />
+      <circle cx="332" cy="112" r="5" fill="#38BDF8" />
+      <circle cx="76" cy="282" r="4" fill="#F5C542" />
+      <circle cx="292" cy="318" r="3.5" fill="#FDE68A" />
+    </svg>
+  );
+}
 
 const SCHOOLS = [
   { id: 'gann', icon: '✦' },
@@ -826,93 +851,14 @@ export default function Page() {
           </div>
 
           <div
-            className="obsidian-hero-visual"
-            {...heroTilt}
-            data-portal-sphere="true"
-            data-portal-candles={BULLION_CANDLES.length}
-            data-portal-rings={3}
+            className="obsidian-hero-visual hero-astrolabe-wrap"
+            data-hero-astrolabe="true"
             role="img"
-            aria-label={lang === 'ar' ? 'كرة ذهبية ثلاثية الأبعاد بأوجه جواهر وشموع يابانية ومدارات' : '3D metallic gold sphere with jewel facets, candlesticks and planetary rings'}
+            aria-label={lang === 'ar' ? 'إسطرلاب ذهبي أزرق بنواة زجاجية' : 'Gold-blue astrolabe with a glass core'}
           >
-            <QuantumEmblem />
-            <FingerprintLogo hero />
-            <div className="obsidian-scene bullion-sphere">
-              <span className="bullion-halo" aria-hidden="true" />
-              {[0, 1, 2].map((ring) => (
-                <div
-                  key={ring}
-                  className={`bullion-ring bullion-ring-${ring + 1}`}
-                  style={{ '--ring-i': ring } as CSSProperties}
-                  data-portal-ring={ring + 1}
-                  aria-hidden="true"
-                >
-                  <i className="bullion-ring-gem" />
-                </div>
-              ))}
-              <div className="bullion-core" aria-hidden="true">
-                <svg className="bullion-svg" viewBox="0 0 200 200" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
-                  <defs>
-                    <radialGradient id="bullion-base" cx="34%" cy="26%" r="78%">
-                      <stop offset="0%" stopColor="#FEF3C7" />
-                      <stop offset="38%" stopColor="#F59E0B" />
-                      <stop offset="78%" stopColor="#B45309" />
-                      <stop offset="100%" stopColor="#78350F" />
-                    </radialGradient>
-                    <linearGradient id="bullion-facet-light" x1="0%" y1="0%" x2="100%" y2="100%">
-                      <stop offset="0%" stopColor="#FFFBEB" />
-                      <stop offset="52%" stopColor="#FDE68A" />
-                      <stop offset="100%" stopColor="#D97706" />
-                    </linearGradient>
-                    <linearGradient id="bullion-facet-deep" x1="100%" y1="0%" x2="0%" y2="100%">
-                      <stop offset="0%" stopColor="#B45309" />
-                      <stop offset="100%" stopColor="#78350F" />
-                    </linearGradient>
-                  </defs>
-                  <circle cx="100" cy="100" r="94" fill="url(#bullion-base)" />
-                  <polygon points="100,6 152,38 122,94 64,66" fill="url(#bullion-facet-light)" opacity=".72" />
-                  <polygon points="152,38 194,100 158,154 122,94" fill="url(#bullion-base)" opacity=".9" />
-                  <polygon points="100,194 44,162 76,106 136,134" fill="url(#bullion-facet-deep)" opacity=".8" />
-                  <polygon points="6,100 44,44 64,66 76,106 44,162" fill="url(#bullion-facet-light)" opacity=".5" />
-                </svg>
-                {BULLION_FACETS.map((facet, index) => (
-                  <span
-                    key={index}
-                    className={`bullion-facet bullion-facet-${facet.tone}`}
-                    style={{ clipPath: facet.clip, '--facet-i': index } as CSSProperties}
-                  />
-                ))}
-                <div className="bullion-candle-field">
-                  {BULLION_CANDLES.map((candle, index) => (
-                    <span
-                      key={index}
-                      className={`bullion-candle ${candle.up ? 'bullion-candle-up' : 'bullion-candle-down'}`}
-                      data-portal-candle={index + 1}
-                      style={{
-                        '--candle-i': index,
-                        '--candle-h': candle.h,
-                        '--candle-depth': `${(index - 3.5) * 6}px`,
-                        '--candle-rot': `${(index - 3.5) * 7}deg`,
-                      } as CSSProperties}
-                    >
-                      <i className="bullion-wick" /><i className="bullion-body" />
-                    </span>
-                  ))}
-                </div>
-                {BULLION_SPARKS.map((spark, index) => (
-                  <span
-                    key={index}
-                    className="bullion-spark"
-                    style={{
-                      left: spark.left,
-                      top: spark.top,
-                      '--spark-i': index,
-                      '--spark-size': `${spark.size}px`,
-                    } as CSSProperties}
-                  >✦</span>
-                ))}
-              </div>
-            </div>
+            <AstrolabeCore />
           </div>
+
         </section>
 
         <section className="obsidian-section" id="pulse">
@@ -921,31 +867,11 @@ export default function Page() {
             <h2>{t('pulse.title')}</h2>
             <p>{t('pulse.subtitle')}</p>
           </div>
-          <div className="pulse-shell glass-3d" data-pulse-panel="true">
+          <div className="pulse-shell" data-pulse-panel="true" data-pulse-clean="true">
             <div className="pulse-shell-head">
               <span>{lang === 'ar' ? 'نبض السيولة اللحظي • LIVE' : 'Liquidity Pulse • LIVE'}</span>
               <span className="pulse-shell-live" translate="no"><i /> LIVE</span>
             </div>
-            {([
-              { g: '₿', s: 44, x: '3%', y: '12%', d: '0s' },
-              { g: 'Ξ', s: 34, x: '88%', y: '18%', d: '-2s' },
-              { g: '◎', s: 28, x: '52%', y: '8%', d: '-4s' },
-              { g: '◆', s: 24, x: '70%', y: '62%', d: '-1s' },
-              { g: 'Au', s: 30, x: '10%', y: '68%', d: '-3s' },
-            ] as const).map((coin) => (
-              <span
-                key={coin.g}
-                className="pulse-coin"
-                aria-hidden="true"
-                translate="no"
-                style={{
-                  width: coin.s, height: coin.s, left: coin.x, top: coin.y,
-                  fontSize: Math.max(10, coin.s / 2.4), animationDelay: coin.d,
-                }}
-              >
-                {coin.g}
-              </span>
-            ))}
             <div className="pulse-ticker" aria-hidden="true">
               <div className="pulse-ticker-track">
                 {[...pulseItems, ...pulseItems].map((item, index) => (
@@ -1050,6 +976,10 @@ export default function Page() {
             </div>
             <button type="button" className="obsidian-cta gold-3d" onClick={handleInstall}>{t('install.action')}</button>
           </div>
+          <figure className="install-showcase" data-install-showcase="true">
+            <img src={`${BASE}/brand/inspiration/insp-03.jpg`} alt="" aria-hidden="true" loading="lazy" />
+            <figcaption>{lang === 'ar' ? 'شموع رقمية — واجهة التداول أينما كنت' : 'Digital candles — your trading desk anywhere'}</figcaption>
+          </figure>
         </section>
 
         <RevenueSections t={t} />

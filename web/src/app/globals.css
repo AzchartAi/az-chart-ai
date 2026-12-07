@@ -2775,7 +2775,7 @@ body { background: var(--obsidian); }
     position: fixed !important;
     left: 8px;
     right: 8px;
-    bottom: 148px;
+    bottom: calc(var(--bottom-dock-height, 148px) + 8px);
     top: auto !important;
     z-index: 30;
     max-height: 42vh;
@@ -2788,8 +2788,8 @@ body { background: var(--obsidian); }
     left: 8px !important;
     right: 8px !important;
     width: auto !important;
-    bottom: 148px !important;
-    max-height: 56dvh !important;
+    bottom: calc(var(--bottom-dock-height, 148px) + 8px) !important;
+    max-height: 78dvh !important;
     overflow-y: auto;
     background: rgba(15, 18, 28, .94) !important;
   }
@@ -2817,3 +2817,26 @@ body { background: var(--obsidian); }
   animation: az-skel 1.2s linear infinite;
 }
 @keyframes az-skel { to { background-position: -200% 0; } }
+
+/* ---------- Rigid terminal bars + Khulio/landing stabilization ---------- */
+.obsidian-terminal { --bottom-dock-height: 148px; }
+.top-frame-bar { background: rgba(8, 10, 16, .92); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); border-bottom: 1px solid rgba(255, 255, 255, .08) !important; }
+.mobile-deck-square { border-top: 1px solid rgba(255, 179, 0, .25) !important; }
+.pulse-shell[data-pulse-clean="true"] { background: #050508; }
+.pulse-shell[data-pulse-clean="true"] .pulse-grid { background: transparent; }
+.hero-astrolabe-wrap { display: grid; place-items: center; min-height: 340px; }
+.astrolabe-core { width: min(430px, 86vw); height: auto; filter: drop-shadow(0 0 26px rgba(245,192,66,.18)); }
+.astrolabe-spin-slow { transform-box: fill-box; transform-origin: center; animation: astrolabe-spin 70s linear infinite; }
+.astrolabe-spin-rev { transform-box: fill-box; transform-origin: center; animation: astrolabe-spin-rev 52s linear infinite; }
+@keyframes astrolabe-spin { to { transform: rotate(360deg); } }
+@keyframes astrolabe-spin-rev { to { transform: rotate(-360deg); } }
+@media (prefers-reduced-motion: reduce) { .astrolabe-spin-slow, .astrolabe-spin-rev { animation: none; } }
+.install-showcase { position: relative; margin: 14px auto 0; max-width: 920px; border-radius: 20px; overflow: hidden; border: 1px solid rgba(245,179,0,.22); }
+.install-showcase img { width: 100%; height: 190px; object-fit: cover; display: block; opacity: .8; }
+.install-showcase figcaption { position: absolute; inset-inline: 0; bottom: 0; padding: 26px 14px 10px; text-align: center; font-size: 10px; color: #FDE68A; background: linear-gradient(180deg, transparent, rgba(5,5,8,.88)); }
+@media (max-width: 767px) {
+  .obsidian-terminal { height: 100dvh; max-height: 100dvh; overflow: hidden; }
+  .mobile-top-frame { background: rgba(8,10,16,.92); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); border-bottom: 1px solid rgba(255,255,255,.08); position: sticky; top: 0; z-index: 40; }
+  [data-mobile-deck="true"] { border-top: 1px solid rgba(255,179,0,.25); z-index: 50 !important; }
+  .chart-setup-card { top: auto !important; bottom: calc(var(--bottom-dock-height, 148px) + 8px) !important; z-index: 45 !important; }
+}
