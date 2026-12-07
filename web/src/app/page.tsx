@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { CSSProperties, PointerEvent as ReactPointerEvent, TouchEvent as ReactTouchEvent } from 'react';
+import type { CSSProperties, PointerEvent as ReactPointerEvent, ReactNode, TouchEvent as ReactTouchEvent } from 'react';
 import AuthModal from '@/components/AuthModal';
 import MotionBackdrop from '@/components/MotionBackdrop';
 import QuantumEmblem from '@/components/QuantumEmblem';
@@ -456,17 +456,36 @@ function findTrend(market: MarketContextResult | null, key: string, code: string
 function Sparkline({ closes, positive }: { closes: number[]; positive: boolean }) {
   const values = closes.slice(-24);
   if (values.length < 2) return <div className="pulse-spark pulse-spark-empty" aria-hidden="true" />;
-  const min = Math.min(...values);
-  const max = Math.max(...values);
+  const candles = values.map((c, i) => {
+    const o = i === 0 ? c : values[i - 1];
+    return { o, c, h: Math.max(o, c) * 1.0015, l: Math.min(o, c) * 0.9985 };
+  });
+  const min = Math.min(...candles.map((k) => k.l));
+  const max = Math.max(...candles.map((k) => k.h));
   const span = max - min || 1;
-  const path = values.map((value, index) => {
-    const x = (index / (values.length - 1)) * 100;
-    const y = 28 - ((value - min) / span) * 24;
-    return `${index === 0 ? 'M' : 'L'} ${x.toFixed(2)} ${y.toFixed(2)}`;
-  }).join(' ');
+  const y = (v: number) => 29 - ((v - min) / span) * 26;
+  const slot = 100 / candles.length;
   return (
-    <svg className="pulse-spark" viewBox="0 0 100 32" preserveAspectRatio="none" aria-hidden="true">
-      <path d={path} fill="none" stroke={positive ? '#FDE68A' : '#B45309'} strokeWidth="1.6" vectorEffect="non-scaling-stroke" />
+    <svg
+      className="pulse-spark"
+      viewBox="0 0 100 32"
+      preserveAspectRatio="none"
+      aria-hidden="true"
+      style={{ filter: `drop-shadow(0 0 5px ${positive ? 'rgba(52,211,153,.45)' : 'rgba(251,146,60,.45)'})` }}
+    >
+      {candles.map((k, i) => {
+        const up = k.c >= k.o;
+        const color = up ? '#34D399' : '#FB923C';
+        const cx = i * slot + slot / 2;
+        const bodyY = Math.min(y(k.o), y(k.c));
+        const bodyH = Math.max(1, Math.abs(y(k.o) - y(k.c)));
+        return (
+          <g key={i} stroke={color}>
+            <line x1={cx} x2={cx} y1={y(k.h)} y2={y(k.l)} strokeWidth="0.7" vectorEffect="non-scaling-stroke" />
+            <rect x={i * slot + slot * 0.22} y={bodyY} width={slot * 0.56} height={bodyH} fill={color} stroke="none" />
+          </g>
+        );
+      })}
     </svg>
   );
 }
@@ -538,6 +557,17 @@ function PulseCard({ item, t }: { item: PulseItem; t: Translate }) {
   );
 }
 
+const SCHOOL_BG: Record<string, ReactNode> = {
+  gann: (<><circle cx="120" cy="120" r="38" /><circle cx="120" cy="120" r="66" /><circle cx="120" cy="120" r="94" /><path d="M20 220 L220 20 M20 120 H220 M120 20 V220" /></>),
+  smc: (<><rect x="30" y="150" width="180" height="18" /><rect x="30" y="110" width="130" height="14" /><rect x="80" y="66" width="130" height="14" /><path d="M30 159 H210 M80 117 H160" /></>),
+  elliott: (<><path d="M10 180 L60 90 L95 140 L140 50 L175 105 L230 30" /></>),
+  harmonics: (<><path d="M20 190 L90 60 L130 150 L210 40 M90 60 L160 190 M40 90 L200 160" /></>),
+  priceAction: (<><path d="M40 170 V90 M70 150 V70 M100 180 V100 M130 140 V60 M160 170 V85 M190 150 V75" /><path d="M20 120 H220" /></>),
+  quant: (<><path d="M30 30 V210 M80 30 V210 M130 30 V210 M180 30 V210 M30 80 H210 M30 130 H210 M30 180 H210" /><circle cx="80" cy="80" r="4" fill="currentColor" stroke="none" /><circle cx="180" cy="180" r="4" fill="currentColor" stroke="none" /></>),
+  volume: (<><path d="M40 210 V120 M80 210 V60 M120 210 V140 M160 210 V40 M200 210 V100" /></>),
+  omni: (<><circle cx="120" cy="120" r="30" /><circle cx="120" cy="120" r="58" /><circle cx="120" cy="120" r="86" /><path d="M120 20 L140 120 L120 220 L100 120 Z" /></>),
+};
+
 function SchoolCard({ school, t }: { school: (typeof SCHOOLS)[number]; t: Translate }) {
   const tilt = useTilt(9);
   return (
@@ -552,6 +582,9 @@ function SchoolCard({ school, t }: { school: (typeof SCHOOLS)[number]; t: Transl
       onTouchMove={tilt.onTouchMove}
       onTouchEnd={tilt.onTouchEnd}
     >
+      <svg className="school-card-bg" viewBox="0 0 240 240" preserveAspectRatio="xMidYMid slice" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.4">
+        {SCHOOL_BG[school.id]}
+      </svg>
       <div className="school-inner">
         <span className="school-icon gold-3d" aria-hidden="true">{school.icon}</span>
         <span className="school-tag" translate="no">{t(`school.${school.id}.tag`)}</span>
@@ -770,6 +803,8 @@ export default function Page() {
       <main>
         <section className="obsidian-hero" id="top">
           <HeroMotionLayer />
+          <img className="hero-ambient hero-ambient-eye" src={`${BASE}/brand/inspiration/insp-02.jpg`} alt="" aria-hidden="true" loading="lazy" />
+          <img className="hero-ambient hero-ambient-candles" src={`${BASE}/brand/inspiration/insp-03.jpg`} alt="" aria-hidden="true" loading="lazy" />
           <div className="obsidian-hero-copy">
             <div className="obsidian-eyebrow hero-copy-line hero-float" style={{ '--hero-i': 0 } as CSSProperties}><i className="pulse-dot" />{t('hero.eyebrow')}</div>
             <h1 className="hero-copy-line hero-float" style={{ '--hero-i': 1 } as CSSProperties}>
@@ -887,9 +922,29 @@ export default function Page() {
           </div>
           <div className="pulse-shell glass-3d" data-pulse-panel="true">
             <div className="pulse-shell-head">
-              <span translate="no">COINGLASS-STYLE LIQUIDITY PULSE</span>
+              <span>{lang === 'ar' ? 'نبض السيولة اللحظي • LIVE' : 'Liquidity Pulse • LIVE'}</span>
               <span className="pulse-shell-live" translate="no"><i /> LIVE</span>
             </div>
+            {([
+              { g: '₿', s: 44, x: '3%', y: '12%', d: '0s' },
+              { g: 'Ξ', s: 34, x: '88%', y: '18%', d: '-2s' },
+              { g: '◎', s: 28, x: '52%', y: '8%', d: '-4s' },
+              { g: '◆', s: 24, x: '70%', y: '62%', d: '-1s' },
+              { g: 'Au', s: 30, x: '10%', y: '68%', d: '-3s' },
+            ] as const).map((coin) => (
+              <span
+                key={coin.g}
+                className="pulse-coin"
+                aria-hidden="true"
+                translate="no"
+                style={{
+                  width: coin.s, height: coin.s, left: coin.x, top: coin.y,
+                  fontSize: Math.max(10, coin.s / 2.4), animationDelay: coin.d,
+                }}
+              >
+                {coin.g}
+              </span>
+            ))}
             <div className="pulse-ticker" aria-hidden="true">
               <div className="pulse-ticker-track">
                 {[...pulseItems, ...pulseItems].map((item, index) => (
@@ -936,30 +991,6 @@ export default function Page() {
           </div>
         </section>
 
-        <section className="obsidian-section" id="inspiration">
-          <div className="obsidian-section-head" data-reveal="true">
-            <span className="obsidian-kicker">✦</span>
-            <h2>معرض الإلهام البصري</h2>
-            <p>صور مرخّصة استخدمناها كمرجع للذوق: البصمة، الدائرة، الشموع، الفلك، والنمو.</p>
-          </div>
-          <div className="inspiration-grid" data-inspiration-gallery="true">
-            {[
-              'واجهة المنصة', 'عين التحليل', 'شموع رقمية', 'أنماط الشموع',
-              'كود الذكاء', 'البصمة السحرية', 'الأسترولاب', 'دائرة العملات',
-              'النمو العالمي', 'مسار النمو',
-            ].map((label, index) => (
-              <figure className="inspiration-card glass-3d tilt-card" data-reveal="true" key={label} style={{ '--reveal-i': index } as CSSProperties}>
-                <img
-                  src={`${BASE}/brand/inspiration/insp-${String(index + 1).padStart(2, '0')}.${index === 0 ? 'png' : 'jpg'}`}
-                  alt={label}
-                  loading="lazy"
-                />
-                <figcaption>{label}</figcaption>
-              </figure>
-            ))}
-          </div>
-        </section>
-
         <section className="obsidian-section" id="faq">
           <div className="obsidian-section-head" data-reveal="true">
             <span className="obsidian-kicker">?</span>
@@ -990,6 +1021,7 @@ export default function Page() {
         </section>
 
         <section className="obsidian-section" id="features">
+          <img className="section-ambient" src={`${BASE}/brand/inspiration/insp-02.jpg`} alt="" aria-hidden="true" loading="lazy" />
           <div className="obsidian-section-head" data-reveal="true">
             <span className="obsidian-kicker">✦</span>
             <h2>{t('features.title')}</h2>
