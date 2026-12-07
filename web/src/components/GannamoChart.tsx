@@ -2477,7 +2477,7 @@ export default function GannamoChart({
       <div className="pointer-events-none absolute bottom-2 left-2 z-20 rounded-md border border-line bg-panel/80 px-2 py-1 text-[10px] text-slate-400" translate="no">
         {status}
       </div>
-      <div className="absolute left-2 top-2 z-20 flex flex-col gap-1">
+      <div className="absolute bottom-2 right-[76px] z-20 flex gap-1" data-chart-toolbar="true">
         <button
           type="button"
           data-zoom="all"

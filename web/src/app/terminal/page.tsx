@@ -11,7 +11,6 @@ import AuthModal from '@/components/AuthModal';
 import OrderFlowSettingsDrawer from '@/components/OrderFlowSettingsDrawer';
 import SchoolPerformanceCard from '@/components/SchoolPerformanceCard';
 import SchoolSelector from '@/components/SchoolSelector';
-import SchoolsAccordion from '@/components/SchoolsAccordion';
 import WheelPicker from '@/components/WheelPicker';
 import TradePlanPanel from '@/components/TradePlanPanel';
 import DemoManagePanel from '@/components/DemoManagePanel';
@@ -1220,7 +1219,7 @@ export default function Page() {
               </div>
               <div className="flex items-center gap-1.5">
                 <div className="min-w-0 flex-1">
-                  <SchoolSelector active={selectedSchools} onToggle={applySchool} onToggleAll={applyAllSchools} t={t} />
+                  <SchoolSelector active={selectedSchools} onToggle={applySchool} onToggleAll={applyAllSchools} onLongPress={openFamilySettings} t={t} />
                 </div>
                 <button
                   type="button"
@@ -1313,15 +1312,17 @@ export default function Page() {
             <div className="px-1 pb-1 md:px-3" data-school-performance-dock="true">
               <div ref={dockRef} className="mobile-home-frame" data-mobile-frame="true">
                 {dockTab !== 'none' && (
-                  <button
-                    type="button"
-                    data-sheet-close="true"
-                    aria-label={lang === 'en' ? 'Close panel' : 'إغلاق اللوحة'}
-                    onClick={() => setDockTab('none')}
-                    className="sheet-close-btn"
-                  >
-                    ✕
-                  </button>
+                  <div className="sheet-close-bar">
+                    <button
+                      type="button"
+                      data-sheet-close="true"
+                      aria-label={lang === 'en' ? 'Close panel' : 'إغلاق اللوحة'}
+                      onClick={() => setDockTab('none')}
+                      className="sheet-close-btn"
+                    >
+                      ✕
+                    </button>
+                  </div>
                 )}
                 <div className={dockTab === 'trade' ? 'block' : 'hidden md:block'}>
                   <TradePlanPanel
@@ -1336,14 +1337,6 @@ export default function Page() {
                 </div>
 
                 <div className={dockTab === 'strategies' ? 'block' : 'hidden md:block'}>
-                  <SchoolsAccordion
-                    active={schoolActive ? activeSchool : 'omni'}
-                    onSelect={applySchool}
-                    onSettings={openFamilySettings}
-                    onAnalyze={openAi}
-                    lang={lang === 'en' ? 'en' : 'ar'}
-                    stats={subSchoolStats}
-                  />
                   <StrategyControls
                     active={activeControls}
                     onToggle={toggleControl}

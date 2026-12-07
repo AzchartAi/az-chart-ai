@@ -1,11 +1,13 @@
 'use client';
 
+import { useRef } from 'react';
 import { SCHOOLS, type SchoolId } from '@/lib/schools';
 
 interface Props {
   active: SchoolId[];
   onToggle: (id: SchoolId) => void;
   onToggleAll: () => void;
+  onLongPress?: (id: SchoolId) => void;
   t: (key: string) => string;
 }
 
@@ -14,7 +16,21 @@ interface Props {
  * Tap a school once to show it, again to hide it. The AI FUSION button shows
  * every school at once, or clears them all when something is already shown.
  */
-export default function SchoolSelector({ active, onToggle, onToggleAll, t }: Props) {
+export default function SchoolSelector({ active, onToggle, onToggleAll, onLongPress, t }: Props) {
+  const longTimerRef = useRef<number | null>(null);
+  const longFiredRef = useRef(false);
+  const startLongPress = (id: SchoolId) => {
+    longFiredRef.current = false;
+    if (longTimerRef.current) window.clearTimeout(longTimerRef.current);
+    longTimerRef.current = window.setTimeout(() => {
+      longFiredRef.current = true;
+      onLongPress?.(id);
+      try { navigator.vibrate?.(12); } catch { /* optional */ }
+    }, 480);
+  };
+  const cancelLongPress = () => {
+    if (longTimerRef.current) { window.clearTimeout(longTimerRef.current); longTimerRef.current = null; }
+  };
   const allShown = active.includes('omni') || active.length >= SCHOOLS.length - 1;
   const partial = !allShown && active.length > 0;
   return (
@@ -49,10 +65,18 @@ export default function SchoolSelector({ active, onToggle, onToggleAll, t }: Pro
             aria-pressed={selected}
             data-school={school.id}
             data-school-active={selected ? 'true' : 'false'}
-            onClick={() => onToggle(school.id)}
+            onPointerDown={() => startLongPress(school.id)}
+            onPointerUp={cancelLongPress}
+            onPointerLeave={cancelLongPress}
+            onPointerCancel={cancelLongPress}
+            onContextMenu={(event) => event.preventDefault()}
+            onClick={() => {
+              if (longFiredRef.current) { longFiredRef.current = false; return; }
+              onToggle(school.id);
+            }}
             className={`school-tab shrink-0 rounded-lg border px-2.5 py-1.5 text-[10px] font-bold transition ${selected ? 'border-gold bg-gold/15 text-gold' : 'border-line text-slate-400 hover:border-gold/50'}`}
             style={selected ? { borderColor: school.color, color: school.color } : undefined}
-            title={t(school.descKey)}
+            title={`${t(school.descKey)} — ${onLongPress ? (t('tool.settings') || 'Settings') : ''}`} data-long-press-settings="true"
           >
             <span className="ml-1" translate="no">{school.icon}</span>
             <span translate="no">{school.short}</span>
