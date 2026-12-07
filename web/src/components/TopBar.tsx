@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import type { AuthUser, AuthMode } from '@/lib/auth';
 import type { MetaMap } from '@/lib/data';
 import type { FlowSettingsSection, FlowToolId, OrderFlowConfig } from '@/lib/orderFlow';
@@ -60,6 +60,7 @@ interface Props {
   onBackup?: () => void;
   alertsEnabled?: boolean;
   islamicMode?: boolean;
+  modeToggle?: ReactNode;
   t: Translator;
 }
 
@@ -94,7 +95,7 @@ export default function TopBar({
   onToggleAdvanced, onOpenAdvancedSettings, onOpenAi, onCustomize, onToggleLang, onFullScreen,
   user, onOpenAuth, onSignOut, onAutoScan, autoScanActive,
   onTrackPivot, onMorningBrief, onAlerts, onIslamic, onExport, onBackup,
-  alertsEnabled = false, islamicMode = false, t,
+  alertsEnabled = false, islamicMode = false, modeToggle, t,
 }: Props) {
   const [moreOpen, setMoreOpen] = useState(false);
   const gearClass = 'flex h-7 min-h-7 w-7 min-w-7 shrink-0 items-center justify-center rounded-lg border border-line bg-slate-800/60 text-[10px] text-slate-400 hover:border-gold hover:text-gold';
@@ -113,164 +114,19 @@ export default function TopBar({
   return (
     <header className="sticky top-0 z-40 border-b border-line bg-panel/95 backdrop-blur" dir="ltr">
       <div className="no-scrollbar flex h-11 items-center gap-2 overflow-x-auto px-2 md:px-4">
-        <a href="/app-next/" aria-label={lang === 'ar' ? 'العودة إلى البوابة الرئيسية' : 'Back to main portal'}
-          className="hidden shrink-0 items-center gap-2 md:flex" data-portal-link="true">
-          <span className="h-8 w-9 place-items-center rounded-lg bg-gradient-to-br from-gold to-amber-500 text-[10px] font-black tracking-tight text-ink" translate="no">AZ</span>
-          <span>
-            <h1 className="text-[11px] font-bold text-gold" translate="no">{t('app.title')}</h1>
-            <p className="text-[8px] text-slate-500">{priceText}</p>
-          </span>
-        </a>
-
-        <select aria-label="symbol" value={symbol} onChange={(e) => onSymbol(e.target.value)} className={selectClass} translate="no">
-          {symbolKeys.map((key) => <option key={key} value={key}>{meta[key]?.code || key.toUpperCase()}</option>)}
-        </select>
-        {price > 0 && (
-          <div className="flex shrink-0 flex-col leading-none" translate="no" data-top-price={price} data-top-change={change24h}>
-            <span className="text-[10px] font-semibold text-slate-100">{priceText}</span>
-            <span title="24h" className={`text-[9px] ${change24h >= 0 ? 'text-green-400' : 'text-red-400'}`}>{changeText}</span>
-          </div>
-        )}
-        {user && (
-          <div
-            data-auth-user={user.username}
-            data-auth-role={user.role}
-            translate="no"
-            className="hidden shrink-0 items-center gap-1 rounded-full border border-gold/40 bg-gold/10 px-2 py-0.5 text-[9px] xl:flex"
-          >
-            <span className="font-semibold text-gold">{user.username}</span>
-            <span className="text-slate-400">{user.role}</span>
-          </div>
-        )}
-        <span className="hidden text-[9px] text-slate-500 lg:inline" translate="no">{symbolCode}</span>
-
-        <select aria-label="timeframe" value={frame} onChange={(e) => onFrame(e.target.value)} className={`${selectClass} w-20`} translate="no">
-          {FRAMES.map((f) => <option key={f} value={f}>{f}</option>)}
-        </select>
-        <div className="hidden shrink-0 items-center gap-0.5 lg:flex" data-tf-segmented translate="no">
-          {['15m', '1h', '4h', '1D', '1W'].map((seed) => (
-            <button
-              key={seed}
-              type="button"
-              data-tf-button="true"
-              data-tf-frame={seed}
-              aria-pressed={frame.toLowerCase() === seed.toLowerCase()}
-              onClick={() => onFrame(seed)}
-              className={`h-7 min-h-7 rounded-md border px-1.5 text-[9px] transition ${frame.toLowerCase() === seed.toLowerCase() ? 'border-gold/60 bg-gold/10 text-gold' : 'border-line bg-slate-800/60 text-slate-500 hover:border-gold/50'}`}
-            >
-              {seed}
-            </button>
-          ))}
-        </div>
-
-        {visibility.presets && (
-          <select aria-label="preset" value={template} onChange={(e) => onTemplate(e.target.value)} className={`${selectClass} max-w-[118px]`} translate="no">
-            {PRESET_IDS.map((id) => <option key={id} value={id}>{id}</option>)}
-          </select>
-        )}
-
-        <span className="h-6 w-px shrink-0 bg-line" />
-
-        {visibility.gplLines && (
-          <div className="flex shrink-0 items-center gap-0.5" data-control="gplLines">
-            <ToolButton glyph="🪐" label={t('tool.gpl')} active={layers.gpl} open={activeTool === 'gplLines'} onClick={() => onToggleCore('gplLines')} />
-            <button onClick={(e) => { e.stopPropagation(); onOpenCoreSettings('gplLines'); }} aria-label={`${t('tool.gpl')} ⚙️`} title={t('flow.settings')} data-settings="gplLines" translate="no" className={gearClass}>⚙️</button>
-          </div>
-        )}
-        {visibility.smc && (
-          <div className="flex shrink-0 items-center gap-0.5" data-control="smc">
-            <ToolButton glyph="📊" label={t('tool.smc')} active={layers.structure || layers.orderBlocks || layers.fvg || layers.equal || layers.strength} open={activeTool === 'smc'} onClick={() => onToggleCore('smc')} />
-            <button onClick={(e) => { e.stopPropagation(); onOpenCoreSettings('smc'); }} aria-label={`${t('tool.smc')} ⚙️`} title={t('flow.settings')} data-settings="smc" translate="no" className={gearClass}>⚙️</button>
-          </div>
-        )}
-        {visibility.gann && (
-          <div className="flex shrink-0 items-center gap-0.5" data-control="gann">
-            <ToolButton glyph="📐" label={t('tool.gann')} active={toolsActive.gann} open={activeTool === 'gann'} onClick={() => onToggleCore('gann')} />
-            <button onClick={(e) => { e.stopPropagation(); onOpenCoreSettings('gann'); }} aria-label={`${t('tool.gann')} ⚙️`} title={t('flow.settings')} data-settings="gann" translate="no" className={gearClass}>⚙️</button>
-          </div>
-        )}
-        {visibility.solarTiming && (
-          <div className="flex shrink-0 items-center gap-0.5" data-control="solarTiming">
-            <ToolButton glyph="☉" label={t('tool.solar')} active={layers.gpl} open={activeTool === 'solarTiming'} onClick={() => onToggleCore('solarTiming')} />
-            <button onClick={(e) => { e.stopPropagation(); onOpenCoreSettings('solarTiming'); }} aria-label={`${t('tool.solar')} ⚙️`} title={t('flow.settings')} data-settings="solarTiming" translate="no" className={gearClass}>⚙️</button>
-          </div>
-        )}
-        <button
-          onClick={() => onAutoScan?.()}
-          aria-label={lang === 'en' ? 'Auto-Scan Pro' : 'الماسح الذكي'}
-          title={lang === 'en' ? 'Auto-Scan Pro' : 'الماسح الذكي'}
-          data-control="autoScan"
-          data-autoscan="true"
-          translate="no"
-          className={`flex min-h-9 min-w-9 shrink-0 items-center justify-center gap-1 rounded-lg border px-2 text-[10px] transition ${autoScanActive ? 'border-purple-400 bg-purple-500/25 text-purple-100 shadow-[0_0_14px_rgba(168,85,247,.45)]' : 'border-line bg-slate-800/60 text-slate-500'}`}
-        >
-          <span translate="no">🔍</span>
-          <span className="hidden xl:inline">{lang === 'en' ? 'Auto-Scan Pro' : 'الماسح الذكي'}</span>
-          {autoScanActive && <span className="text-[8px] text-gold" translate="no">●</span>}
-        </button>
-        <div className="flex shrink-0 items-center gap-0.5" data-advanced="aiComplete">
-          <ToolButton
-            controlId="aiComplete"
-            glyph="🤖"
-            label={t('tool.aiComplete')}
-            active={Boolean(toolsActive.aiComplete)}
-            open={activeTool === 'aiComplete'}
-            onClick={() => onToggleAdvanced('aiComplete')}
-          />
-          <button onClick={(e) => { e.stopPropagation(); onOpenAdvancedSettings('aiComplete'); }} aria-label={`${t('tool.aiComplete')} ⚙️`} title={t('flow.settings')} data-settings="aiComplete" translate="no" className={gearClass}>⚙️</button>
-        </div>
-        {visibility.sniper && (
-          <div className="flex shrink-0 items-center gap-0.5" data-flow="sniper" data-control="sniper">
-            <ToolButton glyph="🎯" label={t('tool.sniper')} active={orderFlow.sniper} open={activeTool === 'sniper'} onClick={() => onToggleFlow('sniper')} />
-          </div>
-        )}
-        {visibility.profile && (
-          <div className="flex shrink-0 items-center gap-0.5" data-flow="profile" data-control="profile">
-            <ToolButton glyph="📊" label={t('tool.profile')} active={orderFlow.profile.enabled} open={activeTool === 'profile'} onClick={() => onToggleFlow('profile')} />
-            <button onClick={(e) => { e.stopPropagation(); onOpenFlowSettings('profile'); }} aria-label={`${t('tool.profile')} ⚙️`} title={t('flow.settings')} data-settings="profile" translate="no" className={gearClass}>⚙️</button>
-          </div>
-        )}
-        {visibility.delta && (
-          <div className="flex shrink-0 items-center gap-0.5" data-flow="delta" data-control="delta">
-            <ToolButton glyph="⚖️" label={t('tool.delta')} active={orderFlow.delta.enabled} open={activeTool === 'delta'} onClick={() => onToggleFlow('delta')} />
-            <button onClick={(e) => { e.stopPropagation(); onOpenFlowSettings('delta'); }} aria-label={`${t('tool.delta')} ⚙️`} title={t('flow.settings')} data-settings="delta" translate="no" className={gearClass}>⚙️</button>
-          </div>
-        )}
-        {visibility.sweep && (
-          <div className="flex shrink-0 items-center gap-0.5" data-flow="sweep" data-control="sweep">
-            <ToolButton glyph="⚡" label={t('tool.sweep')} active={orderFlow.sweep.enabled} open={activeTool === 'sweep'} onClick={() => onToggleFlow('sweep')} />
-            <button onClick={(e) => { e.stopPropagation(); onOpenFlowSettings('sweep'); }} aria-label={`${t('tool.sweep')} ⚙️`} title={t('flow.settings')} data-settings="sweep" translate="no" className={gearClass}>⚙️</button>
-          </div>
-        )}
-        {visibility.replay && (
-          <div className="flex shrink-0 items-center gap-0.5" data-flow="replay" data-control="replay">
-            <ToolButton glyph="⏪" label={t('tool.replay')} active={orderFlow.replay.enabled} open={activeTool === 'replay'} onClick={() => onToggleFlow('replay')} />
-          </div>
-        )}
-        <div className="flex shrink-0 items-center gap-0.5" data-advanced="ai">
-          <ToolButton
-            controlId="ai"
-            glyph="🧠"
-            label={t('tool.ai')}
-            active={Boolean(toolsActive.ai)}
-            open={activeTool === 'ai'}
-            onClick={onOpenAi}
-          />
-        </div>
-        {visibility.fullScreen && (
-          <button onClick={onFullScreen} aria-label={t('tool.fullscreen')} title={t('tool.fullscreen')} translate="no" className="flex min-h-9 min-w-9 shrink-0 items-center justify-center rounded-lg border border-line bg-slate-800/60 px-2 text-xs text-slate-400 hover:border-gold">⛶</button>
-        )}
-
-        <div className="relative ml-auto shrink-0">
+        <div className="relative shrink-0">
           <button
             onClick={() => setMoreOpen((v) => !v)}
             aria-label={t('tool.more')}
             aria-expanded={moreOpen}
             data-control="more"
             data-more-menu="true"
-            translate="no"
-            className="four-d-menu-trigger flex min-h-9 min-w-9 items-center justify-center px-2 text-sm font-bold"
-          >⋯</button>
+            data-avatar-menu="true"
+            title={t('tool.more')}
+            className="flex h-9 w-9 items-center justify-center rounded-full border border-gold/50 bg-gradient-to-br from-gold to-amber-600 text-[11px] font-black text-ink shadow-[0_0_12px_rgba(255,179,0,.35)]"
+          >
+            <span translate="no">{user ? String(user.username || 'A').slice(0, 1).toUpperCase() : 'AZ'}</span>
+          </button>
           {moreOpen && (
             <div className="four-d-menu-panel absolute left-0 top-10 z-50 w-60 max-w-[calc(100vw-16px)] rounded-xl p-1.5 shadow-2xl" dir="rtl" data-more-panel="true">
               <div className="four-d-menu-header" data-membership-header="true">
@@ -340,6 +196,9 @@ export default function TopBar({
               <button onClick={() => closeAndRun(onExport)} className={menuItemClass} data-menu-action="export">
                 <span translate="no">{lang === 'en' ? '📸 Export Chart HD' : '📸 تصدير صورة الشارت (Export Chart HD)'}</span><span translate="no">⬇</span>
               </button>
+              <button onClick={() => closeAndRun(() => { window.dispatchEvent(new CustomEvent('az:open-tool', { detail: 'providers' })); })} className={menuItemClass} data-menu-action="ai-providers">
+                <span translate="no">{lang === 'en' ? '🔌 AI Providers (BYOK)' : '🔌 مصادر الذكاء (BYOK)'}</span><span translate="no">🔌</span>
+              </button>
               <div className="four-d-menu-section" translate="no">{lang === 'en' ? 'SETTINGS' : 'الإعدادات'}</div>
               <button onClick={() => closeAndRun(onCustomize)} className={menuItemClass} data-menu-action="customize">
                 <span translate="no">{lang === 'en' ? '⚙️ Customize Buttons' : '⚙️ تخصيص الأزرار (Customize Buttons)'}</span><span translate="no">⋯</span>
@@ -350,6 +209,158 @@ export default function TopBar({
             </div>
           )}
         </div>
+
+        <a href="/app-next/" aria-label={lang === 'ar' ? 'العودة إلى البوابة الرئيسية' : 'Back to main portal'}
+          className="hidden shrink-0 items-center gap-2 md:flex" data-portal-link="true">
+          <span className="h-8 w-9 place-items-center rounded-lg bg-gradient-to-br from-gold to-amber-500 text-[10px] font-black tracking-tight text-ink" translate="no">AZ</span>
+          <span>
+            <h1 className="text-[11px] font-bold text-gold" translate="no">{t('app.title')}</h1>
+            <p className="text-[8px] text-slate-500">{priceText}</p>
+          </span>
+        </a>
+
+        <select aria-label="symbol" value={symbol} onChange={(e) => onSymbol(e.target.value)} className={selectClass} translate="no">
+          {symbolKeys.map((key) => <option key={key} value={key}>{meta[key]?.code || key.toUpperCase()}</option>)}
+        </select>
+        {price > 0 && (
+          <div className="flex shrink-0 flex-col leading-none" translate="no" data-top-price={price} data-top-change={change24h}>
+            <span className="text-[10px] font-semibold text-slate-100">{priceText}</span>
+            <span title="24h" className={`text-[9px] ${change24h >= 0 ? 'text-green-400' : 'text-red-400'}`}>{changeText}</span>
+          </div>
+        )}
+        {user && (
+          <div
+            data-auth-user={user.username}
+            data-auth-role={user.role}
+            translate="no"
+            className="hidden shrink-0 items-center gap-1 rounded-full border border-gold/40 bg-gold/10 px-2 py-0.5 text-[9px] xl:flex"
+          >
+            <span className="font-semibold text-gold">{user.username}</span>
+            <span className="text-slate-400">{user.role}</span>
+          </div>
+        )}
+        <span className="hidden text-[9px] text-slate-500 lg:inline" translate="no">{symbolCode}</span>
+
+        <select aria-label="timeframe" value={frame} onChange={(e) => onFrame(e.target.value)} className={`${selectClass} w-20`} translate="no">
+          {FRAMES.map((f) => <option key={f} value={f}>{f}</option>)}
+        </select>
+        <div className="hidden shrink-0 items-center gap-0.5 lg:flex" data-tf-segmented translate="no">
+          {['15m', '1h', '4h', '1D', '1W'].map((seed) => (
+            <button
+              key={seed}
+              type="button"
+              data-tf-button="true"
+              data-tf-frame={seed}
+              aria-pressed={frame.toLowerCase() === seed.toLowerCase()}
+              onClick={() => onFrame(seed)}
+              className={`h-7 min-h-7 rounded-md border px-1.5 text-[9px] transition ${frame.toLowerCase() === seed.toLowerCase() ? 'border-gold/60 bg-gold/10 text-gold' : 'border-line bg-slate-800/60 text-slate-500 hover:border-gold/50'}`}
+            >
+              {seed}
+            </button>
+          ))}
+        </div>
+
+        {visibility.presets && (
+          <select aria-label="preset" value={template} onChange={(e) => onTemplate(e.target.value)} className={`${selectClass} hidden max-w-[118px] md:block`} translate="no">
+            {PRESET_IDS.map((id) => <option key={id} value={id}>{id}</option>)}
+          </select>
+        )}
+
+        <span className="h-6 w-px shrink-0 bg-line" />
+
+        {visibility.gplLines && (
+          <div className="hidden shrink-0 items-center gap-0.5 md:flex" data-control="gplLines">
+            <ToolButton glyph="🪐" label={t('tool.gpl')} active={layers.gpl} open={activeTool === 'gplLines'} onClick={() => onToggleCore('gplLines')} />
+            <button onClick={(e) => { e.stopPropagation(); onOpenCoreSettings('gplLines'); }} aria-label={`${t('tool.gpl')} ⚙️`} title={t('flow.settings')} data-settings="gplLines" translate="no" className={gearClass}>⚙️</button>
+          </div>
+        )}
+        {visibility.smc && (
+          <div className="hidden shrink-0 items-center gap-0.5 md:flex" data-control="smc">
+            <ToolButton glyph="📊" label={t('tool.smc')} active={layers.structure || layers.orderBlocks || layers.fvg || layers.equal || layers.strength} open={activeTool === 'smc'} onClick={() => onToggleCore('smc')} />
+            <button onClick={(e) => { e.stopPropagation(); onOpenCoreSettings('smc'); }} aria-label={`${t('tool.smc')} ⚙️`} title={t('flow.settings')} data-settings="smc" translate="no" className={gearClass}>⚙️</button>
+          </div>
+        )}
+        {visibility.gann && (
+          <div className="hidden shrink-0 items-center gap-0.5 md:flex" data-control="gann">
+            <ToolButton glyph="📐" label={t('tool.gann')} active={toolsActive.gann} open={activeTool === 'gann'} onClick={() => onToggleCore('gann')} />
+            <button onClick={(e) => { e.stopPropagation(); onOpenCoreSettings('gann'); }} aria-label={`${t('tool.gann')} ⚙️`} title={t('flow.settings')} data-settings="gann" translate="no" className={gearClass}>⚙️</button>
+          </div>
+        )}
+        {visibility.solarTiming && (
+          <div className="hidden shrink-0 items-center gap-0.5 md:flex" data-control="solarTiming">
+            <ToolButton glyph="☉" label={t('tool.solar')} active={layers.gpl} open={activeTool === 'solarTiming'} onClick={() => onToggleCore('solarTiming')} />
+            <button onClick={(e) => { e.stopPropagation(); onOpenCoreSettings('solarTiming'); }} aria-label={`${t('tool.solar')} ⚙️`} title={t('flow.settings')} data-settings="solarTiming" translate="no" className={gearClass}>⚙️</button>
+          </div>
+        )}
+        <button
+          onClick={() => onAutoScan?.()}
+          aria-label={lang === 'en' ? 'Auto-Scan Pro' : 'الماسح الذكي'}
+          title={lang === 'en' ? 'Auto-Scan Pro' : 'الماسح الذكي'}
+          data-control="autoScan"
+          data-autoscan="true"
+          translate="no"
+          className={`hidden min-h-9 min-w-9 shrink-0 items-center justify-center gap-1 rounded-lg border px-2 text-[10px] transition md:flex ${autoScanActive ? 'border-purple-400 bg-purple-500/25 text-purple-100 shadow-[0_0_14px_rgba(168,85,247,.45)]' : 'border-line bg-slate-800/60 text-slate-500'}`}
+        >
+          <span translate="no">🔍</span>
+          <span className="hidden xl:inline">{lang === 'en' ? 'Auto-Scan Pro' : 'الماسح الذكي'}</span>
+          {autoScanActive && <span className="text-[8px] text-gold" translate="no">●</span>}
+        </button>
+        <div className="hidden shrink-0 items-center gap-0.5 md:flex" data-advanced="aiComplete">
+          <ToolButton
+            controlId="aiComplete"
+            glyph="🤖"
+            label={t('tool.aiComplete')}
+            active={Boolean(toolsActive.aiComplete)}
+            open={activeTool === 'aiComplete'}
+            onClick={() => onToggleAdvanced('aiComplete')}
+          />
+          <button onClick={(e) => { e.stopPropagation(); onOpenAdvancedSettings('aiComplete'); }} aria-label={`${t('tool.aiComplete')} ⚙️`} title={t('flow.settings')} data-settings="aiComplete" translate="no" className={gearClass}>⚙️</button>
+        </div>
+        {visibility.sniper && (
+          <div className="hidden shrink-0 items-center gap-0.5 md:flex" data-flow="sniper" data-control="sniper">
+            <ToolButton glyph="🎯" label={t('tool.sniper')} active={orderFlow.sniper} open={activeTool === 'sniper'} onClick={() => onToggleFlow('sniper')} />
+          </div>
+        )}
+        {visibility.profile && (
+          <div className="hidden shrink-0 items-center gap-0.5 md:flex" data-flow="profile" data-control="profile">
+            <ToolButton glyph="📊" label={t('tool.profile')} active={orderFlow.profile.enabled} open={activeTool === 'profile'} onClick={() => onToggleFlow('profile')} />
+            <button onClick={(e) => { e.stopPropagation(); onOpenFlowSettings('profile'); }} aria-label={`${t('tool.profile')} ⚙️`} title={t('flow.settings')} data-settings="profile" translate="no" className={gearClass}>⚙️</button>
+          </div>
+        )}
+        {visibility.delta && (
+          <div className="hidden shrink-0 items-center gap-0.5 md:flex" data-flow="delta" data-control="delta">
+            <ToolButton glyph="⚖️" label={t('tool.delta')} active={orderFlow.delta.enabled} open={activeTool === 'delta'} onClick={() => onToggleFlow('delta')} />
+            <button onClick={(e) => { e.stopPropagation(); onOpenFlowSettings('delta'); }} aria-label={`${t('tool.delta')} ⚙️`} title={t('flow.settings')} data-settings="delta" translate="no" className={gearClass}>⚙️</button>
+          </div>
+        )}
+        {visibility.sweep && (
+          <div className="hidden shrink-0 items-center gap-0.5 md:flex" data-flow="sweep" data-control="sweep">
+            <ToolButton glyph="⚡" label={t('tool.sweep')} active={orderFlow.sweep.enabled} open={activeTool === 'sweep'} onClick={() => onToggleFlow('sweep')} />
+            <button onClick={(e) => { e.stopPropagation(); onOpenFlowSettings('sweep'); }} aria-label={`${t('tool.sweep')} ⚙️`} title={t('flow.settings')} data-settings="sweep" translate="no" className={gearClass}>⚙️</button>
+          </div>
+        )}
+        {visibility.replay && (
+          <div className="hidden shrink-0 items-center gap-0.5 md:flex" data-flow="replay" data-control="replay">
+            <ToolButton glyph="⏪" label={t('tool.replay')} active={orderFlow.replay.enabled} open={activeTool === 'replay'} onClick={() => onToggleFlow('replay')} />
+          </div>
+        )}
+        <div className="hidden shrink-0 items-center gap-0.5 md:flex" data-advanced="ai">
+          <ToolButton
+            controlId="ai"
+            glyph="🧠"
+            label={t('tool.ai')}
+            active={Boolean(toolsActive.ai)}
+            open={activeTool === 'ai'}
+            onClick={onOpenAi}
+          />
+        </div>
+        {visibility.fullScreen && (
+          <button onClick={onFullScreen} aria-label={t('tool.fullscreen')} title={t('tool.fullscreen')} translate="no" className="hidden min-h-9 min-w-9 shrink-0 items-center justify-center rounded-lg border border-line bg-slate-800/60 px-2 text-xs text-slate-400 hover:border-gold md:flex">⛶</button>
+        )}
+
+        
+        {modeToggle && <div className="ml-auto flex shrink-0 md:hidden">{modeToggle}</div>}
+      
       </div>
     </header>
   );

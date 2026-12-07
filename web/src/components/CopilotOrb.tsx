@@ -133,6 +133,19 @@ export default function CopilotOrb() {
     window.addEventListener('az:live-signal', onLive);
     return () => window.removeEventListener('az:live-signal', onLive);
   }, []);
+
+  useEffect(() => {
+    const onOpenTool = (event: Event) => {
+      const detail = String((event as CustomEvent<string>).detail || '');
+      const valid: ToolId[] = ['chat', 'web', 'scan', 'risk', 'info', 'explain', 'studio', 'providers', 'social', 'share', 'admin'];
+      if (!valid.includes(detail as ToolId)) return;
+      setTool(detail as ToolId);
+      setHasInfo(false);
+      setOpen(true);
+    };
+    window.addEventListener('az:open-tool', onOpenTool);
+    return () => window.removeEventListener('az:open-tool', onOpenTool);
+  }, []);
   const [byok, setByok] = useState<Partial<Record<ProviderId, string>>>({});
   const [cfAccountId, setCfAccountId] = useState('');
   const [proxyEndpoint, setProxyEndpoint] = useState('');

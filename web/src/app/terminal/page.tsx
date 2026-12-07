@@ -1186,7 +1186,32 @@ export default function Page() {
               onAutoScan={runAutoScanPro} autoScanActive={Boolean(autoScan)}
               onTrackPivot={onTrackPivot} onMorningBrief={onMorningBrief} onAlerts={onAlerts}
               onIslamic={onIslamic} onExport={onExport} onBackup={onBackup}
-              alertsEnabled={alertsEnabled} islamicMode={islamicMode} t={t}
+              alertsEnabled={alertsEnabled} islamicMode={islamicMode}
+              modeToggle={(
+                <div className="flex items-center gap-0.5 rounded-full border border-gold/30 bg-panel/80 p-0.5" role="tablist" aria-label="Chart mode" data-mode-compact="true">
+                  <button
+                    type="button"
+                    data-mode="pro"
+                    aria-pressed={proMode && !juliusVip}
+                    aria-label={lang === 'en' ? 'Advanced Pro' : 'الوضع المتقدم Pro'}
+                    onClick={() => applyProMode(true)}
+                    className={`min-h-8 rounded-full px-2.5 text-[10px] font-bold ${proMode && !juliusVip ? 'bg-gold/15 text-gold shadow-[inset_0_0_0_1px_rgba(255,179,0,.55)]' : 'text-slate-400'}`}
+                  >
+                    ⚙ Pro
+                  </button>
+                  <button
+                    type="button"
+                    data-mode="vip"
+                    aria-pressed={juliusVip}
+                    aria-label="خوليو في آي بي Julio VIP"
+                    onClick={applyJuliusVip}
+                    className={`min-h-8 rounded-full px-2.5 text-[10px] font-bold ${juliusVip ? 'bg-gold/15 text-gold shadow-[inset_0_0_0_1px_rgba(255,179,0,.55)]' : 'text-slate-400'}`}
+                  >
+                    ✦ VIP
+                  </button>
+                </div>
+              )}
+              t={t}
             />
 
             <main className="four-d-chart-stage flex min-h-0 flex-col gap-0 p-0 md:p-3">

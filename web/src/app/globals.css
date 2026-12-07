@@ -2802,6 +2802,9 @@ body { background: var(--obsidian); }
   .copilot-tool { min-width: 78px; flex: 0 0 auto; }
 }
 .copilot-row { display: flex; gap: 6px; align-items: stretch; }
+@media (max-width: 767px) {
+  .mode-switch { display: none !important; }
+}
 .copilot-hub { background: rgba(15, 18, 28, .92); }
 .copilot-row input { flex: 1; min-width: 0; }
 .copilot-row button { flex: 0 0 auto; }
