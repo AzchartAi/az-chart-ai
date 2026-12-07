@@ -1117,6 +1117,7 @@ export default function Page() {
             />
 
             <main className="four-d-chart-stage flex min-h-0 flex-col gap-0 p-0 md:p-3">
+              <div className="mobile-top-frame">
               <div className="mode-switch" data-mode-switch="true" role="tablist" aria-label="Chart mode">
                 <button type="button" data-mode="simple" aria-pressed={!proMode && !juliusVip} onClick={() => applyProMode(false)}>
                   الوضع المبسط · Simple 1-Click
@@ -1129,6 +1130,7 @@ export default function Page() {
                 </button>
               </div>
               <SchoolSelector active={selectedSchools} onToggle={applySchool} onToggleAll={applyAllSchools} t={t} />
+              </div>
               <aside className="hidden" data-sidebar="left">
                 <div className="sticky top-14 rounded-xl border border-line bg-panel p-2">
                   <h2 className="mb-2 px-1 text-[10px] font-bold text-gold">{t('nav.strategiesPanel')}</h2>
@@ -1315,40 +1317,49 @@ export default function Page() {
         const deck = (
           <div className="pointer-events-none fixed inset-x-0 bottom-0 z-40 md:hidden" data-mobile-deck="true" data-wheel-dock="true" dir="ltr">
             <div className="mobile-deck-square pointer-events-auto mx-2 mb-1 rounded-2xl border border-gold/35 bg-panel/95 p-2 shadow-2xl backdrop-blur">
-              <div className="flex items-start gap-2">
+              <div className="flex items-center gap-2">
                 <WheelPicker symbol={symbol} frame={frame} meta={meta} onSymbol={setSymbol} onFrame={setFrame} />
-                <div className="flex flex-1 flex-col gap-1.5">
+                <div className="grid flex-1 grid-cols-2 gap-1.5" data-deck-buttons="true">
+                  {([
+                    ['trade', '▥', t('nav.chart')],
+                    ['strategies', '⚙', t('nav.strategies')],
+                    ['analysis', '✦', t('nav.analysis')],
+                    ['lists', '★', t('nav.watchlists')],
+                  ] as const).map(([id, icon, label]) => (
+                    <button
+                      key={id}
+                      type="button"
+                      data-deck-btn={id}
+                      aria-pressed={dockTab === id}
+                      onClick={() => {
+                        if (id === 'trade') {
+                          setDockTab('trade');
+                          setActiveTab('chart');
+                          window.scrollTo({ top: 0, behavior: 'smooth' });
+                        } else if (id === 'strategies') navigate('strategies');
+                        else if (id === 'analysis') navigate('analysis');
+                        else navigate('watchlists');
+                      }}
+                      className={`flex min-h-11 items-center justify-center gap-1 rounded-xl border px-1.5 py-2 text-[10px] font-bold ${dockTab === id ? 'border-gold bg-gold/20 text-gold' : 'border-line bg-card/80 text-slate-300'}`}
+                    >
+                      <span aria-hidden="true">{icon}</span>
+                      <span>{label}</span>
+                    </button>
+                  ))}
+                </div>
+                <div className="flex w-[92px] flex-col gap-1.5">
                   <div className="flex h-[52px] items-center justify-end pr-1" data-deck-orb-slot="true">
                     <span className="text-[8px] tracking-widest text-slate-500" translate="no">AZ AI</span>
                   </div>
-                  <div className="grid grid-cols-2 gap-1.5" data-deck-buttons="true">
-                    {([
-                      ['trade', '▥', t('nav.chart')],
-                      ['strategies', '⚙', t('nav.strategies')],
-                      ['analysis', '✦', t('nav.analysis')],
-                      ['lists', '★', t('nav.watchlists')],
-                    ] as const).map(([id, icon, label]) => (
-                      <button
-                        key={id}
-                        type="button"
-                        data-deck-btn={id}
-                        aria-pressed={dockTab === id}
-                        onClick={() => {
-                          if (id === 'trade') {
-                            setDockTab('trade');
-                            setActiveTab('chart');
-                            window.scrollTo({ top: 0, behavior: 'smooth' });
-                          } else if (id === 'strategies') navigate('strategies');
-                          else if (id === 'analysis') navigate('analysis');
-                          else navigate('watchlists');
-                        }}
-                        className={`flex min-h-11 items-center justify-center gap-1 rounded-xl border px-1.5 py-2 text-[10px] font-bold ${dockTab === id ? 'border-gold bg-gold/20 text-gold' : 'border-line bg-card/80 text-slate-300'}`}
-                      >
-                        <span aria-hidden="true">{icon}</span>
-                        <span>{label}</span>
-                      </button>
-                    ))}
-                  </div>
+                  <button
+                    type="button"
+                    data-deck-btn="home"
+                    onClick={() => { window.location.assign('/app-next/'); }}
+                    className="flex min-h-11 items-center justify-center gap-1 rounded-xl border border-line bg-card/80 px-1.5 py-2 text-[10px] font-bold text-slate-300"
+                  >
+                    <span aria-hidden="true">⌂</span>
+                    <span>{lang === 'en' ? 'Home' : 'الرئيسية'}</span>
+                  </button>
                 </div>
               </div>
             </div>

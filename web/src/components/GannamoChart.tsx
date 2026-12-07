@@ -561,7 +561,7 @@ export default function GannamoChart({
   }, []);
 
   const loadOlder = useCallback(async (range: { from: number; to: number }) => {
-    if (fitAllRef.current) { fitAllRef.current = false; return; }
+    if (fitAllRef.current) return;
     if (olderLoadingRef.current || !barsRef.current.length || !canUseRest(symbol) || range.from >= 20) return;
     const oldest = barsRef.current[0].ts;
     const savedLogical = chartRef.current?.timeScale().getVisibleLogicalRange();
@@ -2372,26 +2372,36 @@ export default function GannamoChart({
       <div className="pointer-events-none absolute bottom-2 left-2 z-20 rounded-md border border-line bg-panel/80 px-2 py-1 text-[10px] text-slate-400" translate="no">
         {status}
       </div>
-      <div className="absolute bottom-10 right-2 z-20 flex flex-col gap-1">
+      <div className="absolute left-2 top-2 z-20 flex flex-col gap-1">
         <button
           type="button"
           data-zoom="all"
           aria-label="Fit all loaded candles"
           title="الكل — من أول شمعة"
-          onClick={() => {
+          onClick={async () => {
             try {
               const ts = chartRef.current?.timeScale();
               if (!ts) return;
               fitAllRef.current = true;
               const widthPx = boxRef.current?.clientWidth ?? 390;
-              const spacing = Math.max(0.05, (widthPx - 70) / Math.max(1, cleanBars.length));
-              ts.applyOptions({ barSpacing: spacing, minBarSpacing: 0.05 });
-              const range = { from: -5, to: Math.max(0, cleanBars.length - 1) };
-              ts.setVisibleLogicalRange(range);
+              const count = Math.max(1, cleanBars.length);
+              let spacing = Math.max(0.01, (widthPx - 70) / count);
+              const range = { from: -5, to: Math.max(0, count - 1) };
+              for (let attempt = 0; attempt < 3; attempt++) {
+                ts.applyOptions({ minBarSpacing: 0.01, rightOffset: 0 });
+                ts.applyOptions({ barSpacing: spacing });
+                ts.setVisibleLogicalRange(range);
+                await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+                const vis = ts.getVisibleLogicalRange();
+                if (!vis || vis.from <= 0) break;
+                const scale = (vis.to - vis.from) / (range.to - range.from);
+                spacing = Math.max(0.01, spacing * scale * 0.95);
+              }
               visibleRef.current = range;
               setVisibleRange(range);
+              window.setTimeout(() => { fitAllRef.current = false; }, 400);
               requestAnimationFrame(() => drawRef.current());
-            } catch { /* keep current view */ }
+            } catch { fitAllRef.current = false; /* keep current view */ }
           }}
           className="flex h-8 min-w-8 items-center justify-center rounded-lg border border-line bg-panel/90 px-1 text-[8px] font-bold text-slate-200 hover:border-gold"
           translate="no"

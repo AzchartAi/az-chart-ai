@@ -5,7 +5,7 @@ import { ALL_TIMEFRAMES, type MarketMeta } from '@/lib/data';
 
 const FRAMES = [...ALL_TIMEFRAMES];
 const STEP = 360 / FRAMES.length;
-const RADIUS = 70;
+const RADIUS = 48;
 
 interface Props {
   symbol: string;

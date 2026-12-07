@@ -1415,17 +1415,27 @@ canvas { display: block; }
 
 /* Mobile: golden orb sits far-right above the fixed deck buttons. */
 @media (max-width: 767px) {
-  .copilot-orb { bottom: 112px !important; right: 20px !important; }
-  .copilot-hub { bottom: 172px !important; right: 12px !important; }
+  .copilot-orb { bottom: 80px !important; right: 16px !important; }
+  .copilot-hub { bottom: 140px !important; right: 12px !important; }
+}
+
+/* Mirror frame for the top controls (modes + schools), matching the bottom square. */
+.mobile-top-frame {
+  margin: 6px 8px 2px;
+  padding: 6px;
+  border: 1px solid rgba(245, 158, 11, .35);
+  border-radius: 14px;
+  background: rgba(15, 18, 28, .65);
+  backdrop-filter: blur(16px);
 }
 
 /* Light beam from the selected (top) frame down to the coin core. */
 .wheel-beam {
   position: absolute;
   left: calc(50% - 1.5px);
-  top: calc(50% - 70px);
+  top: calc(50% - 48px);
   width: 3px;
-  height: 70px;
+  height: 48px;
   z-index: 6;
   pointer-events: none;
   border-radius: 3px;
@@ -2355,9 +2365,9 @@ button[data-settings] em[data-settings-badge] {
 
 .rotary-dial {
   position: relative;
-  width: 160px;
-  height: 160px;
-  flex: 0 0 160px;
+  width: 120px;
+  height: 120px;
+  flex: 0 0 120px;
   border-radius: 50%;
   display: grid;
   place-items: center;
@@ -2397,8 +2407,8 @@ button[data-settings] em[data-settings-badge] {
 .coin-core {
   position: relative;
   z-index: 7;
-  width: 68px;
-  height: 68px;
+  width: 56px;
+  height: 56px;
   border-radius: 50%;
   border: 1px solid rgba(255, 237, 180, .7);
   color: #3b2205;
@@ -2412,7 +2422,7 @@ button[data-settings] em[data-settings-badge] {
 
 /* Vertical coin slot: previous coin peeks above, next coin below - only
    while choosing (dragging the core or after a tap). */
-.coin-slot { position: relative; z-index: 7; width: 68px; height: 68px; }
+.coin-slot { position: relative; z-index: 7; width: 56px; height: 56px; }
 .coin-peek {
   position: absolute;
   left: 50%;
@@ -2434,9 +2444,9 @@ button[data-settings] em[data-settings-badge] {
 .coin-peek-next2 { top: calc(100% + 30px); }
 .coin-slot.coin-dragging .coin-peek { transition: none; }
 .coin-core:active { transform: scale(.94); }
-.coin-glyph { font-size: 24px; font-weight: 900; line-height: 1; text-shadow: 0 1px 0 rgba(255,255,255,.45); }
+.coin-glyph { font-size: 20px; font-weight: 900; line-height: 1; text-shadow: 0 1px 0 rgba(255,255,255,.45); }
 .coin-core b { font-size: 10px; font-weight: 900; letter-spacing: .04em; line-height: 1.1; }
-.coin-core small { font-size: 16px; font-weight: 900; opacity: .95; line-height: 1; letter-spacing: .02em; }
+.coin-core small { font-size: 13px; font-weight: 900; opacity: .95; line-height: 1; letter-spacing: .02em; }
 
 .currency-selector {
   position: absolute;
