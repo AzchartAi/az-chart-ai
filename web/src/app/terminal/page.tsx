@@ -785,14 +785,14 @@ export default function Page() {
     if (tab === 'strategies') {
       setDockTab('strategies');
       setActiveTab('chart');
-      scrollDockIntoView();
+      /* floating sheet: no page scroll (chart stays fixed) */
       return;
     }
     if (tab === 'watchlists') {
       setDockTab('lists');
       setActiveTab('chart');
       setWatchlistOpen(false);
-      scrollDockIntoView();
+      /* floating sheet: no page scroll (chart stays fixed) */
       return;
     }
     if (tab === 'analysis') {
@@ -802,7 +802,7 @@ export default function Page() {
       }
       setDockTab('analysis');
       setActiveTab('chart');
-      scrollDockIntoView();
+      /* floating sheet: no page scroll (chart stays fixed) */
       return;
     }
     setDockTab('none');
@@ -1268,6 +1268,17 @@ export default function Page() {
           <>
             <div className="px-1 pb-1 md:px-3" data-school-performance-dock="true">
               <div ref={dockRef} className="mobile-home-frame" data-mobile-frame="true">
+                {dockTab !== 'none' && (
+                  <button
+                    type="button"
+                    data-sheet-close="true"
+                    aria-label={lang === 'en' ? 'Close panel' : 'إغلاق اللوحة'}
+                    onClick={() => setDockTab('none')}
+                    className="sheet-close-btn"
+                  >
+                    ✕
+                  </button>
+                )}
                 <div className={dockTab === 'trade' ? 'block' : 'hidden md:block'}>
                   <TradePlanPanel
                     plans={schoolAudit.members.length ? schoolAudit.members : schoolAudit.plans}
@@ -1467,7 +1478,7 @@ export default function Page() {
                       if (dockTab === 'trade') { setDockTab('none'); return; }
                       setDockTab('trade');
                       setActiveTab('chart');
-                      scrollDockIntoView();
+                      /* floating sheet: no page scroll (chart stays fixed) */
                     }}
                     className="absolute left-1/2 top-1/2 flex h-12 w-12 -translate-x-1/2 -translate-y-1/2 flex-col items-center justify-center rounded-full border border-gold/50 bg-panel/95 text-gold"
                   >
