@@ -1242,7 +1242,7 @@ export default function Page() {
                 </div>
 
                 <div className="flex items-center justify-between border-t border-line px-4 py-2 text-[10px] text-slate-500" dir="ltr">
-                  <span translate="no">{status}</span>
+                  <span translate="no">{networkError ? status : ''}</span>
                   <span className="flex items-center gap-2">
                     {networkError && (
                       <button onClick={retry} className="min-h-9 rounded-lg border border-gold/60 bg-gold/10 px-3 text-gold">

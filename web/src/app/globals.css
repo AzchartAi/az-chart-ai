@@ -2388,9 +2388,9 @@ button[data-settings] em[data-settings-badge] {
 .frame-orbit-chip {
   position: absolute;
   z-index: 5;
-  min-width: 30px;
-  min-height: 20px;
-  padding: 2px 4px;
+  min-width: 26px;
+  min-height: 18px;
+  padding: 2px 3px;
   border-radius: 20px;
   border: 1px solid rgba(148, 163, 184, .2);
   background: rgba(7, 12, 21, .9);
@@ -2406,7 +2406,7 @@ button[data-settings] em[data-settings-badge] {
   border-color: rgba(245, 192, 66, .8);
   background: rgba(245, 192, 66, .14);
   box-shadow: 0 0 14px rgba(245, 192, 66, .32);
-  transform: translate(-50%, -50%) scale(1.32);
+  transform: translate(-50%, -50%) scale(1.15);
 }
 
 .coin-core {
@@ -2805,7 +2805,15 @@ body { background: var(--obsidian); }
 @media (max-width: 767px) {
   .mode-switch { display: none !important; }
 }
-.copilot-hub { background: rgba(15, 18, 28, .92); }
+.copilot-hub { background: #0B0F1A !important; opacity: 1 !important; }
+.az-chat-thumb { display: block; width: 100%; max-width: 190px; border-radius: 10px; margin-bottom: 6px; border: 1px solid rgba(245,192,66,.3); }
+.az-chat-preview { display: flex; align-items: center; gap: 8px; margin-top: 8px; padding: 6px; border-radius: 10px; border: 1px solid rgba(245,192,66,.35); background: rgba(245,192,66,.07); font-size: 9px; color: #FDE68A; }
+.az-chat-preview img { width: 56px; height: 38px; object-fit: cover; border-radius: 7px; }
+.az-chat-preview button { margin-inline-start: auto; border: 1px solid rgba(148,163,184,.3); background: transparent; color: #CBD5E1; border-radius: 7px; min-width: 26px; min-height: 26px; cursor: pointer; }
+.az-chat-attach { flex: 0 0 auto; }
+.az-chat-attach span { display: grid; place-items: center; min-width: 36px; min-height: 36px; padding: 0; font-size: 15px; }
+.az-quick-prompts { flex-wrap: nowrap !important; overflow-x: auto; padding-bottom: 2px; }
+.az-quick-prompts button { flex: 0 0 auto; white-space: nowrap; }
 .copilot-row input { flex: 1; min-width: 0; }
 .copilot-row button { flex: 0 0 auto; }
 .az-skeleton {
@@ -2861,3 +2869,13 @@ body { background: var(--obsidian); }
 /* Motion backdrop: fixed ambient layer (was pushing the header below fold). */
 .motion-backdrop { position: fixed; inset: 0; z-index: 0; pointer-events: none; }
 .obsidian-root > main, .obsidian-root > footer { position: relative; z-index: 1; }
+
+/* ---------- Chart countdown + closed-sheet fill ---------- */
+.y-axis-countdown { position: absolute; top: 8px; right: 78px; z-index: 20; display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px; border-radius: 999px; border: 1px solid rgba(245,192,66,.4); background: rgba(8,10,16,.88); font-size: 9px; letter-spacing: .08em; color: #94A3B8; pointer-events: none; }
+.y-axis-countdown b { color: #FDE68A; font-size: 10px; }
+@media (max-width: 767px) {
+  .y-axis-countdown { right: 62px; }
+  .sheet-closed [data-split-pane="top"] { height: calc(100dvh - var(--bottom-dock-height, 148px) - 44px) !important; }
+  .sheet-closed [data-split-divider] { display: none !important; }
+  #chart-canvas { flex: 1 1 auto; min-height: 0; }
+}

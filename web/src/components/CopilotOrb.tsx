@@ -318,7 +318,7 @@ export default function CopilotOrb() {
 
   const [chatInput, setChatInput] = useState('');
   const [chatImage, setChatImage] = useState('');
-  const [chatMessages, setChatMessages] = useState<{ role: 'user' | 'az'; text: string }[]>([
+  const [chatMessages, setChatMessages] = useState<{ role: 'user' | 'az'; text: string; image?: string }[]>([
     { role: 'az', text: 'أهلاً بك في AZ AI Chat. اسأل عن أي أصل، مدرسة، إعداد، أو صورة شارت وسأحللها لك.' },
   ]);
 
@@ -336,18 +336,20 @@ export default function CopilotOrb() {
       `liquidity=${pick('data-liquidity-pools')}`,
       `winRate=${pick('data-school-winrate')}`,
       `journal=${JSON.stringify(journalStats(trades))}`,
-      liveSignal ? `liveDir=${liveSignal.direction} liveEntry=${fmt(liveSignal.entry)} liveSl=${fmt(liveSignal.sl)} liveTp1=${fmt(liveSignal.tp1)} liveTp2=${fmt(liveSignal.tp2)} liveTp3=${fmt(liveSignal.tp3)} liveWin=${liveSignal.winRate}% liveSchool=${liveSignal.school}` : '',
+      (liveSignal && liveSignal.symbol.toLowerCase() === symbol.toLowerCase() && liveSignal.frame === frame) ? `liveDir=${liveSignal.direction} liveEntry=${fmt(liveSignal.entry)} liveSl=${fmt(liveSignal.sl)} liveTp1=${fmt(liveSignal.tp1)} liveTp2=${fmt(liveSignal.tp2)} liveTp3=${fmt(liveSignal.tp3)} liveWin=${liveSignal.winRate}% liveSchool=${liveSignal.school}` : '',
       `risk=${card ? `entry ${fmt(card.entry)} sl ${fmt(card.sl)} tp1 ${fmt(card.tp1)} tp3 ${fmt(card.tp3)}` : ''}`,
     ].filter(Boolean).join(' · ');
   }, [symbol, frame, card, trades, liveSignal]);
 
   const askAZ = useCallback(async (preset?: string) => {
-    const question = (preset ?? chatInput).trim();
+    const attachedImage = chatImage || undefined;
+    const question = (preset ?? chatInput).trim() || (attachedImage ? 'حلل صورة الشارت المرفقة' : '');
     if (!question) return;
-    setChatMessages((messages) => [...messages, { role: 'user', text: question }]);
+    setChatMessages((messages) => [...messages, { role: 'user', text: question, image: attachedImage }]);
     setChatInput('');
+    setChatImage('');
     setBusy(true);
-    if (/ولّد|ولد|اصنع|صورة|image|generate/i.test(question)) {
+    if (!attachedImage && /ولّد|ولد|اصنع|صورة|image|generate/i.test(question)) {
       try {
         const url = await generateImage({
           prompt: question.replace(/^(ولّد|ولد|اصنع|ارسم)\s*(صورة|image)?\s*/i, '') || imagePrompt,
@@ -365,15 +367,16 @@ export default function CopilotOrb() {
       return;
     }
     const result = await runScan();
-    const effectiveResult = liveSignal ? {
-      direction: liveSignal.direction === 'long' ? 'صعود' : 'هبوط',
-      school: liveSignal.school,
-      confluence: liveSignal.winRate || 70,
-      entry: liveSignal.entry,
-      sl: liveSignal.sl,
-      tp1: liveSignal.tp1,
-      tp2: liveSignal.tp2,
-      tp3: liveSignal.tp3,
+    const matchedSignal = liveSignal && liveSignal.symbol.toLowerCase() === symbol.toLowerCase() && liveSignal.frame === frame ? liveSignal : null;
+    const effectiveResult = matchedSignal ? {
+      direction: matchedSignal.direction === 'long' ? 'صعود' : 'هبوط',
+      school: matchedSignal.school,
+      confluence: matchedSignal.winRate || 70,
+      entry: matchedSignal.entry,
+      sl: matchedSignal.sl,
+      tp1: matchedSignal.tp1,
+      tp2: matchedSignal.tp2,
+      tp3: matchedSignal.tp3,
     } : result;
     let answer: string;
     let providerLabel = 'local';
@@ -382,7 +385,7 @@ export default function CopilotOrb() {
       const reply = await askProviders({
         messages: [{
           role: 'user',
-          content: `${question}${context ? `\n\n[Chart context: ${context}]` : ''}${chatImage ? '\n\n[User attached a chart image]' : ''}`,
+          content: `${question}${context ? `\n\n[Chart context: ${context}]` : ''}${attachedImage ? '\n\n[User attached a chart image]' : ''}`,
         }],
         proxyEndpoint,
         byokKeys: byok,
@@ -391,14 +394,13 @@ export default function CopilotOrb() {
       answer = reply.text;
       providerLabel = `${reply.provider}:${reply.model}`;
     } catch {
-      answer = localDeterministicAnswer(question, effectiveResult, liveSignal?.symbol || symbol, liveSignal?.frame || frame);
+      answer = localDeterministicAnswer(question, effectiveResult, matchedSignal?.symbol || symbol, matchedSignal?.frame || frame);
       providerLabel = 'local:deterministic';
     }
     setProviderStatus(providerLabel);
     setChatMessages((messages) => [...messages, { role: 'az', text: answer }]);
-    setChatImage('');
     setBusy(false);
-  }, [chatInput, chatImage, imagePrompt, chartContext, runScan, symbol, frame, byok, cfAccountId, proxyEndpoint, isAdmin]);
+  }, [chatInput, chatImage, imagePrompt, chartContext, runScan, symbol, frame, byok, cfAccountId, proxyEndpoint, isAdmin, liveSignal]);
 
   const riskAmount = balance * Math.max(0, riskPct) / 100;
   const slDistancePct = card ? Math.abs(card.entry - card.sl) / Math.max(card.entry, 1) * 100 : 1.2;
@@ -564,12 +566,13 @@ export default function CopilotOrb() {
                 <div className="az-chat-log" data-az-chat-log="true">
                   {chatMessages.map((message, index) => (
                     <div key={index} className={message.role === 'user' ? 'az-chat-user' : 'az-chat-az'}>
+                      {message.image && <img className="az-chat-thumb" src={message.image} alt="صورة شارت مرفقة" data-chat-thumb="true" />}
                       {message.text}
                     </div>
                   ))}
                 </div>
                 <div className="az-quick-prompts" data-az-quick-prompts="true">
-                  {['حلل الشارت', 'قارن المدارس', 'النماذج النادرة', 'إحصائيات BTC', 'ما معنى R؟', 'إزاي بنحسب TP؟', 'ما معنى R/S؟', 'ولّد صورة بصمة ذهبية'].map((prompt) => (
+                  {['حلل الشارت', 'قارن المدارس', 'ما معنى R/S؟', 'إحصائيات BTC'].map((prompt) => (
                     <button
                       key={prompt}
                       type="button"
@@ -581,6 +584,21 @@ export default function CopilotOrb() {
                   ))}
                 </div>
                 <div className="copilot-row">
+                  <label className="az-chat-upload az-chat-attach" data-chat-upload="true" aria-label="إرفاق صورة شارت">
+                    <span aria-hidden="true">📎</span>
+                    <input
+                      type="file"
+                      accept="image/png,image/webp,image/jpeg"
+                      aria-label="إرفاق صورة شارت"
+                      onChange={(event) => {
+                        const file = event.target.files?.[0];
+                        if (!file) return;
+                        const reader = new FileReader();
+                        reader.onload = () => setChatImage(String(reader.result || ''));
+                        reader.readAsDataURL(file);
+                      }}
+                    />
+                  </label>
                   <input
                     aria-label="اسأل AZ"
                     value={chatInput}
@@ -588,26 +606,15 @@ export default function CopilotOrb() {
                     onKeyDown={(event) => { if (event.key === 'Enter') void askAZ(); }}
                     placeholder="اسأل عن BTC أو غان أو الأهداف..."
                   />
-                  <button type="button" onClick={() => void askAZ()} disabled={busy}>{busy ? '…' : 'ابحث'}</button>
+                  <button type="button" onClick={() => void askAZ()} disabled={busy}>{busy ? '…' : 'إرسال'}</button>
                 </div>
-                <label className="az-chat-upload" data-chat-upload="true">
-                  <span>📎 أرفق صورة شارت</span>
-                  <input
-                    type="file"
-                    accept="image/png,image/webp,image/jpeg"
-                    onChange={(event) => {
-                      const file = event.target.files?.[0];
-                      if (!file) return;
-                      const reader = new FileReader();
-                      reader.onload = () => {
-                        setChatImage(String(reader.result || ''));
-                        setChatMessages((messages) => [...messages, { role: 'user', text: `📎 ${file.name}` }]);
-                      };
-                      reader.readAsDataURL(file);
-                    }}
-                  />
-                </label>
-                {chatImage && <img className="az-generated-image" src={chatImage} alt="Attached chart" data-chat-image="true" />}
+                {chatImage && (
+                  <div className="az-chat-preview" data-chat-image-preview="true">
+                    <img src={chatImage} alt="معاينة الصورة المرفقة" data-chat-image="true" />
+                    <span>صورة مرفقة — ستُرسل مع رسالتك</span>
+                    <button type="button" aria-label="إزالة الصورة المرفقة" onClick={() => setChatImage('')}>✕</button>
+                  </div>
+                )}
                 {generatedImage && <img className="az-generated-image" src={generatedImage} alt="AZ generated preview" data-generated-image="true" />}
               </>
             )}

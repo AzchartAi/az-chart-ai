@@ -156,7 +156,11 @@ export function localDeterministicAnswer(question: string, card: { direction: st
   if (/rare|نادرة/.test(lower)) return 'RARE يعني إن النمط أو المستوى ظهر مرة لثلاث مرات بس في البيانات المحمّلة. ده observed مش نسبة فوز موثوقة.';
   if (/غان|gann|فلك|astro|زمن/.test(lower)) return `المدرسة المهيمنة حاليًا: ${card.school}. التقارب ${card.confluence}% — الخطوط الفلكية بتتحسب من الدرجة × وحدة السعر + دورات 360°.`;
   if (/smc|مال|سيولة|liquidity/.test(lower)) return `قراءة السيولة: ${card.direction} بتقارب ${card.confluence}%، دخول ${fmtValue(card.entry)}. ابحث عن تجمعات السيولة قبل TP1.`;
-  return `${symbol.toUpperCase()} · ${frame}: اتجاه ${card.direction} بتقارب ${card.confluence}% عبر ${card.school}. الدخول ${fmtValue(card.entry)} والوقف ${fmtValue(card.sl)}.`;
+  if (!/حلل|تحليل|اتجاه|إعداد|سعر|دخول|هدف|قارن|مدرسة|buy|sell|long|short|analysis|setup|trend|price/.test(lower)) {
+    return `ده سؤال عام، وإجابته المحلية محدودة. عن الشارت الحالي (${symbol.toUpperCase()} · ${frame}) أقدر أقول: الاتجاه ${card.direction} بتقارب ${card.confluence}% عبر ${card.school}، دخول ${fmtValue(card.entry)} ووقف ${fmtValue(card.sl)}. اسأل عن التحليل أو الهدف أو R/S لتفاصيل أدق.`;
+  }
+  const weak = card.confluence < 60 ? `لا يوجد إعداد قوي الآن — أعلى تقارب ${card.confluence}% فقط، فالتعليق التالي مرجعي لا تنفيذي. ` : '';
+  return `${weak}${symbol.toUpperCase()} · ${frame}: اتجاه ${card.direction} بتقارب ${card.confluence}% عبر ${card.school}. الدخول ${fmtValue(card.entry)} والوقف ${fmtValue(card.sl)}.`;
 }
 
 export function loadByokKeys(): Partial<Record<ProviderId, string>> {

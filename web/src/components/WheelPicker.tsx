@@ -257,7 +257,7 @@ export default function WheelPicker({ symbol, frame, meta, onSymbol, onFrame }: 
               translate="no"
               aria-label={`Frame ${item.toUpperCase()}`}
             >
-              {item.toUpperCase()}
+              {item === '1m' ? '1m' : item.toUpperCase()}
             </button>
           );
         })}
