@@ -16,6 +16,7 @@ interface Props {
  */
 export default function SchoolSelector({ active, onToggle, onToggleAll, t }: Props) {
   const allShown = active.includes('omni') || active.length >= SCHOOLS.length - 1;
+  const partial = !allShown && active.length > 0;
   return (
     <div
       className="school-selector no-scrollbar flex flex-nowrap gap-1.5 overflow-x-auto px-1 py-2 md:flex-wrap md:px-2"
@@ -24,15 +25,17 @@ export default function SchoolSelector({ active, onToggle, onToggleAll, t }: Pro
       data-school-selector="true"
       data-schools-active={active.join(',')}
       data-schools-all={allShown ? 'true' : 'false'}
+      data-schools-partial={partial ? 'true' : 'false'}
     >
       <button
         type="button"
         data-school="all"
         data-school-master="true"
         data-school-active={allShown ? 'true' : 'false'}
+        data-school-partial={partial ? 'true' : 'false'}
         onClick={onToggleAll}
-        className={`school-tab shrink-0 rounded-lg border px-2.5 py-1.5 text-[10px] font-bold transition ${allShown ? 'border-gold bg-gold/15 text-gold' : 'border-line text-slate-400 hover:border-gold/50'}`}
-        title={allShown ? 'Hide all schools' : 'Show all schools'}
+        className={`school-tab shrink-0 rounded-lg border px-2.5 py-1.5 text-[10px] font-bold transition ${allShown ? 'border-gold bg-gold/15 text-gold' : partial ? 'border-dashed border-gold/60 text-gold/80' : 'border-line text-slate-400 hover:border-gold/50'}`}
+        title={allShown ? 'Hide all schools' : partial ? 'Clear the partial school selection' : 'Show all schools'}
       >
         <span className="ml-1" translate="no">✧</span>
         <span translate="no">ALL</span>

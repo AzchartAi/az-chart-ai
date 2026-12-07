@@ -87,6 +87,95 @@ export function canUseRest(symbol: string): boolean {
   return !disabled && isBinanceLiveSymbol(symbol);
 }
 
+const MARKET_PROXY = (process.env.NEXT_PUBLIC_MARKET_PROXY_URL || '').replace(/\/$/, '');
+
+/** Spot/futures global assets routed to Yahoo Finance (free, via proxy when configured). */
+export const GLOBAL_YAHOO_SYMBOLS: Record<string, { symbol: string; label: string }> = {
+  gold: { symbol: 'GC=F', label: 'عقود الذهب الآجلة' },
+  silver: { symbol: 'SI=F', label: 'عقود الفضة الآجلة' },
+  us500: { symbol: '^GSPC', label: 'مؤشر S&P 500' },
+  nas100: { symbol: '^NDX', label: 'مؤشر Nasdaq 100' },
+  eurusd: { symbol: 'EURUSD=X', label: 'يورو/دولار' },
+  gbpusd: { symbol: 'GBPUSD=X', label: 'جنيه/دولار' },
+  usdjpy: { symbol: 'JPY=X', label: 'دولار/ين' },
+};
+
+const YAHOO_FRAME: Record<string, { interval: string; range: string; bucket?: number }> = {
+  '1m': { interval: '1m', range: '5d' },
+  '5m': { interval: '5m', range: '5d' },
+  '15m': { interval: '15m', range: '1mo' },
+  '30m': { interval: '30m', range: '1mo' },
+  '1h': { interval: '60m', range: '6mo' },
+  '2h': { interval: '60m', range: '6mo', bucket: 7200 },
+  '4h': { interval: '60m', range: '6mo', bucket: 14400 },
+  '6h': { interval: '60m', range: '6mo', bucket: 21600 },
+  '12h': { interval: '60m', range: '1y', bucket: 43200 },
+  '1D': { interval: '1d', range: '5y' },
+  '3D': { interval: '1d', range: '5y', bucket: 259200 },
+  '1W': { interval: '1wk', range: '10y' },
+  '1M': { interval: '1mo', range: 'max' },
+};
+
+function liveDisabled(): boolean {
+  return typeof window !== 'undefined'
+    && (window as unknown as { GHANNAMO_LIVE?: boolean }).GHANNAMO_LIVE === false;
+}
+
+function aggregateBars(bars: Bar[], bucketSec: number): Bar[] {
+  const out: Bar[] = [];
+  for (const bar of bars) {
+    const bucket = Math.floor(bar.ts / bucketSec) * bucketSec;
+    const last = out[out.length - 1];
+    if (!last || last.ts !== bucket) {
+      out.push({ t: new Date(bucket * 1000).toISOString().slice(0, 10), ts: bucket, o: bar.o, h: bar.h, l: bar.l, c: bar.c, v: bar.v });
+    } else {
+      last.h = Math.max(last.h, bar.h);
+      last.l = Math.min(last.l, bar.l);
+      last.c = bar.c;
+      last.v += bar.v;
+    }
+  }
+  return out;
+}
+
+async function fetchYahooBars(symbol: string, frame: string): Promise<Bar[]> {
+  const cfg = GLOBAL_YAHOO_SYMBOLS[symbol];
+  const spec = YAHOO_FRAME[frame] || YAHOO_FRAME['1h'];
+  if (!cfg || !spec) return [];
+  const urls = [
+    MARKET_PROXY ? `${MARKET_PROXY}/market/yahoo?symbol=${encodeURIComponent(cfg.symbol)}&interval=${spec.interval}&range=${spec.range}` : null,
+    `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(cfg.symbol)}?range=${spec.range}&interval=${spec.interval}`,
+  ].filter((u): u is string => Boolean(u));
+  for (const url of urls) {
+    try {
+      const res = await fetch(url, { cache: 'no-store' });
+      if (!res.ok) throw new Error(`${res.status}`);
+      const data = await res.json();
+      let rows: { ts: number; o: number; h: number; l: number; c: number; v: number }[] = [];
+      if (Array.isArray(data?.bars)) {
+        rows = data.bars;
+      } else {
+        const result = data?.chart?.result?.[0];
+        const quote = result?.indicators?.quote?.[0] || {};
+        const stamps: number[] = Array.isArray(result?.timestamp) ? result.timestamp : [];
+        rows = stamps.map((ts: number, i: number) => ({
+          ts: Math.floor(Number(ts)),
+          o: Number(quote.open?.[i]), h: Number(quote.high?.[i]), l: Number(quote.l?.[i] ?? quote.low?.[i]), c: Number(quote.close?.[i]), v: Number(quote.volume?.[i] ?? 0),
+        }));
+      }
+      const clean = rows
+        .filter((b) => Number.isFinite(b.ts) && Number.isFinite(b.o) && Number.isFinite(b.h) && Number.isFinite(b.l) && Number.isFinite(b.c))
+        .sort((a, b) => a.ts - b.ts)
+        .filter((b, i, arr) => i === 0 || b.ts !== arr[i - 1].ts)
+        .map((b) => ({ t: new Date(b.ts * 1000).toISOString().slice(0, 10), ts: b.ts, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v || 0 }));
+      if (clean.length >= 20) return spec.bucket ? aggregateBars(clean, spec.bucket) : clean;
+    } catch {
+      // Try next URL / caller falls back to local bars.
+    }
+  }
+  return [];
+}
+
 export async function fetchOlderBars(symbol: string, frame: string, endTime: number, limit = 1000): Promise<Bar[]> {
   if (!canUseRest(symbol)) return [];
   const code = `${symbol.toUpperCase()}USDT`;
@@ -151,6 +240,24 @@ export async function loadBars(symbol: string, frame: string, daily: DailyMap): 
       } else {
         fallback = { bars: list, source: `${label} · يومي (بديل)` };
       }
+    }
+
+    // Global spot/futures assets (gold, silver, indices, major FX): route to
+    // Yahoo Finance live bars when live mode is on; honest local fallback otherwise.
+    if (GLOBAL_YAHOO_SYMBOLS[symbol] && !liveDisabled()) {
+      try {
+        const yahooBars = await fetchYahooBars(symbol, frame);
+        if (yahooBars.length >= 20) {
+          return { bars: yahooBars, source: `Yahoo Finance · ${GLOBAL_YAHOO_SYMBOLS[symbol].label} · ${frame}` };
+        }
+      } catch { /* fall through to the labelled local fallback */ }
+      if (symbol === 'gold') {
+        try {
+          const paxg = await fetchBinanceKlines('PAXGUSDT', TIMEFRAME_INTERVAL[frame] || '4h', 1000);
+          if (paxg.length >= 20) return { bars: paxg, source: `Binance · PAXG مربوط بالذهب · ${frame}` };
+        } catch { /* fall through to local fallback */ }
+      }
+      return { ...fallback, source: `${label} · بيانات محلية بديلة · ${frame}` };
     }
 
     // Indicative assets (gold/silver/indices) are static fixtures: no REST or socket traffic.

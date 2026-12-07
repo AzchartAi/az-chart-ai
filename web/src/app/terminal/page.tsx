@@ -84,6 +84,17 @@ const LAYER_SCHOOL: Record<keyof StrategyLayers, SchoolKey> = {
   smt: 'SMC', powerOfThree: 'SMC', unicorn: 'SMC',
 };
 
+/** Reverse of LAYER_SCHOOL values: manually enabling a layer activates its owning school. */
+const SCHOOL_KEY_TO_ID: Partial<Record<SchoolKey, SchoolId>> = {
+  'Gann/Astro': 'gann',
+  SMC: 'smc',
+  Elliott: 'elliott',
+  Harmonics: 'harmonics',
+  'Price Action': 'priceAction',
+  'Quant / Algo': 'quant',
+  'Volume Profile': 'volume',
+};
+
 const CONTROL_SCHOOL: Partial<Record<ControlId, SchoolKey>> = {
   gplLines: 'Gann/Astro', gann: 'Gann/Astro', solarTiming: 'Gann/Astro',
   smc: 'SMC', liquidity: 'SMC', manipulation: 'SMC',
@@ -412,10 +423,35 @@ export default function Page() {
 
   const toggleLang = useCallback(() => setLang((l) => l === 'ar' ? 'en' : 'ar'), []);
 
+  // School selection is the source of truth for layers: enabling a layer
+  // activates its owning school (union applied) and reports it handled.
+  const activateOwnerForLayer = useCallback((layer: keyof StrategyLayers): boolean => {
+    const ownerId = SCHOOL_KEY_TO_ID[LAYER_SCHOOL[layer]];
+    if (!ownerId || selectedSchools.includes('omni') || selectedSchools.includes(ownerId)) return false;
+    const next = [...selectedSchools.filter((s) => s !== 'omni'), ownerId];
+    setSelectedSchools(next);
+    recordSchoolActivation(toAnalyticsKey(ownerId));
+    setLayers(unionLayers(next));
+    const flow = unionFlow(next);
+    setOrderFlow((c) => ({
+      ...c,
+      sniper: flow.sniper,
+      profile: { ...c.profile, enabled: flow.profile },
+      delta: { ...c.delta, enabled: flow.delta },
+      replay: { ...c.replay, enabled: flow.replay },
+    }));
+    setInstitutional((c) => ({ ...c, enabled: unionInstitutional(next) }));
+    return true;
+  }, [selectedSchools]);
+
   const toggleLayer = useCallback((layer: keyof StrategyLayers) => {
-    if (!layers[layer]) recordSchoolActivation(LAYER_SCHOOL[layer]);
+    const turningOn = !layers[layer];
+    if (turningOn) {
+      recordSchoolActivation(LAYER_SCHOOL[layer]);
+      if (activateOwnerForLayer(layer)) return;
+    }
     setLayers((current) => ({ ...current, [layer]: !current[layer] }));
-  }, [layers]);
+  }, [layers, activateOwnerForLayer]);
 
   const beginGannPicker = useCallback((kind: 'sq9' | 'fan') => {
     setGannPicker(kind);
@@ -502,9 +538,15 @@ export default function Page() {
   }, []);
 
   const toggleControl = useCallback((id: ControlId) => {
-    if (!controlIsOn(id, layers, gannCfg, advanced, orderFlow, institutional)) {
+    const turningOn = !controlIsOn(id, layers, gannCfg, advanced, orderFlow, institutional);
+    if (turningOn) {
       const school = CONTROL_SCHOOL[id];
       if (school) recordSchoolActivation(school);
+      const layerForControl = id === 'gplLines' ? 'gpl'
+        : id === 'smc' ? 'structure'
+        : (id === 'elliott' || id === 'harmonic' || id === 'liquidity' || id === 'manipulation') ? id
+        : (id in LAYER_SCHOOL ? id : null);
+      if (layerForControl && activateOwnerForLayer(layerForControl as keyof StrategyLayers)) return;
     }
     if (id === 'sniper' || id === 'profile' || id === 'delta' || id === 'sweep' || id === 'replay') {
       if (id === 'replay') setActiveTab('chart');
@@ -546,7 +588,7 @@ export default function Page() {
     }
     const layer = id as keyof StrategyLayers;
     setLayers((c) => ({ ...c, [layer]: !c[layer] }));
-  }, [toggleFlow, layers, gannCfg, advanced, institutional, orderFlow, aiOpen]);
+  }, [toggleFlow, layers, gannCfg, advanced, institutional, orderFlow, aiOpen, activateOwnerForLayer]);
 
   const doOpenSettings = useCallback((id: ControlId, fromHub = false) => {
     const target = CONTROL_SETTINGS[id];
@@ -563,7 +605,8 @@ export default function Page() {
     setModal(null);
     setAiOpen(false);
     setSettingsFromHub(false);
-    setActiveTab('strategies');
+    setDockTab('strategies');
+    setActiveTab('chart');
   }, []);
 
   /** Simple = beginner view (no advanced power overlays). Pro = full workspace. */
@@ -1119,9 +1162,6 @@ export default function Page() {
             <main className="four-d-chart-stage flex min-h-0 flex-col gap-0 p-0 md:p-3">
               <div className="mobile-top-frame">
               <div className="mode-switch" data-mode-switch="true" role="tablist" aria-label="Chart mode">
-                <button type="button" data-mode="simple" aria-pressed={!proMode && !juliusVip} onClick={() => applyProMode(false)}>
-                  الوضع المبسط · Simple 1-Click
-                </button>
                 <button type="button" data-mode="pro" aria-pressed={proMode && !juliusVip} onClick={() => applyProMode(true)}>
                   الوضع المتقدم · Advanced Pro
                 </button>

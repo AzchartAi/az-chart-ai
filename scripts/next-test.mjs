@@ -17,7 +17,7 @@ const result = {};
 result.title = await page.title();
 result.notranslate = await page.locator('html').getAttribute('translate');
 const bodyText = await page.locator('body').innerText();
-result.hasArabicNav = bodyText.includes('الوضع المبسط');
+result.hasArabicNav = bodyText.includes('الوضع المتقدم');
 result.forbiddenText = ['Institutional rules', 'OFF = visible', '60fps', 'اضغط رسم ذكي', 'Charting Library requires', 'native drawing tools'].filter((s) => bodyText.includes(s));
 result.tvProGone = !bodyText.includes('📈') && !bodyText.includes('🔒');
 
@@ -319,7 +319,7 @@ await page.locator('header button:has-text("تغيير اللغة")').click();
 result.englishNav = (await page.locator('body').innerText()).includes('Chart');
 await page.locator('header button[aria-label="More"]').click();
 await page.locator('header button:has-text("Switch language")').click();
-result.arabicRestored = (await page.locator('body').innerText()).includes('الوضع المبسط');
+result.arabicRestored = (await page.locator('body').innerText()).includes('الوضع المتقدم');
 
 await page.setViewportSize({ width: 390, height: 844 });
 await page.waitForTimeout(1200);

@@ -64,7 +64,7 @@ const FALLBACK = ['cloudflare', 'groq', 'openrouter', 'requesty', 'gemini'];
 function cors() {
   return {
     'Access-Control-Allow-Origin': '*',
-    'Access-Control-Allow-Methods': 'POST, OPTIONS',
+    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type',
   };
 }
@@ -91,6 +91,34 @@ async function chatRequest(env, providerId, messages) {
   return { text, model: spec.model, provider: providerId };
 }
 
+const YAHOO_INTERVALS = new Set(['1m', '2m', '5m', '15m', '30m', '60m', '90m', '1d', '5d', '1wk', '1mo']);
+const YAHOO_RANGES = new Set(['1d', '5d', '1mo', '3mo', '6mo', '1y', '2y', '5y', '10y', 'max']);
+
+/** Free global spot/futures bars via Yahoo chart API (no key), normalized for the app. */
+async function yahooBars(url) {
+  const symbol = String(url.searchParams.get('symbol') || 'GC=F').slice(0, 24);
+  const interval = YAHOO_INTERVALS.has(String(url.searchParams.get('interval') || '')) ? String(url.searchParams.get('interval')) : '60m';
+  const range = YAHOO_RANGES.has(String(url.searchParams.get('range') || '')) ? String(url.searchParams.get('range')) : '5d';
+  const target = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?range=${encodeURIComponent(range)}&interval=${encodeURIComponent(interval)}`;
+  const res = await fetch(target, { headers: { 'User-Agent': 'Mozilla/5.0 (compatible; AZChart/1.0)', Accept: 'application/json' } });
+  if (!res.ok) throw new Error(`yahoo ${res.status}`);
+  const data = await res.json();
+  const result = data?.chart?.result?.[0];
+  if (!result || !Array.isArray(result.timestamp)) throw new Error('yahoo empty');
+  const quote = result.indicators?.quote?.[0] || {};
+  const bars = result.timestamp
+    .map((ts, i) => ({
+      ts: Math.floor(Number(ts)),
+      o: quote.open?.[i] != null ? Number(quote.open[i]) : null,
+      h: quote.high?.[i] != null ? Number(quote.high[i]) : null,
+      l: quote.low?.[i] != null ? Number(quote.low[i]) : null,
+      c: quote.close?.[i] != null ? Number(quote.close[i]) : null,
+      v: quote.volume?.[i] != null ? Number(quote.volume[i]) : 0,
+    }))
+    .filter((b) => b.o != null && b.h != null && b.l != null && b.c != null);
+  return { symbol, source: 'Yahoo Finance', bars };
+}
+
 async function imageRequest(env, prompt) {
   if (!env.CF_API_TOKEN || !env.CF_ACCOUNT_ID) throw new Error('cloudflare image credentials missing');
   const url = `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(env.CF_ACCOUNT_ID)}/ai/run/@cf/black-forest-labs/flux-1-schnell`;
@@ -107,10 +135,18 @@ async function imageRequest(env, prompt) {
 export default {
   async fetch(request, env) {
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors() });
-    if (request.method !== 'POST') return json({ error: 'POST only' }, 405);
-
     const url = new URL(request.url);
     const path = url.pathname.replace(/\/$/, '');
+
+    if (request.method === 'GET' && path.endsWith('/market/yahoo')) {
+      try {
+        return json(await yahooBars(url));
+      } catch (error) {
+        return json({ error: String(error) }, 502);
+      }
+    }
+    if (request.method !== 'POST') return json({ error: 'POST only' }, 405);
+
     let body;
     try { body = await request.json(); } catch { return json({ error: 'invalid JSON' }, 400); }
 
