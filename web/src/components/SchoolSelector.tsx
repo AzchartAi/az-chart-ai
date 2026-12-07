@@ -35,7 +35,7 @@ export default function SchoolSelector({ active, onToggle, onToggleAll, t }: Pro
         data-school-partial={partial ? 'true' : 'false'}
         onClick={onToggleAll}
         className={`school-tab shrink-0 rounded-lg border px-2.5 py-1.5 text-[10px] font-bold transition ${allShown ? 'border-gold bg-gold/15 text-gold' : partial ? 'border-dashed border-gold/60 text-gold/80' : 'border-line text-slate-400 hover:border-gold/50'}`}
-        title={allShown ? 'Hide all schools' : partial ? 'Clear the partial school selection' : 'Show all schools'}
+        title={allShown ? 'Hide all schools' : 'Show all schools'}
       >
         <span className="ml-1" translate="no">✧</span>
         <span translate="no">ALL</span>

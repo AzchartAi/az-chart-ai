@@ -14,7 +14,8 @@ import SchoolSelector from '@/components/SchoolSelector';
 import SchoolsAccordion from '@/components/SchoolsAccordion';
 import WheelPicker from '@/components/WheelPicker';
 import TradePlanPanel from '@/components/TradePlanPanel';
-import DemoTrading from '@/components/DemoTrading';
+import DemoManagePanel from '@/components/DemoManagePanel';
+import { demoOrderPnl, useDemoAccount } from '@/lib/useDemoAccount';
 import YAxisCountdown from '@/components/YAxisCountdown';
 import GannamoChart, { type AiChartUpdate } from '@/components/GannamoChart';
 import GannSettingsDrawer, { type GannSection } from '@/components/GannSettingsDrawer';
@@ -314,6 +315,24 @@ export default function Page() {
   const rawChange24h = prevClose > 0 ? ((livePrice - prevClose) / prevClose) * 100 : 0;
   const change24h = Number.isFinite(rawChange24h) ? rawChange24h : 0;
   const unit = effectiveUnit(cfg, currentMeta?.unit || 10, currentMeta?.last);
+
+  // Demo account (Exness-style): top pill + deck Buy/Sell + chart position tags.
+  const demo = useDemoAccount(livePrice);
+  const [demoManageOpen, setDemoManageOpen] = useState(false);
+  const demoSpreadHalf = unit * 0.32;
+  const demoSellPrice = Math.max(0, livePrice - demoSpreadHalf);
+  const demoBuyPrice = livePrice + demoSpreadHalf;
+  const demoPositions = useMemo(
+    () => demo.openOrders.filter((o) => o.symbol === symbol).map((o) => ({
+      id: o.id, side: o.side, lot: o.lot, entry: o.entry,
+      pnl: livePrice > 0 ? demoOrderPnl(o, livePrice) : 0,
+    })),
+    [demo.openOrders, symbol, livePrice],
+  );
+  const placeDemo = useCallback((side: 'buy' | 'sell') => {
+    demo.placeMarket(side, symbol);
+    setAlertToast(side === 'buy' ? 'تم فتح شراء تجريبي ✓' : 'تم فتح بيع تجريبي ✓');
+  }, [demo, symbol]);
   const pivot = manualPivot || gannCfg.manualPivot;
   const fusionSetups = useMemo(
     () => buildFusionSetups({ market, scan: autoScan, config: advanced.ai }),
@@ -916,9 +935,9 @@ export default function Page() {
     setJuliusVip(false);
     const prev = selectedSchools;
     let next: SchoolId[];
-    if (prev.includes('omni')) {
-      // Master mode was on: tapping a school hides just that one.
-      next = ALL_SCHOOL_IDS.filter((school) => school !== id);
+    if (prev.includes('omni') || prev.length >= ALL_SCHOOL_IDS.length) {
+      // All shown: first tap isolates the tapped school.
+      next = [id];
     } else if (prev.includes(id)) {
       next = prev.filter((school) => school !== id);
     } else {
@@ -933,14 +952,14 @@ export default function Page() {
     setActiveTab('chart');
   }, [selectedSchools, applySchoolUnion, lang]);
 
-  /** Master switch: reset-all when anything (even a mix) is shown, otherwise show every school. */
+  /** Master switch: from any partial/empty mix show every school; from all-shown clear all. */
   const applyAllSchools = useCallback(() => {
     setJuliusVip(false);
-    const anyShown = selectedSchools.length > 0;
-    const next: SchoolId[] = anyShown ? [] : ['omni'];
+    const allShownNow = selectedSchools.includes('omni') || selectedSchools.length >= ALL_SCHOOL_IDS.length;
+    const next: SchoolId[] = allShownNow ? [] : ['omni'];
     setSelectedSchools(next);
     applySchoolUnion(next);
-    setInsight(anyShown
+    setInsight(allShownNow
       ? (lang === 'en' ? 'All school filters cleared' : 'تم مسح كل فلاتر المدارس')
       : (lang === 'en' ? 'All schools shown' : 'تم إظهار كل المدارس'));
     setActiveTab('chart');
@@ -1199,7 +1218,30 @@ export default function Page() {
                   Khulio VIP
                 </button>
               </div>
-              <SchoolSelector active={selectedSchools} onToggle={applySchool} onToggleAll={applyAllSchools} t={t} />
+              <div className="flex items-center gap-1.5">
+                <div className="min-w-0 flex-1">
+                  <SchoolSelector active={selectedSchools} onToggle={applySchool} onToggleAll={applyAllSchools} t={t} />
+                </div>
+                <button
+                  type="button"
+                  data-demo-pill="true"
+                  onClick={() => setDemoManageOpen(true)}
+                  className="flex shrink-0 items-center gap-1 rounded-full border border-emerald-400/50 bg-emerald-500/10 py-1 ps-2 pe-1 text-[9px] font-black text-emerald-300"
+                  aria-label={lang === 'en' ? 'Open demo account' : 'فتح الحساب التجريبي'}
+                >
+                  <span className="rounded-full bg-emerald-500/20 px-1.5 py-0.5" translate="no">Demo</span>
+                  <span translate="no">{fmtBriefPrice(demo.equity)} USD</span>
+                </button>
+                <button
+                  type="button"
+                  data-demo-manage-btn="true"
+                  aria-label={lang === 'en' ? 'Demo account settings' : 'إعدادات الحساب التجريبي'}
+                  onClick={() => setDemoManageOpen(true)}
+                  className="grid h-7 w-7 shrink-0 place-items-center rounded-full border border-line bg-card text-slate-300"
+                >
+                  ⋮
+                </button>
+              </div>
               </div>
               <aside className="hidden" data-sidebar="left">
                 <div className="sticky top-14 rounded-xl border border-line bg-panel p-2">
@@ -1229,6 +1271,8 @@ export default function Page() {
                     onToggleLayer={toggleLayer} onOpenSettings={openChartSettings}
                     advanced={advanced} market={market} onAiUpdate={onAiUpdate} autoScan={autoScan}
                     schoolPlan={schoolPlan}
+                    demoPositions={demoPositions}
+                    onCloseDemoPosition={demo.closeOrder}
                     institutional={institutionalHits}
                     target={chartTarget}
                     fitRequest={fitRequest}
@@ -1304,7 +1348,6 @@ export default function Page() {
                     active={activeControls}
                     onToggle={toggleControl}
                     onSettings={openSettingsFromHub}
-                    settingsBadges={settingsBadges}
                     onCustomize={() => setCustomizeOpen(true)}
                     onAutoDraw={runAi}
                     t={t}
@@ -1313,10 +1356,10 @@ export default function Page() {
                 </div>
 
                 <div className={dockTab === 'analysis' ? 'block' : 'hidden md:block'}>
-                  <div className="rounded-xl border border-line bg-card/60 p-2.5 text-[10px] leading-5 text-slate-300" data-frame-analysis="true">
+                  <div className="rounded-xl border border-line bg-card/60 p-2.5 pe-11 text-[10px] leading-5 text-slate-300" data-frame-analysis="true">
                     <div className="mb-1 flex items-center justify-between">
                       <strong className="text-[11px] text-gold">{t('nav.analysis')}</strong>
-                      <span translate="no">TOP {schoolPlan?.futureSetup ? `${schoolPlan.winRate}%` : `${mergedSetups[0]?.probability ?? 0}%`}</span>
+                      <span translate="no">TOP {schoolPlan?.futureSetup ? `${schoolPlan.winRate}%` : '—'}</span>
                     </div>
                     {schoolPlan?.futureSetup ? (
                       <p>
@@ -1324,14 +1367,8 @@ export default function Page() {
                         {' '}· TP1 <b className="text-emerald-300" translate="no">{fmtBriefPrice(schoolPlan.futureSetup.tp1)}</b>
                         {' '}· {lang === 'en' ? 'from' : 'من'} {schoolPlan.futureSetup.pattern}
                       </p>
-                    ) : mergedSetups[0] ? (
-                      <p>
-                        <span translate="no">{mergedSetups[0].symbol} · {mergedSetups[0].frame} · {mergedSetups[0].direction.toUpperCase()}</span>
-                        {' '}· TP1 <b className="text-emerald-300" translate="no">{fmtBriefPrice(mergedSetups[0].tp1)}</b>
-                        {' '}· {lang === 'en' ? 'from' : 'من'} {(mergedSetups[0].schools || []).map((s) => s.label).join(' + ') || 'AI'}
-                      </p>
                     ) : (
-                      <p className="text-slate-500">{lang === 'en' ? 'Run an AI scan to build the live analysis.' : 'شغّل تحليل AI لبناء التحليل الحي.'}</p>
+                      <p className="text-slate-500">{lang === 'en' ? 'No live setup on this chart right now — run a scan to anchor one to the live price.' : 'لا إعداد حي على الشارت الآن — شغّل تحليل AI لتثبيت إعداد على السعر الحي.'}</p>
                     )}
                     <div className="mt-2 flex gap-1.5">
                       <button type="button" onClick={openAi} className="min-h-9 flex-1 rounded-lg border border-gold/50 bg-gold/10 px-2 py-1.5 text-[10px] font-bold text-gold">
@@ -1341,19 +1378,6 @@ export default function Page() {
                         {lang === 'en' ? 'Analysis board' : 'لوحة التحليل'}
                       </button>
                     </div>
-                  </div>
-                  <div className="mt-2">
-                    <DemoTrading
-                      symbol={symbol}
-                      livePrice={livePrice}
-                      lang={lang === 'en' ? 'en' : 'ar'}
-                      signal={schoolPlan?.futureSetup ? {
-                        entry: schoolPlan.futureSetup.entry,
-                        sl: schoolPlan.futureSetup.sl,
-                        tp1: schoolPlan.futureSetup.tp1,
-                        direction: schoolPlan.futureSetup.direction,
-                      } : null}
-                    />
                   </div>
                 </div>
 
@@ -1395,6 +1419,37 @@ export default function Page() {
         )}
       />
 
+      {demoManageOpen && (
+        <div
+          className="fixed inset-x-2 bottom-[calc(var(--bottom-dock-height,148px)+8px)] z-[70] max-h-[54dvh] overflow-y-auto md:left-auto md:right-4 md:w-[380px]"
+          data-demo-manage-window="true"
+        >
+          <div className="relative rounded-2xl border border-gold/40 bg-[#0B0F1A] p-2 shadow-2xl">
+            <button
+              type="button"
+              data-demo-manage-close="true"
+              aria-label={lang === 'en' ? 'Close demo account' : 'إغلاق الحساب التجريبي'}
+              onClick={() => setDemoManageOpen(false)}
+              className="absolute end-2 top-2 z-10 grid h-8 w-8 place-items-center rounded-full border border-gold/50 bg-panel text-gold"
+            >
+              ✕
+            </button>
+            <DemoManagePanel
+              demo={demo}
+              symbol={symbol}
+              livePrice={livePrice}
+              lang={lang === 'en' ? 'en' : 'ar'}
+              signal={schoolPlan?.futureSetup ? {
+                entry: schoolPlan.futureSetup.entry,
+                sl: schoolPlan.futureSetup.sl,
+                tp1: schoolPlan.futureSetup.tp1,
+                direction: schoolPlan.futureSetup.direction,
+              } : null}
+            />
+          </div>
+        </div>
+      )}
+
       <AnalysisDashboardDrawer
         open={analysisBoardOpen}
         onClose={() => setAnalysisBoardOpen(false)}
@@ -1419,8 +1474,28 @@ export default function Page() {
             <div className="mobile-deck-square pointer-events-auto mx-2 mb-1 rounded-2xl border border-gold/35 bg-panel/95 p-2 shadow-2xl backdrop-blur">
               <div className="flex items-center gap-2">
                 <WheelPicker symbol={symbol} frame={frame} meta={meta} onSymbol={setSymbol} onFrame={setFrame} />
-                <div className="flex flex-1 flex-col items-center justify-center gap-0.5" data-deck-orb-slot="true">
-                  <div className="h-[52px] w-[62px]" />
+                <div className="flex flex-1 flex-col items-center justify-center gap-1" data-deck-orb-slot="true">
+                  <div className="h-[30px] w-[62px]" />
+                  <div className="flex w-full max-w-[150px] gap-1.5" data-deck-demo-actions="true">
+                    <button
+                      type="button"
+                      data-deck-sell="true"
+                      onClick={() => placeDemo('sell')}
+                      className="flex min-h-11 flex-1 flex-col items-center justify-center rounded-xl border border-rose-400/60 bg-rose-500/15 px-1 text-rose-200"
+                    >
+                      <span className="text-[10px] font-black leading-none">{lang === 'en' ? 'Sell' : 'بيع'}</span>
+                      <span className="text-[9px] font-bold leading-tight" translate="no">{fmtBriefPrice(demoSellPrice)}</span>
+                    </button>
+                    <button
+                      type="button"
+                      data-deck-buy="true"
+                      onClick={() => placeDemo('buy')}
+                      className="flex min-h-11 flex-1 flex-col items-center justify-center rounded-xl border border-emerald-400/60 bg-emerald-500/15 px-1 text-emerald-200"
+                    >
+                      <span className="text-[10px] font-black leading-none">{lang === 'en' ? 'Buy' : 'شراء'}</span>
+                      <span className="text-[9px] font-bold leading-tight" translate="no">{fmtBriefPrice(demoBuyPrice)}</span>
+                    </button>
+                  </div>
                   <span className="text-[8px] tracking-widest text-slate-500" translate="no">AZ AI</span>
                 </div>
                 <div className="relative h-[120px] w-[120px] shrink-0" data-deck-circle="buttons" data-deck-buttons="true">

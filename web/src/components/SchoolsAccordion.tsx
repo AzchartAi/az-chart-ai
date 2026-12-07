@@ -49,6 +49,7 @@ export default function SchoolsAccordion({ active, onSelect, onSettings, onAnaly
   const statMap = new Map(stats.map((stat) => [stat.id, stat]));
   return (
     <div
+      dir={lang === 'en' ? 'ltr' : 'rtl'}
       className="schools-accordion"
       data-schools-accordion="true"
       data-family-count="7"

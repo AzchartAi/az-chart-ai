@@ -151,6 +151,9 @@ interface Props {
   disableAstro?: boolean;
   /** Khulio: draw only nearest liquidity/Ironclad levels to declutter. */
   declutter?: boolean;
+  /** Open demo positions drawn as entry lines with live PnL tags (Exness-style). */
+  demoPositions?: Array<{ id: string; side: 'buy' | 'sell'; lot: number; entry: number; pnl: number }>;
+  onCloseDemoPosition?: (id: string) => void;
   t: (key: string) => string;
 }
 
@@ -158,7 +161,7 @@ export default function GannamoChart({
   symbol, frame, mode, cfg, smcCfg, gannCfg, layers, manualPivot, pivotPicker,
   gannPicker, orderFlow, onReplayExit, onAddSq9Pivot, onAddFanPivot, autoAnchorKind, autoAnchorSeq,
   meta, daily, ephemeris, onToggleLayer, onOpenSettings, onManualPivot, onStatus, onNetworkError, onPrice, onChartBars, retryKey = 0,
-  advanced, market, onAiUpdate, autoScan, schoolPlan = null, institutional = [], target, fitRequest = 0, laserToken = 0, simpleMode = false, disableAstro = false, declutter = false, t,
+  advanced, market, onAiUpdate, autoScan, schoolPlan = null, institutional = [], target, fitRequest = 0, laserToken = 0, simpleMode = false, disableAstro = false, declutter = false, demoPositions = [], onCloseDemoPosition, t,
 }: Props) {
   const boxRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -1587,6 +1590,24 @@ export default function GannamoChart({
       ctx.restore();
     }
 
+    if (demoPositions.length) {
+      ctx.save();
+      for (const pos of demoPositions) {
+        const y = yOf(pos.entry);
+        if (y == null || y < 0 || y > h) continue;
+        const color = pos.side === 'buy' ? 'rgba(52,211,153,.95)' : 'rgba(251,113,133,.95)';
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(w - axisWidth, y);
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 1.6;
+        ctx.setLineDash([8, 5]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+      ctx.restore();
+    }
+
     if (layers.manipulation) {
       ctx.save();
       ctx.font = 'bold 13px Tahoma, Arial';
@@ -2100,7 +2121,7 @@ export default function GannamoChart({
     root?.setAttribute('data-unicorn-count', String(institutionalCounts.unicorn));
 
     ctx.restore();
-  }, [bars, frame, mode, cfg, smcCfg, gannCfg, layers, ephemeris, aspectLines, smc, pivot, fanRays, renderSq9Pivots, unit, visibleRange, olderLoads, tick, macd, gannCfg.showMacd, inspector, orderFlow, profiles, deltaData, sweeps, replayIndex, flowAlert, displayBars, elliott, harmonics, liquidityData, mergedSetups, advanced, market, autoScan, schoolPlan, institutionalCounts, target, laserToken, simpleMode, ladder, ladderAnchors, levelFocus, showPastHits]);
+  }, [bars, frame, mode, cfg, smcCfg, gannCfg, layers, ephemeris, aspectLines, smc, pivot, fanRays, renderSq9Pivots, unit, visibleRange, olderLoads, tick, macd, gannCfg.showMacd, inspector, orderFlow, profiles, deltaData, sweeps, replayIndex, flowAlert, displayBars, elliott, harmonics, liquidityData, mergedSetups, advanced, market, autoScan, schoolPlan, institutionalCounts, target, laserToken, simpleMode, ladder, ladderAnchors, levelFocus, showPastHits, demoPositions, drawLiquidity]);
 
   drawRef.current = draw;
   useEffect(() => { requestAnimationFrame(draw); }, [draw, ready]);
@@ -2257,6 +2278,34 @@ export default function GannamoChart({
       >
         {countdown}
       </div>
+      {demoPositions.map((pos) => {
+        if (!ready || !candleRef.current) return null;
+        const y = candleRef.current.priceToCoordinate(pos.entry);
+        if (y == null || y < 0 || y > (boxRef.current?.clientHeight ?? 0)) return null;
+        const positive = pos.pnl >= 0;
+        return (
+          <div
+            key={pos.id}
+            data-demo-position-tag={pos.id}
+            className="demo-position-tag"
+            style={{
+              top: y,
+              borderColor: positive ? 'rgba(52,211,153,.8)' : 'rgba(251,113,133,.8)',
+              color: positive ? '#6EE7B7' : '#FDA4AF',
+            }}
+          >
+            <span translate="no">{pos.lot} · {positive ? '+' : ''}{pos.pnl.toFixed(2)} USD</span>
+            <button
+              type="button"
+              aria-label={pos.side === 'buy' ? 'إغلاق صفقة الشراء التجريبية' : 'إغلاق صفقة البيع التجريبية'}
+              data-demo-tag-close={pos.id}
+              onClick={() => onCloseDemoPosition?.(pos.id)}
+            >
+              ✕
+            </button>
+          </div>
+        );
+      })}
       {elliott.scenarios.length > 0 && (
         <div className="elliott-scenario-legend" data-elliott-scenario-legend="true" dir="rtl">
           {elliott.scenarios.map((scenario) => (

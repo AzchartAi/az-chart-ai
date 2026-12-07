@@ -376,17 +376,20 @@ result.performanceCard = await page.locator('[data-school-performance]').count()
 result.futurePills = await page.locator('[data-future-pills] .school-pill').count();
 result.wheelPicker = await page.locator('[data-wheel-picker]').count();
 result.countdownLive = await page.locator('[data-countdown-live]').count();
-// From master (omni) mode, tapping one school hides only that school.
+// From all-shown (omni) mode, first tap isolates that school.
 await page.locator('[data-school-selector] button[data-school="smc"]').click();
 await page.waitForTimeout(250);
 result.schoolSmcPressed = await page.locator('[data-school-selector] button[data-school="smc"]').getAttribute('aria-pressed');
 result.schoolGannPressed = await page.locator('[data-school-selector] button[data-school="gann"]').getAttribute('aria-pressed');
-// Master switch clears every school filter when anything is shown.
+// ALL from a partial mix shows every school; ALL again (all shown) clears.
+await page.locator('[data-school-selector] button[data-school="all"]').click();
+await page.waitForTimeout(250);
+result.schoolAllFromPartial = await page.locator('[data-school-selector] button[data-school="all"]').getAttribute('data-school-active');
 await page.locator('[data-school-selector] button[data-school="all"]').click();
 await page.waitForTimeout(250);
 result.schoolAllCleared = await page.locator('[data-school-selector] button[data-school][aria-pressed="true"]').count();
 result.foreignLayerHidden = await page.locator('[data-strategy-dock] button[data-control="gpl"][aria-pressed="true"]').count() === 0;
-// Master switch again shows every school.
+// ALL from empty shows every school again.
 await page.locator('[data-school-selector] button[data-school="all"]').click();
 await page.waitForTimeout(250);
 result.schoolAllRestored = await page.locator('[data-school-selector] button[data-school="all"]').getAttribute('data-school-active');
@@ -445,6 +448,6 @@ const ok = !errors.length &&
   result.watchlistMarkets === 13 && result.symbolAfterSelect === 'sol' && result.backToChart &&
   result.solUnit === 0.1 && result.solCycleSpan === 36 && result.solActiveCycle === 1 && result.solCycle0 === 0 && result.solCycle1 > 0 && result.solCycle2 > 0 &&
   result.schoolTabs === 8 && result.schoolDefault === 'true' && result.performanceCard === 1 && result.futurePills >= 6 &&
-  result.wheelPicker === 1 && result.countdownLive === 1 && result.schoolSmcPressed === 'false' && result.schoolGannPressed === 'true' &&
+  result.wheelPicker === 1 && result.countdownLive === 1 && result.schoolSmcPressed === 'true' && result.schoolGannPressed === 'false' && result.schoolAllFromPartial === 'true' &&
   result.schoolAllCleared === 0 && result.schoolAllRestored === 'true' && result.foreignLayerHidden;
 if (!ok) process.exit(1);

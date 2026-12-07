@@ -20,7 +20,7 @@ const FLOW: ControlId[] = ['profile', 'delta', 'sweep', 'replay'];
 const ADVANCED: ControlId[] = ['elliott', 'harmonic', 'liquidity', 'manipulation', 'aiComplete', 'ai'];
 const INSTITUTIONAL: ControlId[] = ['smt', 'powerOfThree', 'unicorn'];
 
-const GEAR_CLASS = 'flex h-7 min-h-7 w-7 min-w-7 shrink-0 items-center justify-center rounded-lg border border-line bg-card text-[10px] text-slate-400 hover:border-gold hover:text-gold';
+const GEAR_CLASS = 'flex h-11 min-h-11 w-11 min-w-11 shrink-0 items-center justify-center rounded-lg border border-line bg-card text-[10px] text-slate-400 hover:border-gold hover:text-gold';
 
 /** Professional identity glyphs for the settings gear badges. */
 const SETTING_GLYPHS: Partial<Record<ControlId, string>> = {
@@ -45,7 +45,7 @@ export default function StrategyControls({
           aria-label={label}
           aria-pressed={isActive}
           onClick={() => onToggle(id)}
-          className={`flex flex-1 items-center gap-1 rounded-lg border px-2 text-[10px] transition ${compact ? 'min-h-8 px-1.5 text-[9px]' : 'min-h-9 px-2 text-[11px]'} ${isActive ? 'border-gold/60 bg-gold/10 text-gold shadow-[0_0_10px_rgba(240,185,48,.25)]' : 'border-line bg-card text-slate-500 hover:border-gold/60 hover:text-slate-300'}`}
+          className={`flex flex-1 items-center gap-1 rounded-lg border px-2 text-[10px] transition ${compact ? 'min-h-11 px-1.5 text-[9px]' : 'min-h-11 px-2 text-[11px]'} ${isActive ? 'border-gold/60 bg-gold/10 text-gold shadow-[0_0_10px_rgba(240,185,48,.25)]' : 'border-line bg-card text-slate-500 hover:border-gold/60 hover:text-slate-300'}`}
         >
           <span translate="no">{CONTROL_GLYPHS[id]}</span>
           <span>{label}</span>

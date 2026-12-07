@@ -1,0 +1,161 @@
+'use client';
+
+import { useState } from 'react';
+import { demoMoney, demoOrderPnl, type DemoAccountApi, type DemoSignalInput } from '@/lib/useDemoAccount';
+
+interface Props {
+  demo: DemoAccountApi;
+  symbol: string;
+  livePrice: number;
+  lang: 'ar' | 'en';
+  signal?: DemoSignalInput | null;
+}
+
+/** Demo account management sheet content (top pill → floating window). */
+export default function DemoManagePanel({ demo, symbol, livePrice, lang, signal }: Props) {
+  const ar = lang === 'ar';
+  const [tab, setTab] = useState<'open' | 'pending' | 'closed' | 'perf'>('open');
+  const [amount, setAmount] = useState('10000');
+  const { account, openOrders, pendingOrders, closedOrders, floating, equity, perf, lot, setLot, notice } = demo;
+
+  const tabs = [
+    ['open', ar ? 'مفتوحة' : 'Open', openOrders.length],
+    ['pending', ar ? 'معلقة' : 'Pending', pendingOrders.length],
+    ['closed', ar ? 'مغلقة' : 'Closed', closedOrders.length],
+    ['perf', ar ? 'الأداء' : 'Performance', null],
+  ] as const;
+
+  return (
+    <div className="rounded-xl border border-gold/30 bg-card/60 p-2.5" data-demo-manage="true">
+      <div className="flex items-center justify-between gap-2">
+        <div>
+          <strong className="text-[11px] text-gold" translate="no">Demo • AZ-Standard</strong>
+          <div className="text-[8px] text-slate-500" translate="no">AZ-DEMO-001 · {ar ? 'تجريبي تعليمي' : 'Educational demo'}</div>
+        </div>
+        <span className="rounded border border-line px-1.5 py-0.5 text-[9px] text-slate-400" translate="no">
+          {ar ? 'الرصيد' : 'Balance'} <b className="text-slate-100">{demoMoney(account.balance)}</b>
+        </span>
+      </div>
+
+      <div className="mt-1.5 flex flex-wrap items-center gap-x-3 text-[10px]">
+        <span className="text-slate-400">{ar ? 'الرصيد المتاح' : 'Equity'} <b className="text-[13px] text-slate-100" translate="no">{demoMoney(equity)}</b></span>
+        <span className={floating >= 0 ? 'text-emerald-300' : 'text-rose-300'} translate="no">
+          {ar ? 'عائم' : 'Floating'} {demoMoney(floating)}
+        </span>
+      </div>
+
+      <div className="mt-2 flex gap-1.5" data-demo-actions="true">
+        <input
+          aria-label={ar ? 'مبلغ الإيداع التجريبي' : 'Demo amount'}
+          type="number" inputMode="decimal" value={amount}
+          onChange={(e) => setAmount(e.target.value)}
+          className="min-h-9 w-24 min-w-0 flex-1 rounded-lg border border-line bg-ink/60 px-2 text-[11px] text-slate-100"
+          translate="no"
+        />
+        <button type="button" data-demo-deposit="true" onClick={() => demo.deposit(1, Number(amount))} className="min-h-9 rounded-lg border border-emerald-500/50 bg-emerald-500/15 px-2.5 text-[10px] font-bold text-emerald-300">
+          {ar ? 'إيداع تجريبي' : 'Deposit'}
+        </button>
+        <button type="button" data-demo-withdraw="true" onClick={() => demo.deposit(-1, Number(amount))} className="min-h-9 rounded-lg border border-line px-2.5 text-[10px] font-bold text-slate-300">
+          {ar ? 'سحب' : 'Withdraw'}
+        </button>
+      </div>
+      {notice && <p className="mt-1 rounded border border-emerald-500/40 bg-emerald-500/10 px-2 py-1 text-[9px] text-emerald-300" data-demo-notice="true">{notice}</p>}
+
+      <div className="mt-2 flex flex-wrap items-center gap-1.5">
+        <select
+          aria-label={ar ? 'حجم اللوت' : 'Lot size'}
+          value={lot}
+          onChange={(e) => setLot(Number(e.target.value))}
+          className="min-h-9 rounded-lg border border-line bg-ink/60 px-2 text-[11px] text-slate-100"
+          translate="no"
+        >
+          {[0.01, 0.02, 0.05, 0.1, 0.5, 1].map((value) => (
+            <option key={value} value={value} translate="no">{value.toFixed(2)} lot</option>
+          ))}
+        </select>
+        {signal && (
+          <button type="button" data-demo-pending="true" onClick={() => demo.placePending(symbol, signal)} className="min-h-9 flex-1 rounded-lg border border-gold/50 bg-gold/10 px-2 text-[10px] font-bold text-gold">
+            {ar ? 'أمر معلق من الإشارة' : 'Pending from signal'}
+          </button>
+        )}
+      </div>
+      <p className="mt-1 text-[9px] text-slate-500">{ar ? 'الشراء والبيع بنقرة واحدة من زري المربع السفلي.' : 'One-click Buy/Sell live in the bottom deck.'}</p>
+
+      <div className="mt-2 flex gap-1" role="tablist" aria-label={ar ? 'صفقات تجريبية' : 'Demo orders'}>
+        {tabs.map(([id, label, count]) => (
+          <button
+            key={id} type="button" role="tab" aria-selected={tab === id} data-demo-tab={id}
+            onClick={() => setTab(id)}
+            className={`min-h-8 flex-1 rounded-lg border px-1 text-[9px] font-bold ${tab === id ? 'border-gold bg-gold/15 text-gold' : 'border-line text-slate-400'}`}
+          >
+            {label}{count != null ? ` (${count})` : ''}
+          </button>
+        ))}
+      </div>
+
+      <div className="mt-1.5 space-y-1.5" data-demo-list={tab}>
+        {tab === 'open' && (openOrders.length === 0
+          ? <p className="text-[10px] text-slate-500">{ar ? 'لا صفقات مفتوحة بعد. استخدم زري الشراء والبيع أسفل الشارت.' : 'No open orders yet.'}</p>
+          : openOrders.map((order) => {
+            const pnl = livePrice > 0 ? demoOrderPnl(order, livePrice) : 0;
+            return (
+              <div key={order.id} className="flex items-center justify-between gap-2 rounded-lg border border-line bg-ink/50 px-2 py-1.5 text-[9px]">
+                <span translate="no">
+                  <b className={order.side === 'buy' ? 'text-emerald-300' : 'text-rose-300'}>{order.side.toUpperCase()}</b>{' '}
+                  {order.symbol.toUpperCase()} · {order.lot} lot · @{order.entry.toLocaleString('en-US', { maximumFractionDigits: 2 })}
+                </span>
+                <span className="flex items-center gap-1.5">
+                  <b className={pnl >= 0 ? 'text-emerald-300' : 'text-rose-300'} translate="no">{demoMoney(pnl)}</b>
+                  <button type="button" data-demo-close={order.id} onClick={() => demo.closeOrder(order.id)} className="rounded border border-line px-1.5 py-0.5 font-bold text-slate-200">
+                    {ar ? 'إغلاق' : 'Close'}
+                  </button>
+                </span>
+              </div>
+            );
+          }))}
+        {tab === 'pending' && (pendingOrders.length === 0
+          ? <p className="text-[10px] text-slate-500">{ar ? 'لا أوامر معلقة. علّق أمرًا من زر الإشارة.' : 'No pending orders.'}</p>
+          : pendingOrders.map((order) => (
+            <div key={order.id} className="flex items-center justify-between gap-2 rounded-lg border border-line bg-ink/50 px-2 py-1.5 text-[9px]">
+              <span translate="no">
+                <b className={order.side === 'buy' ? 'text-emerald-300' : 'text-rose-300'}>{order.side.toUpperCase()}</b>{' '}
+                {order.symbol.toUpperCase()} · {order.lot} lot · @{order.entry.toLocaleString('en-US', { maximumFractionDigits: 2 })}
+              </span>
+              <button type="button" data-demo-cancel={order.id} onClick={() => demo.cancelOrder(order.id)} className="rounded border border-line px-1.5 py-0.5 font-bold text-slate-200">✕</button>
+            </div>
+          )))}
+        {tab === 'closed' && (closedOrders.length === 0
+          ? <p className="text-[10px] text-slate-500">{ar ? 'لا صفقات مغلقة بعد.' : 'No closed trades yet.'}</p>
+          : closedOrders.map((order) => (
+            <div key={order.id} className="flex items-center justify-between gap-2 rounded-lg border border-line bg-ink/50 px-2 py-1.5 text-[9px]">
+              <span translate="no">
+                <b className={order.side === 'buy' ? 'text-emerald-300' : 'text-rose-300'}>{order.side.toUpperCase()}</b>{' '}
+                {order.symbol.toUpperCase()} · {order.lot} lot · @{order.entry.toLocaleString('en-US', { maximumFractionDigits: 2 })}
+                {' '}→ {order.closePrice?.toLocaleString('en-US', { maximumFractionDigits: 2 })}
+              </span>
+              <span className="flex items-center gap-1.5">
+                <span className="rounded border border-line px-1 text-[8px] text-gold" translate="no">{order.closeReason || 'Manual'}</span>
+                <b className={(order.pnl || 0) >= 0 ? 'text-emerald-300' : 'text-rose-300'} translate="no">{demoMoney(order.pnl || 0)}</b>
+              </span>
+            </div>
+          )))}
+        {tab === 'perf' && (
+          <div className="grid grid-cols-3 gap-1.5 text-center">
+            <div className="rounded-lg border border-line bg-ink/50 px-2 py-1.5">
+              <div className="text-[8px] text-slate-500">{ar ? 'صافي الربح' : 'Net profit'}</div>
+              <b className={perf.net >= 0 ? 'text-emerald-300' : 'text-rose-300'} translate="no">{demoMoney(perf.net)}</b>
+            </div>
+            <div className="rounded-lg border border-line bg-ink/50 px-2 py-1.5">
+              <div className="text-[8px] text-slate-500">{ar ? 'نسبة النجاح' : 'Win rate'}</div>
+              <b className="text-slate-100" translate="no">{perf.winRate}%</b>
+            </div>
+            <div className="rounded-lg border border-line bg-ink/50 px-2 py-1.5">
+              <div className="text-[8px] text-slate-500">{ar ? 'صفقات مغلقة' : 'Closed'}</div>
+              <b className="text-slate-100" translate="no">{perf.total}</b>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
