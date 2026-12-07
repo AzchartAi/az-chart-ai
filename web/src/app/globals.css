@@ -1942,7 +1942,7 @@ canvas { display: block; }
   z-index: 2;
   width: 52px;
   height: 52px;
-  animation: fingerprint-spin 20s linear infinite;
+  animation: none;
   filter: drop-shadow(0 0 6px rgba(245, 192, 66, .7));
 }
 @keyframes fingerprint-spin { to { transform: rotate(360deg); } }
@@ -2835,8 +2835,29 @@ body { background: var(--obsidian); }
 .install-showcase img { width: 100%; height: 190px; object-fit: cover; display: block; opacity: .8; }
 .install-showcase figcaption { position: absolute; inset-inline: 0; bottom: 0; padding: 26px 14px 10px; text-align: center; font-size: 10px; color: #FDE68A; background: linear-gradient(180deg, transparent, rgba(5,5,8,.88)); }
 @media (max-width: 767px) {
-  .obsidian-terminal { height: 100dvh; max-height: 100dvh; overflow: hidden; }
+  .obsidian-terminal.terminal-locked { height: 100dvh; max-height: 100dvh; overflow: hidden; }
   .mobile-top-frame { background: rgba(8,10,16,.92); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); border-bottom: 1px solid rgba(255,255,255,.08); position: sticky; top: 0; z-index: 40; }
   [data-mobile-deck="true"] { border-top: 1px solid rgba(255,179,0,.25); z-index: 50 !important; }
   .chart-setup-card { top: auto !important; bottom: calc(var(--bottom-dock-height, 148px) + 8px) !important; z-index: 45 !important; }
 }
+
+/* ---------- Mobile landing top: logo + login, then Pro/VIP pages ---------- */
+.mobile-mode-row { display: none; }
+@media (max-width: 767px) {
+  .obsidian-nav-inner { flex-wrap: wrap; gap: 8px; padding: 10px 12px; }
+  .obsidian-brand { order: 1; }
+  .obsidian-actions-pill { order: 2; margin-inline-start: auto; }
+  .obsidian-actions-pill .obsidian-install,
+  .obsidian-actions-pill .obsidian-pill-divider,
+  .obsidian-pill-demo,
+  .obsidian-actions-pill .obsidian-badge { display: none !important; }
+  .obsidian-brand-copy strong { font-size: 13px; white-space: nowrap; }
+  .mobile-mode-row { order: 3; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; width: 100%; }
+  .mobile-mode-btn { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; border-radius: 12px; border: 1px solid rgba(255,179,0,.45); background: rgba(8,10,16,.85); color: #E2E8F0; font-size: 12px; font-weight: 900; text-decoration: none; }
+  .mobile-mode-vip { background: linear-gradient(135deg, #F5C542, #B45309); color: #0B1220; border-color: rgba(253,230,138,.8); box-shadow: 0 0 16px rgba(245,192,66,.35); }
+  .obsidian-links { order: 4; }
+}
+
+/* Motion backdrop: fixed ambient layer (was pushing the header below fold). */
+.motion-backdrop { position: fixed; inset: 0; z-index: 0; pointer-events: none; }
+.obsidian-root > main, .obsidian-root > footer { position: relative; z-index: 1; }

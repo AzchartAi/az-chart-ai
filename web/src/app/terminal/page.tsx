@@ -1137,7 +1137,7 @@ export default function Page() {
   };
 
   return (
-    <div className={`obsidian-terminal four-d-shell min-h-screen bg-ink pb-24 md:pb-20${dockTab === 'none' ? ' sheet-closed' : ''}`} data-islamic-mode={islamicMode ? 'true' : 'false'} data-pro-mode={proMode ? 'true' : 'false'} data-chart-mode={juliusVip ? 'juliusVip' : proMode ? 'pro' : 'simple'}>
+    <div className={`obsidian-terminal terminal-locked four-d-shell min-h-screen bg-ink pb-24 md:pb-20${dockTab === 'none' ? ' sheet-closed' : ''}`} data-islamic-mode={islamicMode ? 'true' : 'false'} data-pro-mode={proMode ? 'true' : 'false'} data-chart-mode={juliusVip ? 'juliusVip' : proMode ? 'pro' : 'simple'}>
       <SplitScreen
         className="four-d-terminal-split"
         top={(

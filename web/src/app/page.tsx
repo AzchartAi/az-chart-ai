@@ -400,15 +400,13 @@ function AstrolabeCore() {
         <ellipse cx="200" cy="200" rx="168" ry="54" fill="none" stroke="rgba(56,189,248,.38)" strokeWidth="1" transform="rotate(38 200 200)" />
       </g>
       <circle cx="200" cy="200" r="108" fill="rgba(8,12,22,.55)" stroke="rgba(253,230,138,.75)" strokeWidth="1.4" />
-      <g fill="none" stroke="rgba(253,230,138,.8)" strokeWidth="1.6">
-        <path d="M200 128a72 72 0 1 1-50 122" />
-        <path d="M200 148a52 52 0 1 1-36 88" opacity=".75" />
-        <path d="M200 168a32 32 0 1 1-22 54" opacity=".6" />
-        <path d="M200 188a13 13 0 1 1-9 22" opacity=".5" />
+      <g className="astrolabe-whorl" transform="translate(200 200) scale(2.15) translate(-50 -50)" fill="none" stroke="#FDE68A" strokeWidth="1.15" strokeLinecap="round">
+        <path d="M50 64 C41 60 39 51 43 44 C47 37 57 36 61 42 C65 48 61 56 55 57 C50 58 47 54 49 50" />
+        <path d="M50 70 C36 65 33 52 39 41 C45 30 61 29 69 39 C77 49 72 65 60 71" opacity=".85" />
+        <path d="M50 76 C31 70 27 52 35 37 C43 22 65 22 75 36 C85 50 79 72 64 79" opacity=".7" />
+        <path d="M50 82 C26 74 21 50 31 33 C41 16 65 16 79 32 C92 47 87 76 66 85" opacity=".5" stroke="#38BDF8" />
       </g>
-      <path d="M200 92 L214 200 L200 308 L186 200 Z" fill="rgba(245,192,66,.16)" stroke="rgba(253,230,138,.65)" strokeWidth="1.2" />
-      <path d="M92 200 L200 186 L308 200 L200 214 Z" fill="rgba(56,189,248,.12)" stroke="rgba(125,211,252,.55)" strokeWidth="1" />
-      <circle cx="200" cy="200" r="17" fill="#F5C542" stroke="#FFFBEB" strokeWidth="2" />
+      <circle cx="200" cy="200" r="7" fill="#F5C542" stroke="#FFFBEB" strokeWidth="1.6" />
       <circle cx="200" cy="200" r="6" fill="#0B1220" />
       <circle cx="332" cy="112" r="5" fill="#38BDF8" />
       <circle cx="76" cy="282" r="4" fill="#F5C542" />
@@ -824,6 +822,16 @@ export default function Page() {
                 </button>
               </>
             )}
+          </div>
+          <div className="mobile-mode-row" data-mobile-mode-row="true" dir="ltr">
+            <a href={TERMINAL} data-landing-pro="true" className="mobile-mode-btn mobile-mode-pro">
+              <span aria-hidden="true">⚙</span>
+              <span>{lang === 'ar' ? 'Pro · الوضع المتقدم' : 'Pro · Advanced'}</span>
+            </a>
+            <a href="/app-next/khulio/" data-landing-vip="true" className="mobile-mode-btn mobile-mode-vip">
+              <span aria-hidden="true">✦</span>
+              <span translate="no">Khulio VIP</span>
+            </a>
           </div>
         </div>
       </header>

@@ -149,6 +149,8 @@ interface Props {
   simpleMode?: boolean;
   /** Disable all astrological price-line drawing (used by خوليو في اي بي). */
   disableAstro?: boolean;
+  /** Khulio: draw only nearest liquidity/Ironclad levels to declutter. */
+  declutter?: boolean;
   t: (key: string) => string;
 }
 
@@ -156,7 +158,7 @@ export default function GannamoChart({
   symbol, frame, mode, cfg, smcCfg, gannCfg, layers, manualPivot, pivotPicker,
   gannPicker, orderFlow, onReplayExit, onAddSq9Pivot, onAddFanPivot, autoAnchorKind, autoAnchorSeq,
   meta, daily, ephemeris, onToggleLayer, onOpenSettings, onManualPivot, onStatus, onNetworkError, onPrice, onChartBars, retryKey = 0,
-  advanced, market, onAiUpdate, autoScan, schoolPlan = null, institutional = [], target, fitRequest = 0, laserToken = 0, simpleMode = false, disableAstro = false, t,
+  advanced, market, onAiUpdate, autoScan, schoolPlan = null, institutional = [], target, fitRequest = 0, laserToken = 0, simpleMode = false, disableAstro = false, declutter = false, t,
 }: Props) {
   const boxRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -317,6 +319,19 @@ export default function GannamoChart({
     () => detectLiquidity(displayBars, smc, profileRows, deltaData, macd, { ...advanced.liquidity, enabled: advanced.liquidity.enabled || layers.liquidity || layers.manipulation }),
     [displayBars, smc, profileRows, deltaData, macd, advanced.liquidity, layers.liquidity, layers.manipulation],
   );
+  const drawLiquidity = useMemo(() => {
+    if (!declutter) return liquidityData;
+    const ref = last?.c || 0;
+    const pools = [
+      ...liquidityData.pools.filter((p) => p.side === 'BSL' && p.price > ref).sort((a, b) => a.price - b.price).slice(0, 2),
+      ...liquidityData.pools.filter((p) => p.side === 'SSL' && p.price < ref).sort((a, b) => b.price - a.price).slice(0, 2),
+    ];
+    const ironclad = [
+      ...liquidityData.ironclad.filter((l) => l.type === 'RESISTANCE' && l.price > ref).sort((a, b) => a.price - b.price).slice(0, 2),
+      ...liquidityData.ironclad.filter((l) => l.type === 'SUPPORT' && l.price < ref).sort((a, b) => b.price - a.price).slice(0, 2),
+    ];
+    return { ...liquidityData, pools, ironclad, manipulations: [] as typeof liquidityData.manipulations };
+  }, [declutter, liquidityData, last?.c]);
   const ladder = useMemo(
     () => buildLevelLadder(symbol, frame, daily[symbol] || [], cleanBars, last?.c || 0),
     [symbol, frame, daily, cleanBars, last?.c],
@@ -1510,7 +1525,7 @@ export default function GannamoChart({
 
     if (layers.liquidity) {
       ctx.save();
-      for (const pool of liquidityData.pools) {
+      for (const pool of drawLiquidity.pools) {
         const top = yOf(pool.top);
         const bottom = yOf(pool.bottom);
         const priceY = yOf(pool.price);
@@ -1529,7 +1544,7 @@ export default function GannamoChart({
         const lastIndex = pool.indices[pool.indices.length - 1];
         badges.push({
           id: `liquidity-${pool.id}`,
-          text: `${pool.side} $${fmt(pool.price, unit)}`,
+          text: `${pool.side === 'BSL' ? 'BSL سيولة شرائية' : 'SSL سيولة بيعية'} $${fmt(pool.price, unit)}`,
           color,
           y: priceY,
           x: lastIndex != null && lastIndex < bars.length ? xOf(lastIndex) ?? undefined : undefined,
@@ -1543,7 +1558,7 @@ export default function GannamoChart({
           },
         });
       }
-      for (const level of liquidityData.ironclad) {
+      for (const level of drawLiquidity.ironclad) {
         const y = yOf(level.price);
         if (y == null || y < 0 || y > h) continue;
         ctx.beginPath();
@@ -1556,7 +1571,7 @@ export default function GannamoChart({
         ctx.setLineDash([]);
         badges.push({
           id: `ironclad-${level.id}`,
-          text: `Ironclad S/R $${fmt(level.price, unit)}`,
+          text: `${level.type === 'SUPPORT' ? 'دعم قوي' : 'مقاومة قوية'} $${fmt(level.price, unit)} · Ironclad`,
           color: '#FACC15',
           y,
           anchor: 'left',
@@ -2063,7 +2078,7 @@ export default function GannamoChart({
     root?.setAttribute('data-harmonic-names', JSON.stringify(harmonics.patterns.map((p) => p.name)));
     root?.setAttribute('data-harmonic-types', JSON.stringify([...new Set(harmonics.patterns.map((p) => p.name))]));
     root?.setAttribute('data-liquidity-pools', String(liquidityData.pools.length));
-    root?.setAttribute('data-ironclad-levels', String(liquidityData.ironclad.length));
+    root?.setAttribute('data-ironclad-levels', String(drawLiquidity.ironclad.length));
     root?.setAttribute('data-manipulations', String(liquidityData.manipulations.length));
     root?.setAttribute('data-manipulation-traps', JSON.stringify([...new Set(liquidityData.manipulations.map((event) => event.trap))]));
     root?.setAttribute('data-ai-setups', String(mergedSetups.length));

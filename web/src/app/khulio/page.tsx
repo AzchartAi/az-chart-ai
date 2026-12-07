@@ -71,12 +71,16 @@ export default function KhulioPage() {
       .catch(() => { /* chart shows its own loading state */ });
   }, []);
 
-  const bars: Bar[] = useMemo(() => barsLite.filter((b) => b.ts != null).map((b) => ({
-    t: new Date((b.ts as number) * 1000).toISOString(),
-    ts: b.ts as number, o: b.c, h: b.h, l: b.l, c: b.c, v: b.v || 0,
-  })), [barsLite]);
+  const bars: Bar[] = useMemo(() => {
+    const rows = barsLite.filter((b) => b.ts != null);
+    return rows.map((b, i) => ({
+      t: new Date((b.ts as number) * 1000).toISOString(),
+      // Chart reports no open; previous close is the standard open proxy for body-based SMC.
+      ts: b.ts as number, o: i > 0 ? rows[i - 1].c : b.c, h: b.h, l: b.l, c: b.c, v: b.v || 0,
+    }));
+  }, [barsLite]);
 
-  const smc = useMemo(() => (bars.length >= 20 ? computeSmc(bars, DEFAULT_SMC) : null), [bars]);
+  const smc = useMemo(() => (bars.length >= 20 ? computeSmc(bars, { ...DEFAULT_SMC, showMitigatedObs: true }) : null), [bars]);
   const harmonics = useMemo(() => (bars.length >= 20 && smc
     ? detectHarmonics(bars, smc.swings, { ...DEFAULT_HARMONIC, enabled: true, fullHistory: true, maxPatterns: 50 })
     : null), [bars, smc]);
@@ -91,11 +95,12 @@ export default function KhulioPage() {
     const highs = smc.swings.filter((s) => s.type === 'high');
     const lows = smc.swings.filter((s) => s.type === 'low');
     const lastEvent = smc.events[smc.events.length - 1];
-    const activeObs = smc.orderBlocks.filter((o) => !o.mitigated);
-    const nearestDemand = activeObs.filter((o) => o.type === 'demand' && o.top <= price)
-      .sort((a, b) => b.top - a.top)[0];
-    const nearestSupply = activeObs.filter((o) => o.type === 'supply' && o.bottom >= price)
-      .sort((a, b) => a.bottom - b.bottom)[0];
+    const allObs = smc.orderBlocks;
+    const nearestDemand = [...allObs.filter((o) => o.type === 'demand')]
+      .sort((a, b) => ((a.top <= price ? 0 : 1) - (b.top <= price ? 0 : 1)) || Math.abs(a.top - price) - Math.abs(b.top - price))[0];
+    const nearestSupply = [...allObs.filter((o) => o.type === 'supply')]
+      .sort((a, b) => ((a.bottom >= price ? 0 : 1) - (b.bottom >= price ? 0 : 1)) || Math.abs(a.bottom - price) - Math.abs(b.bottom - price))[0];
+    const obsState = (ob?: { type: string; mitigated: boolean; top: number; bottom: number }) => (!ob ? 'لا يوجد' : `${ob.mitigated ? 'مخفف' : 'نشط'} · ${ob.type === 'demand' ? (ob.top <= price ? 'أسفل السعر' : 'أعلى السعر') : (ob.bottom >= price ? 'أعلى السعر' : 'أسفل السعر')}`);
     const activeFvgs = smc.fvgs.filter((z) => !z.filled);
     const nearestBullFvg = activeFvgs.filter((z) => z.type === 'bull' && z.top <= price)
       .sort((a, b) => b.top - a.top)[0];
@@ -112,6 +117,8 @@ export default function KhulioPage() {
       lastLow: lows[lows.length - 1],
       nearestDemand,
       nearestSupply,
+      demandState: obsState(nearestDemand),
+      supplyState: obsState(nearestSupply),
       nearestBullFvg,
       nearestBearFvg,
       zonePct,
@@ -198,7 +205,7 @@ export default function KhulioPage() {
   const terminalHref = `/app-next/terminal/?symbol=${symbol}&frame=${frame}`;
 
   return (
-    <div className="obsidian-terminal four-d-shell min-h-[100dvh] bg-ink" data-khulio-page="true" data-khulio-layers="harmonic,liquidity">
+    <div className="obsidian-terminal four-d-shell min-h-[100dvh] bg-ink pb-28" data-khulio-page="true" data-khulio-layers="harmonic,liquidity">
       <header className="sticky top-0 z-40 border-b border-line bg-[rgba(8,10,16,.92)] backdrop-blur-md" data-khulio-header="true">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-2 px-3 py-2" dir="ltr">
           <a href={terminalHref} className="flex min-h-9 items-center rounded-lg border border-line bg-panel/80 px-2.5 text-[11px] font-bold text-slate-200" data-khulio-back="true">
@@ -256,7 +263,7 @@ export default function KhulioPage() {
               onToggleLayer={() => {}} onOpenSettings={() => {}} onManualPivot={() => {}}
               orderFlow={KHULIO_ORDER_FLOW}
               advanced={advanced} market={null}
-              fitRequest={fitToken} disableAstro
+              fitRequest={fitToken} disableAstro declutter
               onPrice={setLivePrice}
               onChartBars={(next) => setBarsLite((prev) => {
                 const a = prev[prev.length - 1]; const b = next[next.length - 1];
@@ -283,11 +290,11 @@ export default function KhulioPage() {
                 </div>
                 <div className="rounded-lg border border-line bg-ink/50 px-2 py-1.5">
                   <dt className="text-slate-500">أقرب طلب أسفل</dt>
-                  <dd className="font-bold text-emerald-300" translate="no">{smcSummary.nearestDemand ? fmt(smcSummary.nearestDemand.top) : '—'}</dd>
+                  <dd className="font-bold text-emerald-300" translate="no">{smcSummary.nearestDemand ? fmt(smcSummary.nearestDemand.top) : '—'} <span className="text-[8px] text-slate-500">{smcSummary.demandState}</span></dd>
                 </div>
                 <div className="rounded-lg border border-line bg-ink/50 px-2 py-1.5">
                   <dt className="text-slate-500">أقرب عرض أعلى</dt>
-                  <dd className="font-bold text-rose-300" translate="no">{smcSummary.nearestSupply ? fmt(smcSummary.nearestSupply.bottom) : '—'}</dd>
+                  <dd className="font-bold text-rose-300" translate="no">{smcSummary.nearestSupply ? fmt(smcSummary.nearestSupply.bottom) : '—'} <span className="text-[8px] text-slate-500">{smcSummary.supplyState}</span></dd>
                 </div>
                 <div className="rounded-lg border border-line bg-ink/50 px-2 py-1.5">
                   <dt className="text-slate-500">موقع السعر في النطاق</dt>

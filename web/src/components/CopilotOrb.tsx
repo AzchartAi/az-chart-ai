@@ -510,14 +510,17 @@ export default function CopilotOrb() {
         <span className="copilot-orb-flame" aria-hidden="true" />
         <span className="copilot-orb-halo copilot-orb-halo-a" aria-hidden="true" />
         <span className="copilot-orb-halo copilot-orb-halo-b" aria-hidden="true" />
-        <svg className="copilot-fingerprint" viewBox="0 0 64 64" aria-hidden="true">
-          <circle cx="32" cy="32" r="25" fill="none" stroke="rgba(253,230,138,.75)" strokeWidth="1" strokeDasharray="2 4" />
-          <circle cx="32" cy="32" r="19" fill="none" stroke="rgba(245,192,66,.85)" strokeWidth="1.4" strokeDasharray="16 5" />
-          <circle cx="32" cy="32" r="13" fill="none" stroke="rgba(56,189,248,.8)" strokeWidth="1.2" strokeDasharray="8 4" />
-          <circle cx="32" cy="32" r="7" fill="none" stroke="rgba(253,230,138,.9)" strokeWidth="1.5" />
-          <circle cx="32" cy="32" r="2.5" fill="#FDE68A" />
-          <circle cx="51" cy="20" r="1.8" fill="#38BDF8" />
-          <circle cx="15" cy="41" r="1.8" fill="#F5C542" />
+        <svg className="copilot-fingerprint" viewBox="0 0 100 100" aria-hidden="true" data-orb-fingerprint="true">
+          <circle cx="50" cy="50" r="46" fill="none" stroke="rgba(253,230,138,.45)" strokeWidth="1" strokeDasharray="2 5" />
+          <g fill="none" stroke="#FDE68A" strokeWidth="2.1" strokeLinecap="round">
+            <path d="M50 64 C41 60 39 51 43 44 C47 37 57 36 61 42 C65 48 61 56 55 57 C50 58 47 54 49 50" />
+            <path d="M50 70 C36 65 33 52 39 41 C45 30 61 29 69 39 C77 49 72 65 60 71" opacity=".85" />
+            <path d="M50 76 C31 70 27 52 35 37 C43 22 65 22 75 36 C85 50 79 72 64 79" opacity=".7" />
+            <path d="M50 82 C26 74 21 50 31 33 C41 16 65 16 79 32 C92 47 87 76 66 85" opacity=".45" stroke="#7DD3FC" />
+          </g>
+          <circle cx="50" cy="50" r="3.2" fill="#FDE68A" stroke="#FFFBEB" strokeWidth="1" />
+          <circle cx="84" cy="26" r="2.4" fill="#38BDF8" />
+          <circle cx="18" cy="70" r="2.2" fill="#F5C542" />
         </svg>
         {hasInfo && !open && <span className="copilot-orb-badge" aria-hidden="true" />}
       </button>
