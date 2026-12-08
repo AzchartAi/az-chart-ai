@@ -655,8 +655,9 @@ export default function GannamoChart({
           setVisibleRange({ from: savedLogical.from, to: savedLogical.to });
         } catch { /* keep the current view */ }
       } else if (freshView) {
-        chart.timeScale().fitContent();
         chart.timeScale().applyOptions({ rightOffset: 25 });
+        const lastIdx = Math.max(0, displayBars.length - 1);
+        chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, lastIdx - 139), to: lastIdx });
         const visible = chart.timeScale().getVisibleLogicalRange();
         if (visible) {
           visibleRef.current = { from: visible.from, to: visible.to };
@@ -2079,7 +2080,6 @@ export default function GannamoChart({
     root?.setAttribute('data-bar-count', String(bars.length));
     root?.setAttribute('data-sq9-pivots', String(renderSq9Pivots.length));
     root?.setAttribute('data-confluence', String(confluenceCount));
-    root?.setAttribute('data-countdown', countdownText(frame));
     root?.setAttribute('data-inspector', inspector ? 'true' : 'false');
     root?.setAttribute('data-inspector-source', inspector?.badge?.source || inspector?.line?.planet || '');
     const visibleLineY = aspectLines
@@ -2292,15 +2292,6 @@ export default function GannamoChart({
         onClick={handleCanvasClick}
         className={`absolute inset-0 z-10 ${pivotPicker || gannPicker || gannCfg.pivotMode === 'manual' ? 'cursor-crosshair' : 'pointer-events-none'}`}
       />
-      <div
-        ref={countdownRef}
-        translate="no"
-        data-countdown={countdown}
-        className="pointer-events-none absolute right-2 z-20 rounded border border-gold/40 bg-panel/90 px-1.5 py-0.5 text-[10px] font-mono text-gold"
-        style={{ top: 4 }}
-      >
-        {countdown}
-      </div>
       {demoPositions.map((pos) => {
         if (!ready || !candleRef.current) return null;
         const y = candleRef.current.priceToCoordinate(pos.entry);

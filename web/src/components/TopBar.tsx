@@ -225,7 +225,7 @@ export default function TopBar({
         {price > 0 && (
           <div className="flex shrink-0 flex-col leading-none" translate="no" data-top-price={price} data-top-change={change24h}>
             <span className="text-[10px] font-semibold text-slate-100">{priceText}</span>
-            <span title="24h" className={`header-change text-[9px] ${change24h >= 0 ? 'text-green-400' : 'text-red-400'}`}>{changeText}</span>
+            {change24h !== 0 && <span title="24h" className={`header-change text-[9px] ${change24h >= 0 ? 'text-green-400' : 'text-red-400'}`}>{changeText}</span>}
           </div>
         )}
         {user && (

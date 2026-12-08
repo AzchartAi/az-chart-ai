@@ -32,7 +32,7 @@ import { runAutoScan, scanInstitutional, type AutoScanResult } from '@/lib/autoS
 import { signInDemo, signOut, useAuth, type AuthMode, type AuthUser } from '@/lib/auth';
 import { CONTROL_SETTINGS, type ControlId, type SettingsModal } from '@/lib/controls';
 import type { DailyMap, MarketMeta, MetaMap } from '@/lib/data';
-import { loadDaily, loadMeta, loadPlanets } from '@/lib/data';
+import { isBinanceLiveSymbol, loadDaily, loadMeta, loadPlanets } from '@/lib/data';
 import { DEFAULT_ELLIOTT, migrateElliottConfig } from '@/lib/elliott';
 import { DEFAULT_GPL, effectiveUnit, migrateGplConfig, pairKey, PLANETS, TEMPLATES, type Ephemeris, type GplConfig, type PlanetName } from '@/lib/gann';
 import { DEFAULT_GANN, migrateGannConfig, type GannConfig, type ManualPivot, type Sq9Mark } from '@/lib/gannTools';
@@ -310,9 +310,25 @@ export default function Page() {
   }, [orderFlow.replay.enabled, lastPrice, livePrice]);
 
   const dailyBars = daily[symbol] || [];
-  const prevClose = dailyBars.length > 1 ? dailyBars[dailyBars.length - 2].c : livePrice;
-  const rawChange24h = prevClose > 0 ? ((livePrice - prevClose) / prevClose) * 100 : 0;
-  const change24h = Number.isFinite(rawChange24h) ? rawChange24h : 0;
+  // 24h change from Binance ticker (same source family as live bars);
+  // fixture-prev-close math produced misleading values like -22%.
+  const [tickerChange, setTickerChange] = useState<number | null>(null);
+  useEffect(() => {
+    setTickerChange(null);
+    if (!(isBinanceLiveSymbol(symbol) || symbol === 'gold')) return;
+    let cancelled = false;
+    const code = symbol === 'gold' ? 'PAXGUSDT' : `${symbol.toUpperCase()}USDT`;
+    fetch(`https://api.binance.com/api/v3/ticker/24hr?symbol=${code}`, { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (cancelled || !data) return;
+        const value = Number(data.priceChangePercent);
+        if (Number.isFinite(value)) setTickerChange(value);
+      })
+      .catch(() => { /* leave null: change badge stays hidden */ });
+    return () => { cancelled = true; };
+  }, [symbol]);
+  const change24h = tickerChange ?? 0;
   const unit = effectiveUnit(cfg, currentMeta?.unit || 10, currentMeta?.last);
 
   // Demo account (Exness-style): top pill + deck Buy/Sell + chart position tags.
