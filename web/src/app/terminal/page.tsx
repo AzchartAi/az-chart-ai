@@ -339,11 +339,20 @@ export default function Page() {
   const demoBuyPrice = livePrice + demoSpreadHalf;
   const demoPositions = useMemo(
     () => demo.openOrders.filter((o) => o.symbol === symbol).map((o) => ({
-      id: o.id, side: o.side, lot: o.lot, entry: o.entry,
+      id: o.id, side: o.side, lot: o.lot, entry: o.entry, sl: o.sl, tp1: o.tp1,
       pnl: livePrice > 0 ? demoOrderPnl(o, livePrice) : 0,
+      pnlAtSl: demoOrderPnl(o, o.sl),
+      pnlAtTp: demoOrderPnl(o, o.tp1),
+      entryTs: Math.floor(o.openedAt / 1000),
     })),
     [demo.openOrders, symbol, livePrice],
   );
+  const [selectedDemoId, setSelectedDemoId] = useState<string | null>(null);
+  const [demoEditOpen, setDemoEditOpen] = useState(false);
+  const [editSl, setEditSl] = useState(0);
+  const [editTp, setEditTp] = useState(0);
+  const [editTrailing, setEditTrailing] = useState(false);
+  const selectedDemo = demo.openOrders.find((o) => o.id === selectedDemoId) || null;
   const placeDemo = useCallback((side: 'buy' | 'sell') => {
     demo.placeMarket(side, symbol);
     setAlertToast(side === 'buy' ? 'تم فتح شراء تجريبي ✓' : 'تم فتح بيع تجريبي ✓');
@@ -1280,6 +1289,8 @@ export default function Page() {
                     schoolPlan={schoolPlan}
                     demoPositions={demoPositions}
                     onCloseDemoPosition={demo.closeOrder}
+                    onSelectDemoPosition={setSelectedDemoId}
+                    onModifyDemoPosition={demo.modifyOrder}
                     institutional={institutionalHits}
                     target={chartTarget}
                     fitRequest={fitRequest}
@@ -1419,6 +1430,112 @@ export default function Page() {
           </>
         )}
       />
+
+      {selectedDemo && (
+        <div
+          className="fixed inset-x-2 bottom-[calc(var(--bottom-dock-height,148px)+8px)] z-[65] md:left-auto md:right-4 md:w-[380px]"
+          data-demo-order-sheet="true"
+        >
+          <div className="relative rounded-2xl border border-gold/40 bg-[#0B0F1A] p-3 shadow-2xl">
+            <button
+              type="button"
+              aria-label={lang === 'en' ? 'Close order details' : 'إغلاق تفاصيل الصفقة'}
+              onClick={() => setSelectedDemoId(null)}
+              className="absolute end-2 top-2 grid h-8 w-8 place-items-center rounded-full border border-gold/50 bg-panel text-gold"
+            >
+              ✕
+            </button>
+            <div className="text-center text-[10px] tracking-widest text-slate-500" translate="no">#{selectedDemo.id.slice(-6).toUpperCase()}</div>
+            <div className="mt-1 flex items-center justify-between gap-2">
+              <span className="text-[12px] font-black text-slate-100" translate="no">
+                {symbol.toUpperCase()} <span className="rounded bg-slate-700/60 px-1 text-[8px]">TP</span> <span className="rounded bg-slate-700/60 px-1 text-[8px]">SL</span>
+              </span>
+              <b className={(livePrice > 0 ? demoOrderPnl(selectedDemo, livePrice) : 0) >= 0 ? 'text-emerald-300' : 'text-rose-300'} translate="no">
+                {(livePrice > 0 ? demoOrderPnl(selectedDemo, livePrice) : 0) >= 0 ? '+' : ''}{(livePrice > 0 ? demoOrderPnl(selectedDemo, livePrice) : 0).toFixed(2)} USD
+              </b>
+            </div>
+            <p className="mt-0.5 text-[10px]" translate="no">
+              <span className={selectedDemo.side === 'buy' ? 'text-emerald-300' : 'text-rose-300'}>{selectedDemo.side === 'buy' ? 'Buy' : 'Sell'} {selectedDemo.lot} lot</span>
+              <span className="text-slate-400"> at {fmtBriefPrice(selectedDemo.entry)}</span>
+              <span className="float-end text-slate-400">{fmtBriefPrice(livePrice)}</span>
+            </p>
+            <div className="mt-3 grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                data-demo-order-edit="true"
+                onClick={() => { setEditSl(selectedDemo.sl); setEditTp(selectedDemo.tp1); setEditTrailing(Boolean(selectedDemo.trailing)); setDemoEditOpen(true); }}
+                className="min-h-11 rounded-xl border border-line bg-panel px-3 text-[11px] font-bold text-slate-200"
+              >
+                {lang === 'en' ? 'Edit' : 'تعديل'}
+              </button>
+              <button
+                type="button"
+                data-demo-order-close="true"
+                onClick={() => { demo.closeOrder(selectedDemo.id); setSelectedDemoId(null); }}
+                className="min-h-11 rounded-xl border border-rose-400/50 bg-rose-500/15 px-3 text-[11px] font-bold text-rose-200"
+              >
+                {lang === 'en' ? 'Close order' : 'إغلاق الصفقة'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {selectedDemo && demoEditOpen && (
+        <div
+          className="fixed inset-x-2 bottom-[calc(var(--bottom-dock-height,148px)+8px)] z-[80] max-h-[62dvh] overflow-y-auto md:left-auto md:right-4 md:w-[380px]"
+          data-demo-modify-sheet="true"
+        >
+          <div className="relative rounded-2xl border border-gold/40 bg-[#0B0F1A] p-3 shadow-2xl">
+            <button
+              type="button"
+              aria-label={lang === 'en' ? 'Close modify' : 'إغلاق التعديل'}
+              onClick={() => setDemoEditOpen(false)}
+              className="absolute end-2 top-2 grid h-8 w-8 place-items-center rounded-full border border-gold/50 bg-panel text-gold"
+            >
+              ✕
+            </button>
+            <h3 className="mb-2 text-[12px] font-black text-gold">{lang === 'en' ? 'Modify order' : 'تعديل الصفقة'}</h3>
+            <div className="mb-2">
+              <div className="mb-1 flex items-center justify-between">
+                <span className="text-[11px] font-bold text-slate-200">{lang === 'en' ? 'Stop Loss' : 'وقف الخسارة'}</span>
+                <label className="flex items-center gap-1.5 text-[9px] text-slate-400">
+                  <input type="checkbox" checked={editTrailing} onChange={(e) => setEditTrailing(e.target.checked)} className="h-4 w-4 accent-amber-400" />
+                  Trailing
+                </label>
+              </div>
+              <div className="flex items-stretch gap-1" dir="ltr">
+                <button type="button" aria-label="SL minus" onClick={() => setEditSl((v) => Math.max(unit, v - unit))} className="min-h-11 w-11 rounded-lg border border-line bg-panel text-slate-200">−</button>
+                <input type="number" step={unit} value={editSl || ''} onChange={(e) => setEditSl(Number(e.target.value))} className="min-h-11 min-w-0 flex-1 rounded-lg border border-line bg-ink/60 px-2 text-center text-[12px] text-orange-200" translate="no" data-demo-edit-sl="true" />
+                <button type="button" aria-label="SL plus" onClick={() => setEditSl((v) => v + unit)} className="min-h-11 w-11 rounded-lg border border-line bg-panel text-slate-200">+</button>
+              </div>
+              <p className="mt-0.5 text-[9px] text-orange-300/80" translate="no">{demoOrderPnl(selectedDemo, editSl).toFixed(2)} USD · {demo.equity > 0 ? (demoOrderPnl(selectedDemo, editSl) / demo.equity * 100).toFixed(2) : '0'}%</p>
+            </div>
+            <div className="mb-3">
+              <div className="mb-1 text-[11px] font-bold text-slate-200">{lang === 'en' ? 'Take Profit' : 'جني الربح'}</div>
+              <div className="flex items-stretch gap-1" dir="ltr">
+                <button type="button" aria-label="TP minus" onClick={() => setEditTp((v) => Math.max(unit, v - unit))} className="min-h-11 w-11 rounded-lg border border-line bg-panel text-slate-200">−</button>
+                <input type="number" step={unit} value={editTp || ''} onChange={(e) => setEditTp(Number(e.target.value))} className="min-h-11 min-w-0 flex-1 rounded-lg border border-line bg-ink/60 px-2 text-center text-[12px] text-emerald-200" translate="no" data-demo-edit-tp="true" />
+                <button type="button" aria-label="TP plus" onClick={() => setEditTp((v) => v + unit)} className="min-h-11 w-11 rounded-lg border border-line bg-panel text-slate-200">+</button>
+              </div>
+              <p className="mt-0.5 text-[9px] text-emerald-300/80" translate="no">{demoOrderPnl(selectedDemo, editTp).toFixed(2)} USD · {demo.equity > 0 ? (demoOrderPnl(selectedDemo, editTp) / demo.equity * 100).toFixed(2) : '0'}%</p>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <button type="button" onClick={() => setDemoEditOpen(false)} className="min-h-11 rounded-xl border border-line bg-panel px-3 text-[11px] font-bold text-slate-300">
+                {lang === 'en' ? 'Cancel' : 'إلغاء'}
+              </button>
+              <button
+                type="button"
+                data-demo-edit-confirm="true"
+                onClick={() => { if (demo.modifyOrder(selectedDemo.id, { sl: editSl, tp1: editTp, trailing: editTrailing })) setDemoEditOpen(false); }}
+                className="min-h-11 rounded-xl bg-amber-400 px-3 text-[11px] font-black text-ink"
+              >
+                ✓ {lang === 'en' ? 'Confirm' : 'تأكيد'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {demoManageOpen && (
         <div

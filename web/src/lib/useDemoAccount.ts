@@ -23,6 +23,8 @@ export interface DemoOrder {
   pnl?: number;
   closedAt?: number;
   closeReason?: 'TP' | 'SL' | 'Manual';
+  trailing?: boolean;
+  trailDist?: number;
 }
 
 export interface DemoAccountState {
@@ -74,6 +76,8 @@ export function useDemoAccount(livePrice: number) {
   const [lot, setLot] = useState(0.02);
   const [notice, setNotice] = useState('');
   const appliedCloseIds = useRef<Set<string>>(new Set());
+  const accountRef = useRef(account);
+  accountRef.current = account;
 
   useEffect(() => { setAccount(loadAccount()); setLoaded(true); }, []);
   useEffect(() => {
@@ -99,6 +103,15 @@ export function useDemoAccount(livePrice: number) {
           return order;
         }
         if (order.status === 'open') {
+          if (order.trailing && order.trailDist) {
+            if (order.side === 'buy' && livePrice - order.entry > order.trailDist) {
+              const trailed = livePrice - order.trailDist;
+              if (trailed > order.sl) { changed = true; order = { ...order, sl: trailed }; }
+            } else if (order.side === 'sell' && order.entry - livePrice > order.trailDist) {
+              const trailed = livePrice + order.trailDist;
+              if (trailed < order.sl) { changed = true; order = { ...order, sl: trailed }; }
+            }
+          }
           const hitTp = order.side === 'buy' ? livePrice >= order.tp1 : livePrice <= order.tp1;
           const hitSl = order.side === 'buy' ? livePrice <= order.sl : livePrice >= order.sl;
           if (hitTp || hitSl) {
@@ -147,6 +160,26 @@ export function useDemoAccount(livePrice: number) {
     flash('تم تعليق أمر تجريبي عند الدخول ✓');
   }, [lot, flash]);
 
+  const modifyOrder = useCallback((id: string, patch: { sl?: number; tp1?: number; trailing?: boolean }): boolean => {
+    const current = accountRef.current.orders.find((o) => o.id === id);
+    if (!current || current.status !== 'open') return false;
+    const sl = patch.sl ?? current.sl;
+    const tp1 = patch.tp1 ?? current.tp1;
+    const valid = current.side === 'buy' ? (sl < current.entry && tp1 > current.entry) : (sl > current.entry && tp1 < current.entry);
+    if (!valid || !(sl > 0) || !(tp1 > 0)) {
+      flash('قيم غير منطقية: يجب أن يحيط الوقف والهدف بسعر الدخول');
+      return false;
+    }
+    setAccount((prev) => ({
+      ...prev,
+      orders: prev.orders.map((o) => (o.id === id
+        ? { ...o, sl, tp1, trailing: patch.trailing ?? o.trailing, trailDist: patch.trailing ? Math.abs(o.entry - sl) : o.trailDist }
+        : o)),
+    }));
+    flash('تم تعديل الصفقة ✓');
+    return true;
+  }, [flash]);
+
   const closeOrder = useCallback((id: string) => {
     if (!livePrice) return;
     setAccount((prev) => {
@@ -190,7 +223,7 @@ export function useDemoAccount(livePrice: number) {
   return {
     account, openOrders, pendingOrders, closedOrders, floating, equity, perf,
     lot, setLot, notice, flash,
-    placeMarket, placePending, closeOrder, cancelOrder, deposit,
+    placeMarket, placePending, closeOrder, cancelOrder, deposit, modifyOrder,
   };
 }
 

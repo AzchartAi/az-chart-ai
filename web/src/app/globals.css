@@ -2918,3 +2918,6 @@ body { background: var(--obsidian); }
 .copilot-hub { background: rgba(10,12,18,.88) !important; backdrop-filter: blur(16px) !important; -webkit-backdrop-filter: blur(16px) !important; }
 .copilot-minimized { max-height: 64px !important; overflow: hidden !important; }
 .copilot-minimized .copilot-tool-grid, .copilot-minimized .copilot-body { display: none !important; }
+
+.demo-drag-tag { cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+.demo-drag-tag:active { cursor: grabbing; }

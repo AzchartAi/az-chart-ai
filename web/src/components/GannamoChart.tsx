@@ -160,8 +160,10 @@ interface Props {
   /** Khulio: draw only nearest liquidity/Ironclad levels to declutter. */
   declutter?: boolean;
   /** Open demo positions drawn as entry lines with live PnL tags (Exness-style). */
-  demoPositions?: Array<{ id: string; side: 'buy' | 'sell'; lot: number; entry: number; pnl: number }>;
+  demoPositions?: Array<{ id: string; side: 'buy' | 'sell'; lot: number; entry: number; sl: number; tp1: number; pnl: number; pnlAtSl: number; pnlAtTp: number; entryTs: number }>;
   onCloseDemoPosition?: (id: string) => void;
+  onSelectDemoPosition?: (id: string) => void;
+  onModifyDemoPosition?: (id: string, patch: { sl?: number; tp1?: number }) => boolean;
   t: (key: string) => string;
 }
 
@@ -169,7 +171,7 @@ export default function GannamoChart({
   symbol, frame, mode, cfg, smcCfg, gannCfg, layers, manualPivot, pivotPicker,
   gannPicker, orderFlow, onReplayExit, onAddSq9Pivot, onAddFanPivot, autoAnchorKind, autoAnchorSeq,
   meta, daily, ephemeris, onToggleLayer, onOpenSettings, onManualPivot, onStatus, onNetworkError, onPrice, onChartBars, retryKey = 0,
-  advanced, market, onAiUpdate, autoScan, schoolPlan = null, institutional = [], target, fitRequest = 0, laserToken = 0, simpleMode = false, disableAstro = false, declutter = false, demoPositions = [], onCloseDemoPosition, t,
+  advanced, market, onAiUpdate, autoScan, schoolPlan = null, institutional = [], target, fitRequest = 0, laserToken = 0, simpleMode = false, disableAstro = false, declutter = false, demoPositions = [], onCloseDemoPosition, onSelectDemoPosition, onModifyDemoPosition, t,
 }: Props) {
   const boxRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -213,6 +215,10 @@ export default function GannamoChart({
   const [flowAlert, setFlowAlert] = useState('');
   const [levelFocus, setLevelFocus] = useState<string | null>(null);
   const [showPastHits, setShowPastHits] = useState(true);
+  const [demoDrafts, setDemoDrafts] = useState<Record<string, { sl?: number; tp1?: number }>>({});
+  const demoDraftsRef = useRef(demoDrafts);
+  demoDraftsRef.current = demoDrafts;
+  const demoDragRef = useRef<{ id: string; kind: 'sl' | 'tp'; startY: number; moved: boolean } | null>(null);
   const [seedArchive, setSeedArchive] = useState<ArchivedHarmonic[]>([]);
   const [archiveTick, setArchiveTick] = useState(0);
 
@@ -1663,17 +1669,43 @@ export default function GannamoChart({
     if (demoPositions.length) {
       ctx.save();
       for (const pos of demoPositions) {
-        const y = yOf(pos.entry);
-        if (y == null || y < 0 || y > h) continue;
-        const color = pos.side === 'buy' ? 'rgba(52,211,153,.95)' : 'rgba(251,113,133,.95)';
-        ctx.beginPath();
-        ctx.moveTo(0, y);
-        ctx.lineTo(w - axisWidth, y);
-        ctx.strokeStyle = color;
-        ctx.lineWidth = 1.6;
-        ctx.setLineDash([8, 5]);
-        ctx.stroke();
-        ctx.setLineDash([]);
+        const draft = demoDraftsRef.current[pos.id] || {};
+        const slPrice = draft.sl ?? pos.sl;
+        const tpPrice = draft.tp1 ?? pos.tp1;
+        const entryY = yOf(pos.entry);
+        const slY = yOf(slPrice);
+        const tpY = yOf(tpPrice);
+        const line = (y: number | null, color: string) => {
+          if (y == null || y < 0 || y > h) return;
+          ctx.beginPath();
+          ctx.moveTo(0, y);
+          ctx.lineTo(w - axisWidth, y);
+          ctx.strokeStyle = color;
+          ctx.lineWidth = 1.6;
+          ctx.setLineDash([8, 5]);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        };
+        line(tpY, 'rgba(52,211,153,.9)');
+        line(slY, 'rgba(251,146,60,.9)');
+        line(entryY, pos.side === 'buy' ? 'rgba(52,211,153,.95)' : 'rgba(251,113,133,.95)');
+        const entryIdx = pos.entryTs > 0 ? cleanBars.findIndex((b) => b.ts >= pos.entryTs) : -1;
+        const vx = entryIdx >= 0 ? xOf(entryIdx) : null;
+        if (vx != null && entryY != null && slY != null && tpY != null) {
+          ctx.beginPath();
+          ctx.moveTo(vx, Math.min(entryY, slY, tpY));
+          ctx.lineTo(vx, Math.max(entryY, slY, tpY));
+          ctx.strokeStyle = 'rgba(148,163,184,.7)';
+          ctx.lineWidth = 1;
+          ctx.setLineDash([]);
+          ctx.stroke();
+          for (const py of [entryY, slY, tpY]) {
+            ctx.beginPath();
+            ctx.arc(vx, py, 3, 0, Math.PI * 2);
+            ctx.fillStyle = 'rgba(226,232,240,.9)';
+            ctx.fill();
+          }
+        }
       }
       ctx.restore();
     }
@@ -2359,29 +2391,87 @@ export default function GannamoChart({
       />
       {demoPositions.map((pos) => {
         if (!ready || !candleRef.current) return null;
-        const y = candleRef.current.priceToCoordinate(pos.entry);
-        if (y == null || y < 0 || y > (boxRef.current?.clientHeight ?? 0)) return null;
-        const positive = pos.pnl >= 0;
-        return (
+        const draft = demoDrafts[pos.id] || {};
+        const slPrice = draft.sl ?? pos.sl;
+        const tpPrice = draft.tp1 ?? pos.tp1;
+        const yFor = (price: number) => { try { return candleRef.current?.priceToCoordinate(price) ?? null; } catch { return null; } };
+        const entryY = yFor(pos.entry);
+        const slY = yFor(slPrice);
+        const tpY = yFor(tpPrice);
+        const boxH = boxRef.current?.clientHeight ?? 0;
+        const startDrag = (e: React.PointerEvent, kind: 'sl' | 'tp') => {
+          e.preventDefault();
+          e.stopPropagation();
+          try { (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId); } catch { /* optional */ }
+          demoDragRef.current = { id: pos.id, kind, startY: e.clientY, moved: false };
+        };
+        const moveDrag = (e: React.PointerEvent, kind: 'sl' | 'tp') => {
+          const drag = demoDragRef.current;
+          if (!drag || drag.id !== pos.id || drag.kind !== kind) return;
+          if (Math.abs(e.clientY - drag.startY) > 4) drag.moved = true;
+          const rect = boxRef.current?.getBoundingClientRect();
+          if (!rect) return;
+          const price = candleRef.current?.coordinateToPrice(e.clientY - rect.top);
+          if (price == null || !Number.isFinite(price)) return;
+          const snapped = Math.round(price / unit) * unit;
+          setDemoDrafts((prev) => ({ ...prev, [pos.id]: { ...prev[pos.id], [kind === 'sl' ? 'sl' : 'tp1']: snapped } }));
+        };
+        const endDrag = (kind: 'sl' | 'tp') => {
+          const drag = demoDragRef.current;
+          demoDragRef.current = null;
+          if (!drag || drag.id !== pos.id) return;
+          if (!drag.moved) { onSelectDemoPosition?.(pos.id); return; }
+          const current = demoDraftsRef.current[pos.id];
+          const value = kind === 'sl' ? current?.sl : current?.tp1;
+          if (value != null) onModifyDemoPosition?.(pos.id, kind === 'sl' ? { sl: value } : { tp1: value });
+          setDemoDrafts((prev) => { const next = { ...prev }; delete next[pos.id]; return next; });
+        };
+        const dragTag = (kind: 'sl' | 'tp', price: number, amount: number, color: string, bg: string) => (
           <div
-            key={pos.id}
-            data-demo-position-tag={pos.id}
-            className="demo-position-tag"
-            style={{
-              top: y,
-              borderColor: positive ? 'rgba(52,211,153,.8)' : 'rgba(251,113,133,.8)',
-              color: positive ? '#6EE7B7' : '#FDA4AF',
-            }}
+            key={`${pos.id}-${kind}`}
+            data-demo-tag={kind}
+            data-demo-drag={kind}
+            className="demo-position-tag demo-drag-tag"
+            style={{ top: yFor(price) ?? -100, borderColor: color, color, background: bg }}
+            onPointerDown={(e) => startDrag(e, kind)}
+            onPointerMove={(e) => moveDrag(e, kind)}
+            onPointerUp={() => endDrag(kind)}
+            onPointerCancel={() => { demoDragRef.current = null; }}
+            role="button"
+            aria-label={kind === 'sl' ? 'سحب لتعديل وقف الخسارة' : 'سحب لتعديل جني الربح'}
           >
-            <span translate="no">{pos.lot} · {positive ? '+' : ''}{pos.pnl.toFixed(2)} USD</span>
-            <button
-              type="button"
-              aria-label={pos.side === 'buy' ? 'إغلاق صفقة الشراء التجريبية' : 'إغلاق صفقة البيع التجريبية'}
-              data-demo-tag-close={pos.id}
-              onClick={() => onCloseDemoPosition?.(pos.id)}
-            >
-              ✕
-            </button>
+            <span translate="no">{draft[kind === 'sl' ? 'sl' : 'tp1'] != null ? `$${fmt(price, unit)}` : `${pos.lot} · ${amount >= 0 ? '+' : ''}${amount.toFixed(2)} USD`}</span>
+            <span aria-hidden="true" className="opacity-70">⠿</span>
+          </div>
+        );
+        return (
+          <div key={pos.id} className="contents">
+            {slY != null && slY >= 0 && slY <= boxH && dragTag('sl', slPrice, pos.pnlAtSl, '#FB923C', 'rgba(67,32,4,.92)')}
+            {tpY != null && tpY >= 0 && tpY <= boxH && dragTag('tp', tpPrice, pos.pnlAtTp, '#34D399', 'rgba(4,47,46,.92)')}
+            {entryY != null && entryY >= 0 && entryY <= boxH && (
+              <div
+                data-demo-position-tag={pos.id}
+                className="demo-position-tag"
+                style={{
+                  top: entryY,
+                  borderColor: pos.pnl >= 0 ? 'rgba(52,211,153,.8)' : 'rgba(251,113,133,.8)',
+                  color: pos.pnl >= 0 ? '#6EE7B7' : '#FDA4AF',
+                }}
+                onClick={() => onSelectDemoPosition?.(pos.id)}
+                role="button"
+                aria-label="اختيار الصفقة التجريبية"
+              >
+                <span translate="no" className={pos.side === 'buy' ? 'text-emerald-300' : 'text-rose-300'}>{pos.side === 'buy' ? '+' : '−'}{pos.lot} · {pos.pnl >= 0 ? '+' : ''}{pos.pnl.toFixed(2)} USD</span>
+                <button
+                  type="button"
+                  aria-label={pos.side === 'buy' ? 'إغلاق صفقة الشراء التجريبية' : 'إغلاق صفقة البيع التجريبية'}
+                  data-demo-tag-close={pos.id}
+                  onClick={(e) => { e.stopPropagation(); onCloseDemoPosition?.(pos.id); }}
+                >
+                  ✕
+                </button>
+              </div>
+            )}
           </div>
         );
       })}
