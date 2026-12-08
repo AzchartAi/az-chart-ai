@@ -46,8 +46,11 @@ const frameSeconds: Record<string, number> = {
 
 const historyCapForFrame = (frame: string): number => {
   switch (frame) {
-    case '1m': return 12000;
-    case '5m': return 16000;
+    case '1m': return 60000;
+    case '5m': return 60000;
+    case '15m': return 120000;
+    case '30m': return 120000;
+    case '1h': return 90000;
     default: return 24000;
   }
 };
@@ -257,7 +260,7 @@ export default function GannamoChart({
   const aspectLines = useMemo(() => last
     ? buildAspectLines({ ephemeris, time: last.t, unit, cfg, price: last.c })
     : [], [ephemeris, last?.t, last?.c, unit, cfg]);
-  const smc = useMemo(() => computeSmc(bars, { ...smcCfg, maxActiveObs: 40, showMitigatedObs: true }), [bars, smcCfg]);
+  const smc = useMemo(() => computeSmc(bars, { ...smcCfg, maxActiveObs: 100000, showMitigatedObs: true }), [bars, smcCfg]);
   const pivot = useMemo(() => {
     if (mode !== 'ghannamo') return null;
     if (gannCfg.pivotMode === 'manual') return normalizeManualPivot(manualPivot || gannCfg.manualPivot || null);
@@ -284,7 +287,7 @@ export default function GannamoChart({
   }, [bars]);
   useEffect(() => {
     if (cleanBars.length >= 20) {
-      onChartBars?.(cleanBars.map((b) => ({ ts: b.ts, c: b.c, h: b.h, l: b.l, v: b.v })));
+      onChartBars?.(cleanBars.slice(-24000).map((b) => ({ ts: b.ts, c: b.c, h: b.h, l: b.l, v: b.v })));
     }
   }, [cleanBars, onChartBars]);
   const macd = useMemo(() => computeMacd(cleanBars), [cleanBars]);
@@ -313,7 +316,7 @@ export default function GannamoChart({
     [profiles],
   );
   const liveHarmonics = useMemo(
-    () => detectHarmonics(displayBars, smc.swings, { ...advanced.harmonic, enabled: advanced.harmonic.enabled || layers.harmonic, fullHistory: historyComplete, maxPatterns: historyComplete ? 400 : advanced.harmonic.maxPatterns }),
+    () => detectHarmonics(displayBars, smc.swings, { ...advanced.harmonic, enabled: advanced.harmonic.enabled || layers.harmonic, fullHistory: historyComplete, maxPatterns: historyComplete ? 2000 : advanced.harmonic.maxPatterns }),
     [displayBars, smc.swings, advanced.harmonic, layers.harmonic, historyComplete],
   );
   // Archived drawings (seed + this device) merge under live detections by
@@ -328,7 +331,7 @@ export default function GannamoChart({
     const added = persistDeviceArchive(liveHarmonics.patterns, displayBars, symbol, frame);
     if (added > 0) setArchiveTick((n) => n + 1);
   }, [liveHarmonics, displayBars, symbol, frame, layers.harmonic]);
-  const elliott = useMemo(() => detectElliottWaves(displayBars, smc.swings, { ...advanced.elliott, enabled: advanced.elliott.enabled || layers.elliott, maxSequences: 12 }, {
+  const elliott = useMemo(() => detectElliottWaves(displayBars, smc.swings, { ...advanced.elliott, enabled: advanced.elliott.enabled || layers.elliott, maxSequences: 200 }, {
     macd,
     rsi: computeRsi(displayBars),
     sweeps,

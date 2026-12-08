@@ -213,7 +213,7 @@ export function migrateElliottConfig(raw: any): ElliottConfig {
     return {
       enabled: boolValue(source.enabled, DEFAULT_ELLIOTT.enabled),
       swingLength: Math.round(clamp(finiteNumber(source.swingLength, DEFAULT_ELLIOTT.swingLength), 2, 20)),
-      maxSequences: Math.round(clamp(finiteNumber(source.maxSequences, DEFAULT_ELLIOTT.maxSequences), 1, 12)),
+      maxSequences: Math.round(clamp(finiteNumber(source.maxSequences, DEFAULT_ELLIOTT.maxSequences), 1, 200)),
       showTargets: boolValue(source.showTargets, DEFAULT_ELLIOTT.showTargets),
       fibMin,
       fibMax,

@@ -223,7 +223,7 @@ export function detectLiquidity(
         } satisfies LiquidityPool;
       })
       .sort((a, b) => b.strength - a.strength || b.price - a.price)
-      .slice(0, 40);
+      .slice(0, 500);
 
     const bslClusters = clusterLevels(bslCandidates, tolerance, volumes);
     const sslClusters = clusterLevels(sslCandidates, tolerance, volumes);
