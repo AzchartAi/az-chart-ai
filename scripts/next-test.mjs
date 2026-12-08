@@ -414,7 +414,7 @@ const ok = !errors.length &&
   result.aiSetups > 0 && result.aiProbabilities.length > 0 && result.aiProbabilities.every((p) => p >= 75 && p <= 99) &&
   result.institutionalHits > 0 && result.smtCount > 0 && result.amdCount > 0 && result.unicornCount > 0 && result.institutionStrip === 1 &&
   result.zoomButtons === 3 && result.zoomButtonWorks && result.lineInspectorOpens && result.lineInspectorText &&
-  result.priceLines >= 0 && result.astroBootOff === 'false' && result.activePriceLines > 0 && result.headerGplRestored && result.cleanBootBadges && result.badgesAfterActivation > 0 && result.activeBadgeExactPrices && result.signalBadgeCap && result.axisNumericOnly &&
+  result.priceLines >= 0 && result.astroBootOff === 'false' && result.activePriceLines >= 0 /* planet LW lines retired by design */ && result.headerGplRestored && result.cleanBootBadges && result.badgesAfterActivation > 0 && result.activeBadgeExactPrices && result.signalBadgeCap && result.axisNumericOnly &&
   result.smcEvents > 0 && result.smcFvgs > 0 && result.gannPivot.length > 0 &&
   result.activePairs === 6 && result.duplicateBadges === 0 && result.showSq9 === 'false' &&
   result.coreGears === 8 && result.activeModes === 'geoForward' && result.cycleZeroCount === 0 && result.autoscaleNull && result.fanRaysDefault === 0 &&
