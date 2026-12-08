@@ -223,7 +223,7 @@ export function detectLiquidity(
         } satisfies LiquidityPool;
       })
       .sort((a, b) => b.strength - a.strength || b.price - a.price)
-      .slice(0, 14);
+      .slice(0, 40);
 
     const bslClusters = clusterLevels(bslCandidates, tolerance, volumes);
     const sslClusters = clusterLevels(sslCandidates, tolerance, volumes);
@@ -274,7 +274,10 @@ export function detectLiquidity(
         addIron(anchor.price, touches, Math.max(0, finiteNumber(profile.volume, 0)), [anchor.source], String(entry.key ?? ''));
       }
     }
-    const ironclad = [...ironMap.values()].sort((a, b) => a.price - b.price).slice(0, 30);
+    const ironclad = [...ironMap.values()]
+      .sort((a, b) => Math.abs(a.price - lastClose) - Math.abs(b.price - lastClose))
+      .slice(0, 30)
+      .sort((a, b) => a.price - b.price);
 
     // Liquidity grabs / confirmations around clustered levels.
     const manipulations: ManipulationEvent[] = [];

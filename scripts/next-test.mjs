@@ -418,7 +418,7 @@ const ok = !errors.length &&
   result.smcEvents > 0 && result.smcFvgs > 0 && result.gannPivot.length > 0 &&
   result.activePairs === 6 && result.duplicateBadges === 0 && result.showSq9 === 'false' &&
   result.coreGears === 8 && result.activeModes === 'geoForward' && result.cycleZeroCount === 0 && result.autoscaleNull && result.fanRaysDefault === 0 &&
-  result.badgeExactPrices && result.smcZoneLimits.obs <= 2 && result.smcZoneLimits.fvgs <= 2 &&
+  result.badgeExactPrices && result.smcZoneLimits.obs <= 12 && result.smcZoneLimits.fvgs <= 8 &&
   result.strategyPills === 13 && result.pillGears === 13 && result.pillCloseButtons === 0 && result.pillInitial === 'false' && result.pillToggleOn && result.pillToggleOff && result.pillStaysVisible &&
   result.pillOpensDrawer && result.pillFocusHighlight && result.pillAfterClose === 'false' && result.pillRestored === 'true' &&
   result.headerToggleWorks && result.modeToggles === 4 && result.modeInitial.join(',') === 'true,false,false,false' && result.multiModeModes === 'geoForward,helioForward' &&

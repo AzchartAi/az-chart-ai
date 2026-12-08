@@ -220,6 +220,7 @@ export default function GannamoChart({
   demoDraftsRef.current = demoDrafts;
   const demoDragRef = useRef<{ id: string; kind: 'sl' | 'tp'; startY: number; moved: boolean } | null>(null);
   const [seedArchive, setSeedArchive] = useState<ArchivedHarmonic[]>([]);
+  const [historyComplete, setHistoryComplete] = useState(false);
   const [archiveTick, setArchiveTick] = useState(0);
 
   barsRef.current = bars;
@@ -239,7 +240,7 @@ export default function GannamoChart({
   // Permanent harmonic seed archive for this symbol/frame (survives updates).
   useEffect(() => {
     let cancelled = false;
-    if (!layers.harmonic) { setSeedArchive([]); return; }
+    if (!layers.harmonic && !advanced.harmonic.enabled) { setSeedArchive([]); return; }
     fetch(`/app-next/data/harmonics/${symbol}/${frame}.json`)
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
@@ -256,7 +257,7 @@ export default function GannamoChart({
   const aspectLines = useMemo(() => last
     ? buildAspectLines({ ephemeris, time: last.t, unit, cfg, price: last.c })
     : [], [ephemeris, last?.t, last?.c, unit, cfg]);
-  const smc = useMemo(() => computeSmc(bars, smcCfg), [bars, smcCfg]);
+  const smc = useMemo(() => computeSmc(bars, { ...smcCfg, maxActiveObs: 40, showMitigatedObs: true }), [bars, smcCfg]);
   const pivot = useMemo(() => {
     if (mode !== 'ghannamo') return null;
     if (gannCfg.pivotMode === 'manual') return normalizeManualPivot(manualPivot || gannCfg.manualPivot || null);
@@ -312,8 +313,8 @@ export default function GannamoChart({
     [profiles],
   );
   const liveHarmonics = useMemo(
-    () => detectHarmonics(displayBars, smc.swings, { ...advanced.harmonic, enabled: advanced.harmonic.enabled || layers.harmonic }),
-    [displayBars, smc.swings, advanced.harmonic, layers.harmonic],
+    () => detectHarmonics(displayBars, smc.swings, { ...advanced.harmonic, enabled: advanced.harmonic.enabled || layers.harmonic, fullHistory: historyComplete, maxPatterns: historyComplete ? 400 : advanced.harmonic.maxPatterns }),
+    [displayBars, smc.swings, advanced.harmonic, layers.harmonic, historyComplete],
   );
   // Archived drawings (seed + this device) merge under live detections by
   // timestamp fingerprint, so old patterns never vanish when the window moves.
@@ -327,7 +328,7 @@ export default function GannamoChart({
     const added = persistDeviceArchive(liveHarmonics.patterns, displayBars, symbol, frame);
     if (added > 0) setArchiveTick((n) => n + 1);
   }, [liveHarmonics, displayBars, symbol, frame, layers.harmonic]);
-  const elliott = useMemo(() => detectElliottWaves(displayBars, smc.swings, { ...advanced.elliott, enabled: advanced.elliott.enabled || layers.elliott }, {
+  const elliott = useMemo(() => detectElliottWaves(displayBars, smc.swings, { ...advanced.elliott, enabled: advanced.elliott.enabled || layers.elliott, maxSequences: 12 }, {
     macd,
     rsi: computeRsi(displayBars),
     sweeps,
@@ -548,6 +549,7 @@ export default function GannamoChart({
 
   useEffect(() => {
     let cancelled = false;
+    setHistoryComplete(false);
     if (!Object.keys(daily).length) return;
     loadBars(symbol, frame, daily).then(({ bars: next, source, error }) => {
       if (cancelled) return;
@@ -556,6 +558,7 @@ export default function GannamoChart({
       setStatus(text);
       onStatus?.(text);
       onNetworkError?.(error || '');
+      if (!canUseRest(symbol)) setHistoryComplete(true);
       // Progressive full history: page older chunks in the background until
       // inception (or the per-frame cap), preserving the current view.
       if (canUseRest(symbol) && next.length) {
@@ -590,6 +593,7 @@ export default function GannamoChart({
           }
           if (!cancelled) {
             historyDoneRef.current = `${symbol}:${frame}`;
+            setHistoryComplete(true);
             if (fitPendingRef.current) {
               fitPendingRef.current = false;
               try {
@@ -922,8 +926,19 @@ export default function GannamoChart({
     const badges: BadgeItem[] = [];
     const cycleOffset = last ? activeCycle(last.c, unit) : 0;
     const levelBudget = simpleMode ? 1 : 2;
-    const activeObs = smc.orderBlocks.filter((b) => !b.mitigated).slice(-levelBudget);
-    const activeFvgs = smc.fvgs.filter((g) => !g.filled).slice(-(3 - levelBudget));
+    const sampleVisible = <T,>(rows: T[], max: number): T[] => {
+      if (rows.length <= max) return rows;
+      const stride = Math.ceil(rows.length / max);
+      return rows.filter((_, i) => i % stride === 0).slice(0, max);
+    };
+    const activeObs = sampleVisible(
+      smc.orderBlocks.filter((b) => !b.mitigated && b.endIndex >= from && b.startIndex <= to),
+      simpleMode ? 2 : 12,
+    );
+    const activeFvgs = sampleVisible(
+      smc.fvgs.filter((g) => !g.filled && g.endIndex >= from && g.startIndex <= to),
+      simpleMode ? 1 : 8,
+    );
     const activeModes = activeGplModes(cfg);
 
     let profileLineCount = 0;
