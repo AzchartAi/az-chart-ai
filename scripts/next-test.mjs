@@ -359,6 +359,15 @@ await page.waitForTimeout(600);
 result.watchlistMarkets = await page.locator('[data-frame-watchlist-symbol]').count();
 await page.locator('[data-frame-watchlist-symbol]').filter({ hasText: 'SOLUSDT' }).click();
 await page.waitForTimeout(1200);
+// Poll for SOL cycle attribution (async bar load; fixed sleeps raced after
+// live ticks were throttled to 1/s and analysis sealed per candle).
+await page.waitForFunction(() => {
+  const el = document.querySelector('#chart-canvas > div');
+  try {
+    const counts = JSON.parse(el?.getAttribute('data-cycle-counts') || '{}');
+    return (counts['1'] || 0) > 0 && (counts['2'] || 0) > 0;
+  } catch { return false; }
+}, null, { timeout: 20000 }).catch(() => {});
 result.symbolAfterSelect = await page.locator('select[aria-label="symbol"]').inputValue();
 result.backToChart = (await page.locator('[data-deck-btn="trade"]').getAttribute('aria-pressed')) === 'true';
 result.solUnit = Number(await chartRoot.getAttribute('data-unit') || 0);

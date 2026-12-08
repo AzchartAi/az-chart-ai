@@ -332,7 +332,10 @@ export default function Page() {
   const unit = effectiveUnit(cfg, currentMeta?.unit || 10, currentMeta?.last);
 
   // Demo account (Exness-style): top pill + deck Buy/Sell + chart position tags.
-  const demo = useDemoAccount(livePrice);
+  // priceReady=false until the chart itself reports a price (lastPrice>0);
+  // before that `livePrice` falls back to static meta/fixture prices, which
+  // must never open/close trades (they closed fresh trades on refresh).
+  const demo = useDemoAccount(livePrice, lastPrice > 0);
   const [demoManageOpen, setDemoManageOpen] = useState(false);
   const demoSpreadHalf = unit * 0.32;
   const demoSellPrice = Math.max(0, livePrice - demoSpreadHalf);
@@ -340,12 +343,12 @@ export default function Page() {
   const demoPositions = useMemo(
     () => demo.openOrders.filter((o) => o.symbol === symbol).map((o) => ({
       id: o.id, side: o.side, lot: o.lot, entry: o.entry, sl: o.sl, tp1: o.tp1,
-      pnl: livePrice > 0 ? demoOrderPnl(o, livePrice) : 0,
+      pnl: demo.priceReady && livePrice > 0 ? demoOrderPnl(o, livePrice) : 0,
       pnlAtSl: demoOrderPnl(o, o.sl),
       pnlAtTp: demoOrderPnl(o, o.tp1),
       entryTs: Math.floor(o.openedAt / 1000),
     })),
-    [demo.openOrders, symbol, livePrice],
+    [demo.openOrders, demo.priceReady, symbol, livePrice],
   );
   const [selectedDemoId, setSelectedDemoId] = useState<string | null>(null);
   const [demoEditOpen, setDemoEditOpen] = useState(false);
@@ -1257,7 +1260,23 @@ export default function Page() {
                   Khulio VIP
                 </button>
               </div>
-              <SchoolSelector active={selectedSchools} onToggle={applySchool} onToggleAll={applyAllSchools} onLongPress={openFamilySettings} t={t} />
+              <div className="flex items-center gap-1.5 px-1" data-mobile-tools="true">
+                <div className="min-w-0 flex-1">
+                  <SchoolSelector active={selectedSchools} onToggle={applySchool} onToggleAll={applyAllSchools} onLongPress={openFamilySettings} t={t} />
+                </div>
+                <button
+                  type="button"
+                  data-mobile-gann="true"
+                  data-control="gann-mobile"
+                  aria-pressed={toolsActive.gann}
+                  onClick={() => { setLayers((c) => ({ ...c, gpl: true })); setGannCfg((c) => ({ ...c, showSq9: true })); openGann('sq9'); }}
+                  className={`flex h-9 shrink-0 items-center justify-center gap-1 rounded-lg border px-2 text-[11px] font-black ${toolsActive.gann ? 'border-gold bg-gold/20 text-gold' : 'border-gold/50 bg-panel text-slate-100'}`}
+                >
+                  <span translate="no">📐</span>
+                  <span>{lang === 'en' ? 'Gann' : 'جان'}</span>
+                  {toolsActive.gann && <span className="text-[8px]" aria-hidden="true">●</span>}
+                </button>
+              </div>
               </div>
               <aside className="hidden" data-sidebar="left">
                 <div className="sticky top-14 rounded-xl border border-line bg-panel p-2">

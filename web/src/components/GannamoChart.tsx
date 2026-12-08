@@ -257,15 +257,38 @@ export default function GannamoChart({
 
   const last = bars[bars.length - 1];
   const unit = effectiveUnit(cfg, meta[symbol]?.unit || 10, last?.c);
-  const aspectLines = useMemo(() => last
-    ? buildAspectLines({ ephemeris, time: last.t, unit, cfg, price: last.c })
-    : [], [ephemeris, last?.t, last?.c, unit, cfg]);
-  const smc = useMemo(() => computeSmc(bars, { ...smcCfg, maxActiveObs: 100000, showMitigatedObs: true }), [bars, smcCfg]);
+  // Analysis (SMC/harmonics/Elliott/liquidity/audits) runs on candle closes,
+  // not on every live tick. Keying cleanBars by candle structure only (count +
+  // first/last timestamps) keeps its identity stable while the forming bar
+  // ticks, so the heavy detectors recompute once per candle instead of ~10x/s.
+  // The forming bar still updates visually via a dedicated update() effect.
+  // Key must include symbol/frame + a sealed-price fingerprint (first/middle
+  // bar closes): fixture files for different symbols share identical
+  // timestamps/lengths, and an initial load can replace bars with identical
+  // structure but different prices. First/mid closes never tick intra-candle,
+  // so the freeze still holds while the forming bar updates.
+  const midBar = bars[Math.floor(bars.length / 2)];
+  const barKey = `${symbol}:${frame}:${bars.length}:${bars[0]?.ts ?? 0}:${bars[bars.length - 1]?.ts ?? 0}:${bars[0]?.c ?? 0}:${midBar?.c ?? 0}`;
+  const cleanBars = useMemo<Bar[]>(() => {
+    const out: Bar[] = [];
+    for (const bar of bars) {
+      if (!Number.isFinite(bar.ts)) continue;
+      if (out.length && bar.ts <= out[out.length - 1].ts) continue;
+      out.push(bar);
+    }
+    return out;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [barKey]);
+  const sealedLast = cleanBars[cleanBars.length - 1];
+  const aspectLines = useMemo(() => sealedLast
+    ? buildAspectLines({ ephemeris, time: sealedLast.t, unit, cfg, price: sealedLast.c })
+    : [], [ephemeris, sealedLast?.t, sealedLast?.c, unit, cfg]);
+  const smc = useMemo(() => computeSmc(cleanBars, { ...smcCfg, maxActiveObs: 6000, showMitigatedObs: true }), [cleanBars, smcCfg]);
   const pivot = useMemo(() => {
     if (mode !== 'ghannamo') return null;
     if (gannCfg.pivotMode === 'manual') return normalizeManualPivot(manualPivot || gannCfg.manualPivot || null);
-    return resolvePivot(bars, gannCfg, visibleRange);
-  }, [bars, gannCfg, manualPivot, mode, visibleRange]);
+    return resolvePivot(cleanBars, gannCfg, visibleRange);
+  }, [cleanBars, gannCfg, manualPivot, mode, visibleRange]);
 
   const sq9Pivots = useMemo(() => gannCfg.sq9Pivots.filter((p) => p.visible), [gannCfg.sq9Pivots]);
   const renderSq9Pivots = useMemo<Sq9Pivot[]>(() => {
@@ -276,15 +299,6 @@ export default function GannamoChart({
     return [];
   }, [sq9Pivots, gannCfg.showSq9, pivot]);
 
-  const cleanBars = useMemo<Bar[]>(() => {
-    const out: Bar[] = [];
-    for (const bar of bars) {
-      if (!Number.isFinite(bar.ts)) continue;
-      if (out.length && bar.ts <= out[out.length - 1].ts) continue;
-      out.push(bar);
-    }
-    return out;
-  }, [bars]);
   useEffect(() => {
     if (cleanBars.length >= 20) {
       onChartBars?.(cleanBars.slice(-24000).map((b) => ({ ts: b.ts, c: b.c, h: b.h, l: b.l, v: b.v })));
@@ -344,7 +358,7 @@ export default function GannamoChart({
   );
   const drawLiquidity = useMemo(() => {
     if (!declutter) return liquidityData;
-    const ref = last?.c || 0;
+    const ref = sealedLast?.c || 0;
     const pools = [
       ...liquidityData.pools.filter((p) => p.side === 'BSL' && p.price > ref).sort((a, b) => a.price - b.price).slice(0, 2),
       ...liquidityData.pools.filter((p) => p.side === 'SSL' && p.price < ref).sort((a, b) => b.price - a.price).slice(0, 2),
@@ -354,10 +368,10 @@ export default function GannamoChart({
       ...liquidityData.ironclad.filter((l) => l.type === 'SUPPORT' && l.price < ref).sort((a, b) => b.price - a.price).slice(0, 2),
     ];
     return { ...liquidityData, pools, ironclad, manipulations: [] as typeof liquidityData.manipulations };
-  }, [declutter, liquidityData, last?.c]);
+  }, [declutter, liquidityData, sealedLast?.c]);
   const ladder = useMemo(
-    () => buildLevelLadder(symbol, frame, daily[symbol] || [], cleanBars, last?.c || 0),
-    [symbol, frame, daily, cleanBars, last?.c],
+    () => buildLevelLadder(symbol, frame, daily[symbol] || [], cleanBars, sealedLast?.c || 0),
+    [symbol, frame, daily, cleanBars, sealedLast?.c],
   );
   const ladderAnchors = useMemo(() => nearestAnchors(ladder), [ladder]);
   const gannAnchorPrices = useMemo(() => [
@@ -371,7 +385,7 @@ export default function GannamoChart({
     symbol,
     frame,
     bars: displayBars,
-    price: last?.c || 0,
+    price: sealedLast?.c || 0,
     gannPrices: gannAnchorPrices,
     elliott: { ...elliott, targets: elliott.sequences.flatMap((s) => s.targets) },
     harmonics,
@@ -380,7 +394,7 @@ export default function GannamoChart({
     macd,
     delta: deltaData,
     market,
-  }, advanced.ai), [symbol, frame, displayBars, last?.c, gannAnchorPrices, elliott, harmonics, liquidityData, smc, macd, deltaData, market, advanced.ai]);
+  }, advanced.ai), [symbol, frame, displayBars, sealedLast?.c, gannAnchorPrices, elliott, harmonics, liquidityData, smc, macd, deltaData, market, advanced.ai]);
   const fusionSetups = useMemo(
     () => buildFusionSetups({ market, scan: autoScan ?? null, config: advanced.ai }),
     [market, autoScan, advanced.ai],
@@ -746,6 +760,23 @@ export default function GannamoChart({
     viewKeyRef.current = viewKey;
     requestAnimationFrame(() => drawRef.current());
   }, [ready, cleanBars, displayBars, frame, symbol, cfg.projectionYears]);
+
+  // Live-only fast path: update the forming candle/volume point in place
+  // (cheap) instead of full setData + detector recompute on every tick.
+  useEffect(() => {
+    if (!ready || !bars.length || orderFlow.replay.enabled) return;
+    const bar = bars[bars.length - 1];
+    if (!bar || !Number.isFinite(bar.c)) return;
+    // Skip if this bar is already the sealed snapshot (no intra-candle change).
+    if (cleanBars[cleanBars.length - 1] === bar) return;
+    try {
+      const time = chartTime(bar, frame);
+      candleRef.current?.update({ time, open: bar.o, high: bar.h, low: bar.l, close: bar.c });
+      volumeRef.current?.update({ time, value: bar.v, color: bar.c >= bar.o ? 'rgba(38,166,154,.35)' : 'rgba(239,83,80,.35)' });
+    } catch { /* series not ready yet; full setData effect covers it */ }
+    requestAnimationFrame(() => drawRef.current());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [bars, ready, frame]);
 
   useEffect(() => {
     const chart = chartRef.current, LWC = lwcRef.current;
@@ -2259,7 +2290,7 @@ export default function GannamoChart({
     root?.setAttribute('data-unicorn-count', String(institutionalCounts.unicorn));
 
     ctx.restore();
-  }, [bars, frame, mode, cfg, smcCfg, gannCfg, layers, ephemeris, aspectLines, smc, pivot, fanRays, renderSq9Pivots, unit, visibleRange, olderLoads, tick, macd, gannCfg.showMacd, inspector, orderFlow, profiles, deltaData, sweeps, replayIndex, flowAlert, displayBars, elliott, harmonics, liquidityData, mergedSetups, advanced, market, autoScan, schoolPlan, institutionalCounts, target, laserToken, simpleMode, ladder, ladderAnchors, levelFocus, showPastHits, demoPositions, drawLiquidity]);
+  }, [bars, frame, mode, cfg, smcCfg, gannCfg, layers, ephemeris, aspectLines, smc, pivot, fanRays, renderSq9Pivots, unit, visibleRange, olderLoads, macd, gannCfg.showMacd, inspector, orderFlow, profiles, deltaData, sweeps, replayIndex, flowAlert, displayBars, elliott, harmonics, liquidityData, mergedSetups, advanced, market, autoScan, schoolPlan, institutionalCounts, target, laserToken, simpleMode, ladder, ladderAnchors, levelFocus, showPastHits, demoPositions, drawLiquidity]);
 
   drawRef.current = draw;
   useEffect(() => { requestAnimationFrame(draw); }, [draw, ready]);

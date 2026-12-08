@@ -2921,3 +2921,28 @@ body { background: var(--obsidian); }
 
 .demo-drag-tag { cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
 .demo-drag-tag:active { cursor: grabbing; }
+
+/* ---------- Floating section sheet: never clipped behind the fixed deck ----------
+   Previously the bottom pane sat in flow below a fixed-height chart pane, so
+   tall sheets (Strategies ~1675px) overflowed past the viewport/deck and rows
+   (incl. Gann) were unreachable. As a fixed, scrollable overlay anchored above
+   the deck, every row is reachable while the chart keeps its exact size. */
+@media (max-width: 767px) {
+  .obsidian-terminal:not(.sheet-closed) [data-split-pane="bottom"] {
+    position: fixed !important;
+    left: 6px !important;
+    right: 6px !important;
+    bottom: calc(var(--bottom-dock-height, 148px) + 6px) !important;
+    top: auto !important;
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: 56dvh !important;
+    overflow-y: auto !important;
+    -webkit-overflow-scrolling: touch !important;
+    overscroll-behavior: contain !important;
+    z-index: 38 !important;
+    border-radius: 16px !important;
+  }
+  .obsidian-terminal.sheet-closed [data-split-pane="bottom"] { display: none !important; }
+  .obsidian-terminal:not(.sheet-closed) [data-mobile-frame="true"] { min-height: 0 !important; }
+}

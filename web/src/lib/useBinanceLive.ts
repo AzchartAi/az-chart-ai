@@ -30,6 +30,14 @@ export function useBinanceLive(symbolCode: string, frame: string, apply: (bar: L
     ];
     const sockets: WebSocket[] = [];
     let disposed = false;
+    // Throttle live ticks: Binance pushes many per second; the whole terminal
+    // (chart + audits) cannot re-render at that rate on mobile. 1/s with a
+    // trailing flush keeps price fresh; a new candle always applies at once.
+    let lastTs = 0;
+    let lastAt = 0;
+    let pending: LiveBar | null = null;
+    let flushTimer: number | null = null;
+    const emit = (bar: LiveBar) => { lastTs = bar.ts; lastAt = Date.now(); apply(bar); };
 
     const connect = (index: number) => {
       if (disposed || index >= urls.length) return;
@@ -47,7 +55,19 @@ export function useBinanceLive(symbolCode: string, frame: string, apply: (bar: L
             ts: Math.floor(k.t / 1000),
             o: Number(k.o), h: Number(k.h), l: Number(k.l), c: Number(k.c), v: Number(k.v),
           };
-          apply(bar);
+          const nowMs = Date.now();
+          if (bar.ts !== lastTs || nowMs - lastAt >= 1000) {
+            if (flushTimer != null) { window.clearTimeout(flushTimer); flushTimer = null; pending = null; }
+            emit(bar);
+          } else {
+            pending = bar;
+            if (flushTimer == null) {
+              flushTimer = window.setTimeout(() => {
+                flushTimer = null;
+                if (pending && !disposed) { const next = pending; pending = null; emit(next); }
+              }, Math.max(50, 1000 - (nowMs - lastAt)));
+            }
+          }
         } catch {
           return;
         }
@@ -63,6 +83,7 @@ export function useBinanceLive(symbolCode: string, frame: string, apply: (bar: L
 
     return () => {
       disposed = true;
+      if (flushTimer != null) window.clearTimeout(flushTimer);
       for (const socket of sockets) {
         try { socket.close(); } catch { /* ignore */ }
       }

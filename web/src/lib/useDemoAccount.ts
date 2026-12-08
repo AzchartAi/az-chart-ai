@@ -53,13 +53,31 @@ export function demoMoney(value: number): string {
   return `${sign}$${value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
+function sanitizeOrders(orders: DemoOrder[]): DemoOrder[] {
+  return orders.map((o) => {
+    const entry = Number(o.entry);
+    const sl = Number(o.sl);
+    const tp1 = Number(o.tp1);
+    if (!(entry > 0) || !Number.isFinite(entry)) return o;
+    const valid = o.side === 'buy' ? (sl < entry && tp1 > entry) : (sl > entry && tp1 < entry);
+    if (valid && sl > 0 && tp1 > 0) return { ...o, entry, sl, tp1, lot: Number(o.lot) || o.lot };
+    // Corrupted/stale stored levels (wrong side of entry): rebuild sane 1.2% risk levels.
+    const risk = entry * 0.012;
+    return {
+      ...o, entry,
+      sl: o.side === 'buy' ? entry - risk : entry + risk,
+      tp1: o.side === 'buy' ? entry + risk * 2 : entry - risk * 2,
+    };
+  });
+}
+
 function loadAccount(): DemoAccountState {
   try {
     const raw = window.localStorage.getItem(KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<DemoAccountState>;
       if (typeof parsed.balance === 'number' && Array.isArray(parsed.orders)) {
-        return { balance: parsed.balance, orders: parsed.orders as DemoOrder[] };
+        return { balance: parsed.balance, orders: sanitizeOrders(parsed.orders as DemoOrder[]) };
       }
     }
   } catch { /* fresh demo account */ }
@@ -70,7 +88,7 @@ function loadAccount(): DemoAccountState {
  * Shared demo-account state (terminal top pill, deck Buy/Sell, chart tags,
  * management sheet). Persisted locally only; educational paper trading.
  */
-export function useDemoAccount(livePrice: number) {
+export function useDemoAccount(livePrice: number, priceReady = true) {
   const [account, setAccount] = useState<DemoAccountState>({ balance: 10000, orders: [] });
   const [loaded, setLoaded] = useState(false);
   const [lot, setLot] = useState(0.02);
@@ -91,8 +109,11 @@ export function useDemoAccount(livePrice: number) {
   }, []);
 
   // Activate pending orders at their limit; auto-close open orders at TP/SL.
+  // Guarded by priceReady: on first load `livePrice` may still be the static
+  // fixture/stale meta price (e.g. BTC 61093) while real chart price is ~47k —
+  // evaluating SL/TP against that bogus price closed fresh trades on refresh.
   useEffect(() => {
-    if (!livePrice || livePrice <= 0) return;
+    if (!priceReady || !livePrice || livePrice <= 0) return;
     setAccount((prev) => {
       let changed = false;
       let realized = 0;
@@ -133,9 +154,10 @@ export function useDemoAccount(livePrice: number) {
       if (!changed) return prev;
       return { balance: prev.balance + realized, orders };
     });
-  }, [livePrice]);
+  }, [livePrice, priceReady]);
 
   const placeMarket = useCallback((side: 'buy' | 'sell', symbol: string) => {
+    if (!priceReady) { flash('بانتظار تحميل السعر الحي أولاً…'); return; }
     if (!livePrice || livePrice <= 0) return;
     const risk = livePrice * 0.012;
     const order: DemoOrder = {
@@ -147,7 +169,7 @@ export function useDemoAccount(livePrice: number) {
     };
     setAccount((prev) => ({ ...prev, orders: [order, ...prev.orders] }));
     flash(side === 'buy' ? 'تم فتح شراء تجريبي ✓' : 'تم فتح بيع تجريبي ✓');
-  }, [livePrice, lot, flash]);
+  }, [livePrice, lot, flash, priceReady]);
 
   const placePending = useCallback((symbol: string, signal: DemoSignalInput) => {
     const order: DemoOrder = {
@@ -181,7 +203,7 @@ export function useDemoAccount(livePrice: number) {
   }, [flash]);
 
   const closeOrder = useCallback((id: string) => {
-    if (!livePrice) return;
+    if (!priceReady || !livePrice) return;
     setAccount((prev) => {
       const target = prev.orders.find((o) => o.id === id);
       if (!target || target.status !== 'open') return prev;
@@ -193,7 +215,7 @@ export function useDemoAccount(livePrice: number) {
       flash(`تم إغلاق الصفقة · ${demoMoney(pnl)}`);
       return { balance: prev.balance + pnl, orders };
     });
-  }, [livePrice, flash]);
+  }, [livePrice, flash, priceReady]);
 
   const cancelOrder = useCallback((id: string) => {
     setAccount((prev) => ({ ...prev, orders: prev.orders.filter((o) => o.id !== id) }));
@@ -210,8 +232,8 @@ export function useDemoAccount(livePrice: number) {
   const pendingOrders = useMemo(() => account.orders.filter((o) => o.status === 'pending'), [account.orders]);
   const closedOrders = useMemo(() => account.orders.filter((o) => o.status === 'closed'), [account.orders]);
   const floating = useMemo(
-    () => (livePrice > 0 ? openOrders.reduce((sum, o) => sum + demoOrderPnl(o, livePrice), 0) : 0),
-    [openOrders, livePrice],
+    () => (priceReady && livePrice > 0 ? openOrders.reduce((sum, o) => sum + demoOrderPnl(o, livePrice), 0) : 0),
+    [openOrders, livePrice, priceReady],
   );
   const equity = account.balance + floating;
   const perf = useMemo(() => {
@@ -221,7 +243,7 @@ export function useDemoAccount(livePrice: number) {
   }, [closedOrders]);
 
   return {
-    account, openOrders, pendingOrders, closedOrders, floating, equity, perf,
+    account, openOrders, pendingOrders, closedOrders, floating, equity, perf, priceReady,
     lot, setLot, notice, flash,
     placeMarket, placePending, closeOrder, cancelOrder, deposit, modifyOrder,
   };
