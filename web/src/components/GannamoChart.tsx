@@ -716,6 +716,11 @@ export default function GannamoChart({
       const root = canvasRef.current?.parentElement;
       root?.setAttribute('data-price-lines', '0');
       root?.setAttribute('data-astro-visible', 'false');
+      const cycleCounts: Record<string, number> = {};
+      for (const line of aspectLines) cycleCounts[line.cycles] = (cycleCounts[line.cycles] || 0) + 1;
+      root?.setAttribute('data-cycle-counts', JSON.stringify(cycleCounts));
+      root?.setAttribute('data-aspect-min', aspectLines.length ? String(Math.min(...aspectLines.map((l) => l.price))) : '');
+      root?.setAttribute('data-aspect-max', aspectLines.length ? String(Math.max(...aspectLines.map((l) => l.price))) : '');
       requestAnimationFrame(() => drawRef.current());
       return;
     }
