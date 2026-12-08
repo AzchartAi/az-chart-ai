@@ -1,0 +1,128 @@
+{
+  "generatedAt": "2026-12-08T00:21:16.621Z",
+  "horizonBars": 120,
+  "total": 1682,
+  "resolved": 1414,
+  "unresolved": 268,
+  "byName": {
+    "102%": {
+      "samples": 119,
+      "targetHits": 110,
+      "targetRate": 92
+    },
+    "Cypher": {
+      "samples": 73,
+      "targetHits": 64,
+      "targetRate": 88
+    },
+    "Gartley": {
+      "samples": 119,
+      "targetHits": 111,
+      "targetRate": 93
+    },
+    "AB=CD": {
+      "samples": 193,
+      "targetHits": 159,
+      "targetRate": 82
+    },
+    "Fibonacci": {
+      "samples": 98,
+      "targetHits": 89,
+      "targetRate": 91
+    },
+    "Crab": {
+      "samples": 66,
+      "targetHits": 60,
+      "targetRate": 91
+    },
+    "Deep Crab": {
+      "samples": 84,
+      "targetHits": 72,
+      "targetRate": 86
+    },
+    "Pig 223": {
+      "samples": 79,
+      "targetHits": 71,
+      "targetRate": 90
+    },
+    "Black Swan": {
+      "samples": 31,
+      "targetHits": 22,
+      "targetRate": 71
+    },
+    "Butterfly": {
+      "samples": 121,
+      "targetHits": 107,
+      "targetRate": 88
+    },
+    "Deep Gartley": {
+      "samples": 129,
+      "targetHits": 114,
+      "targetRate": 88
+    },
+    "Safety": {
+      "samples": 85,
+      "targetHits": 77,
+      "targetRate": 91
+    },
+    "White Swan": {
+      "samples": 42,
+      "targetHits": 37,
+      "targetRate": 88
+    },
+    "Bat": {
+      "samples": 73,
+      "targetHits": 63,
+      "targetRate": 86
+    },
+    "Alt Bat": {
+      "samples": 68,
+      "targetHits": 61,
+      "targetRate": 90
+    },
+    "Shark": {
+      "samples": 34,
+      "targetHits": 30,
+      "targetRate": 88
+    }
+  },
+  "byTier": {
+    "B": {
+      "samples": 1023,
+      "targetHits": 897,
+      "targetRate": 88
+    },
+    "C": {
+      "samples": 390,
+      "targetHits": 350,
+      "targetRate": 90
+    },
+    "A": {
+      "samples": 1,
+      "targetHits": 0,
+      "targetRate": 0
+    }
+  },
+  "byBucket": {
+    "40-60": {
+      "samples": 1006,
+      "targetHits": 877,
+      "targetRate": 87
+    },
+    "<40": {
+      "samples": 236,
+      "targetHits": 213,
+      "targetRate": 90
+    },
+    "60-75": {
+      "samples": 167,
+      "targetHits": 153,
+      "targetRate": 92
+    },
+    "75-90": {
+      "samples": 5,
+      "targetHits": 4,
+      "targetRate": 80
+    }
+  }
+}

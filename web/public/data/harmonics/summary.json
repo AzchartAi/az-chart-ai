@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-07T18:37:15.511Z",
+  "generatedAt": "2026-12-08T00:21:13.619Z",
   "files": {
     "aapl": {
       "15m": {
@@ -565,8 +565,8 @@
     }
   },
   "patternTotals": {
-    "Cypher": 87,
     "102%": 133,
+    "Cypher": 87,
     "AB=CD": 223,
     "Gartley": 137,
     "Fibonacci": 110,
@@ -578,8 +578,8 @@
     "Safety": 108,
     "Black Swan": 48,
     "White Swan": 51,
-    "Alt Bat": 74,
     "Bat": 84,
+    "Alt Bat": 74,
     "Shark": 42
   },
   "totalPatterns": 1682

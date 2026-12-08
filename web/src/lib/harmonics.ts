@@ -25,7 +25,12 @@ export interface HarmonicPattern {
   /** Nested swing stride: 1 = primary scale, 2 = multi-scale/nested. */
   scale: 1 | 2;
   ratios: Record<string, number>;
+  /** Geometric fidelity 1-99 from mean capped ratio error (no 50 floor). */
   score: number;
+  passCount: number;
+  checkCount: number;
+  avgErrorPct: number;
+  tier: 'A' | 'B' | 'C';
   completed: boolean;
 }
 
@@ -287,8 +292,24 @@ export function detectHarmonics(
         }
         if (pass < 3) continue;
 
-        const rawScore = 100 - (errorSum / spec.checks.length) * 100 * 20;
-        const score = Math.round(clamp(Number.isFinite(rawScore) ? rawScore : 50, 50, 99));
+        // Fidelity from the PASSED checks' mean error, penalised per failed
+        // check — one wild ratio cannot flatten every score to a floor.
+        const passedErrors: number[] = [];
+        for (const check of spec.checks) {
+          const ratio = ratios[check.key];
+          if (!Number.isFinite(ratio)) continue;
+          let best = Infinity;
+          for (const expected of check.values) {
+            if (expected > 0) best = Math.min(best, Math.abs(ratio - expected) / expected);
+          }
+          if (Number.isFinite(best) && best <= tolerance) passedErrors.push(best);
+        }
+        const avgError = passedErrors.length
+          ? passedErrors.reduce((sum, v) => sum + v, 0) / passedErrors.length
+          : 0.25;
+        const failedCount = Math.max(0, spec.checks.length - pass);
+        const score = Math.round(clamp(100 * Math.exp(-avgError / 0.09) * Math.pow(0.82, failedCount), 1, 99));
+        const tier: HarmonicPattern['tier'] = pass === spec.checks.length && avgError < 0.035 ? 'A' : avgError < 0.06 ? 'B' : 'C';
         const key = `${scale}:${points.map((point) => point.index).join('-')}`;
         if (seen.has(`${spec.name}|${key}`)) continue;
         seen.add(`${spec.name}|${key}`);
@@ -323,6 +344,10 @@ export function detectHarmonics(
           scale,
           ratios: Object.fromEntries(Object.entries(ratios).map(([name, value]) => [name, Number.isFinite(value) ? value : 0])) as Record<string, number>,
           score,
+          passCount: pass,
+          checkCount: spec.checks.length,
+          avgErrorPct: Math.round(avgError * 10000) / 100,
+          tier,
           completed,
         });
         if (result.patterns.length >= config.maxPatterns) break;

@@ -24,6 +24,10 @@ export interface ArchivedHarmonic {
   tp2: number;
   sl: number;
   score: number;
+  passCount?: number;
+  checkCount?: number;
+  avgErrorPct?: number;
+  tier?: 'A' | 'B' | 'C';
   completed: boolean;
   source: 'seed' | 'device';
 }
@@ -80,6 +84,10 @@ export function toArchived(
     tp2: pattern.tp2,
     sl: pattern.sl,
     score: pattern.score,
+    passCount: pattern.passCount,
+    checkCount: pattern.checkCount,
+    avgErrorPct: pattern.avgErrorPct,
+    tier: pattern.tier,
     completed: pattern.completed,
     source,
   };
@@ -169,6 +177,10 @@ export function reanchorArchived(
       scale: 1,
       ratios: {},
       score: row.score,
+      passCount: row.passCount ?? 3,
+      checkCount: row.checkCount ?? 4,
+      avgErrorPct: row.avgErrorPct ?? 0,
+      tier: row.tier ?? (row.score >= 85 ? 'A' : row.score >= 65 ? 'B' : 'C'),
       completed: true,
     });
   }

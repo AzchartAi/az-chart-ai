@@ -467,7 +467,7 @@ export default function GannamoChart({
     if (badgeHit) {
       const info = badgeHit.info || { source: badgeHit.text, price: last?.c || 0, time: last?.t || '', detail: '' };
       const badgeDistancePct = last?.c ? ((info.price - last.c) / last.c * 100) : 0;
-      setInspector({ badge: info, distance: badgeDistancePct });
+      setInspector({ badge: info, distance: badgeDistancePct, anchor: { x, y } });
       try {
         window.dispatchEvent(new CustomEvent('az:info', {
           detail: {
@@ -505,7 +505,7 @@ export default function GannamoChart({
     const priceText = line.price.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     const equation = `${lon.toFixed(2)}° ${sign} (${lon.toFixed(2)}°) + ${line.cycles}×360° = ${(lon + line.cycles * 360).toFixed(2)}° × $${unit} = $${priceText}`;
     const distance = last?.c ? ((line.price - last.c) / last.c * 100) : 0;
-    setInspector({ line, sign, degInSign, lon, span, equation, distance });
+    setInspector({ line, sign, degInSign, lon, span, equation, distance, anchor: { x, y } });
   }, [aspectLines, unit, last?.c, last?.t]);
   clickInspectorRef.current = inspectAt;
 
@@ -1508,7 +1508,7 @@ export default function GannamoChart({
         if (dX != null && dY != null && inView(dX)) {
           badges.push({
             id: `harmonic-${pattern.id}`,
-            text: `${pattern.direction === 'bull' ? '▲' : '▼'} ${pattern.name} ${Math.round(pattern.score)}% MATCH · PRZ $${fmt(mid, unit)}`,
+            text: `${pattern.direction === 'bull' ? '▲' : '▼'} ${pattern.name} مطابقة ${Math.round(pattern.score)}% (${pattern.passCount}/${pattern.checkCount} · ${pattern.tier}) · PRZ $${fmt(mid, unit)}`,
             color: pattern.direction === 'bull' ? '#34d399' : '#fb7185',
             y: dY,
             x: dX,
@@ -2097,6 +2097,11 @@ export default function GannamoChart({
     root?.setAttribute('data-elliott-scenario', elliott.aiPath?.scenario || '');
     root?.setAttribute('data-harmonic-patterns', String(harmonics.patterns.length));
     root?.setAttribute('data-harmonic-names', JSON.stringify(harmonics.patterns.map((p) => p.name)));
+    root?.setAttribute('data-visible-patterns', JSON.stringify(harmonics.patterns.slice(0, 14).map((p) => ({
+      name: p.name, direction: p.direction, score: p.score, passCount: p.passCount, checkCount: p.checkCount,
+      tier: p.tier, przMid: Math.round(((p.prz.low + p.prz.high) / 2) * 100) / 100,
+      tp1: Math.round(p.tp1 * 100) / 100, sl: Math.round(p.sl * 100) / 100, completed: p.completed,
+    }))));
     root?.setAttribute('data-harmonic-types', JSON.stringify([...new Set(harmonics.patterns.map((p) => p.name))]));
     root?.setAttribute('data-liquidity-pools', String(liquidityData.pools.length));
     root?.setAttribute('data-ironclad-levels', String(drawLiquidity.ironclad.length));
@@ -2118,6 +2123,16 @@ export default function GannamoChart({
     root?.setAttribute('data-institutional-hits', String(institutionalCounts.total));
     root?.setAttribute('data-smt-count', String(institutionalCounts.smt));
     root?.setAttribute('data-amd-count', String(institutionalCounts.amd));
+    const inspectedPrice = inspector?.badge?.price ?? inspector?.line?.price;
+    if (Number.isFinite(inspectedPrice)) {
+      const iy = yOf(inspectedPrice as number);
+      if (iy != null && iy >= 0 && iy <= h) {
+        ctx.beginPath(); ctx.moveTo(0, iy); ctx.lineTo(w - axisWidth, iy);
+        ctx.strokeStyle = 'rgba(245,192,66,.30)'; ctx.lineWidth = 7; ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(0, iy); ctx.lineTo(w - axisWidth, iy);
+        ctx.strokeStyle = 'rgba(253,230,138,.95)'; ctx.lineWidth = 2; ctx.stroke();
+      }
+    }
     root?.setAttribute('data-unicorn-count', String(institutionalCounts.unicorn));
 
     ctx.restore();
@@ -2411,7 +2426,16 @@ export default function GannamoChart({
         <div
           dir="ltr"
           data-inspector="true"
-          className="chart-setup-card absolute right-10 top-16 z-30 w-64 rounded-xl border border-gold/40 bg-panel/95 p-3 text-[10px] shadow-2xl"
+          className="chart-setup-card absolute z-30 w-64 rounded-xl border border-gold/40 bg-panel/95 p-3 text-[10px] shadow-2xl"
+          style={(() => {
+            const anchorPt = (inspector as { anchor?: { x: number; y: number } }).anchor;
+            if (!anchorPt) return { right: 40, top: 64 };
+            const boxW = boxRef.current?.clientWidth ?? 390;
+            const boxH = boxRef.current?.clientHeight ?? 600;
+            const left = Math.min(Math.max(8, anchorPt.x + 14), Math.max(8, boxW - 264));
+            const top = Math.min(Math.max(8, anchorPt.y - 24), Math.max(8, boxH - 190));
+            return { left, top };
+          })()}
         >
           <div className="mb-2 flex items-center justify-between gap-2">
             <span className="font-bold text-gold">{t('inspector.title')}</span>
@@ -2472,6 +2496,17 @@ export default function GannamoChart({
               </div>
             </>
           )}
+          <button
+            type="button"
+            data-inspector-ask-ai="true"
+            onClick={() => {
+              const src = inspector.badge ? `${inspector.badge.source} عند $${fmt(inspector.badge.price, unit)}${inspector.badge.detail ? ` — ${inspector.badge.detail}` : ''}` : `${inspector.line.name} ${inspector.line.aspect} عند $${fmt(inspector.line.price, unit)} — ${inspector.equation}`;
+              window.dispatchEvent(new CustomEvent('az:ask-ai', { detail: { question: `اشرح لي هذا المستوى ولماذا هو هنا: ${src}` } }));
+            }}
+            className="mt-2 min-h-9 w-full rounded-lg border border-gold/60 bg-gold/15 px-2 text-[10px] font-black text-gold"
+          >
+            اسأل AI عن هذا المستوى
+          </button>
         </div>
       )}
       <div className="pointer-events-none absolute bottom-2 left-2 z-20 rounded-md border border-line bg-panel/80 px-2 py-1 text-[10px] text-slate-400" translate="no">

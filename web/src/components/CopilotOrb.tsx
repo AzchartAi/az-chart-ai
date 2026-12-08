@@ -4,7 +4,11 @@ import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPoi
 import { runAutoScan } from '@/lib/autoScan';
 import { loadMarketContext } from '@/lib/marketContext';
 import { useAuth } from '@/lib/auth';
-import { askProviders, loadByokKeys, localDeterministicAnswer, saveByokKeys, type ProviderId } from '@/lib/aiProviders';
+import { askProviders, loadByokKeys, localDeterministicAnswer, saveByokKeys, type ChatVisiblePattern, type ProviderId } from '@/lib/aiProviders';
+import { loadBars, loadDaily } from '@/lib/data';
+import type { Bar } from '@/lib/gann';
+import { computeSmc, DEFAULT_SMC } from '@/lib/smc';
+import { detectHarmonics, DEFAULT_HARMONIC } from '@/lib/harmonics';
 import { generateImage } from '@/lib/imageGen';
 import { getTrades, journalStats, saveTrades as saveJournalTrades, type TradeRecord } from '@/lib/analytics';
 
@@ -102,6 +106,83 @@ function explainInfo(context: InfoContext | null): { role: string; meaning: stri
 }
 
 /** Floating AZ AI Copilot with six institutional power tools. */
+const CHAT_FRAMES = ['1m', '5m', '15m', '30m', '1h', '2h', '4h', '6h', '12h', '1D', '3D', '1W', '1M', '1Y'];
+
+function parseRequestedFrame(question: string, current: string): string {
+  const q = String(question || '').toLowerCase();
+  if (/سنوي|سنة|year|annual|\b1y\b/.test(q)) return '1Y';
+  if (/شهري|شهر|monthly|\bmonth/.test(q)) return '1M';
+  if (/أسبوعي|اسبوعي|أسبوع|weekly|\b1w\b/.test(q)) return '1W';
+  if (/يومي|يوم|daily|\b1d\b/.test(q)) return '1D';
+  const m = q.match(/(\d+)\s*(دقيقة|دقائق|دقيقه|ساعة|ساعات|ساعه|min|mins?|minutes?|h\b|hours?)/);
+  if (m) {
+    const n = Number(m[1]);
+    const isHour = /ساع|ساعه|h\b|hour/.test(m[2]);
+    const candidate = isHour ? `${n}h` : `${n}m`;
+    if (CHAT_FRAMES.includes(candidate)) return candidate;
+  }
+  const direct = q.match(/\b(1m|5m|15m|30m|1h|2h|4h|6h|12h|1d|3d|1w|1y)\b/);
+  if (direct) { const f = direct[1]; return f === '1d' ? '1D' : f === '1w' ? '1W' : f === '1y' ? '1Y' : f.toLowerCase() === '1h' ? '1h' : f; }
+  return q.includes('1M') ? '1M' : current;
+}
+
+function aggregateBars(bars: Bar[], unit: 'month' | 'year'): Bar[] {
+  const groups = new Map<string, Bar[]>();
+  for (const bar of bars) {
+    const d = new Date(bar.ts * 1000);
+    const key = unit === 'month' ? `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}` : `${d.getUTCFullYear()}`;
+    const arr = groups.get(key) || [];
+    arr.push(bar);
+    groups.set(key, arr);
+  }
+  return [...groups.values()].map((rows) => ({
+    t: rows[0].t, ts: rows[0].ts, o: rows[0].o,
+    h: Math.max(...rows.map((r) => r.h)), l: Math.min(...rows.map((r) => r.l)),
+    c: rows[rows.length - 1].c, v: rows.reduce((sum, r) => sum + (r.v || 0), 0),
+  })).sort((a, b) => a.ts - b.ts);
+}
+
+const chatPatternCache = new Map<string, ChatVisiblePattern[]>();
+let chatStatsCache: Record<string, { samples: number; targetRate: number }> | null = null;
+
+async function computePatternsFor(symbol: string, frame: string): Promise<ChatVisiblePattern[]> {
+  const cacheKey = `${symbol}|${frame}`;
+  const cached = chatPatternCache.get(cacheKey);
+  if (cached) return cached;
+  let bars: Bar[] = [];
+  if (frame === '1M' || frame === '1Y') {
+    const daily = await loadDaily();
+    bars = aggregateBars(daily[symbol] || [], frame === '1M' ? 'month' : 'year');
+  } else {
+    const daily = await loadDaily();
+    const loaded = await loadBars(symbol, frame, daily);
+    bars = loaded.bars;
+  }
+  if (bars.length < 20) { chatPatternCache.set(cacheKey, []); return []; }
+  const smc = computeSmc(bars, DEFAULT_SMC);
+  const result = detectHarmonics(bars, smc.swings, { ...DEFAULT_HARMONIC, enabled: true, maxPatterns: 14 });
+  const patterns = result.patterns.map((pt) => ({
+    name: pt.name, direction: pt.direction, score: pt.score,
+    passCount: pt.passCount, checkCount: pt.checkCount, tier: pt.tier,
+    przMid: Math.round(((pt.prz.low + pt.prz.high) / 2) * 100) / 100,
+    tp1: Math.round(pt.tp1 * 100) / 100, sl: Math.round(pt.sl * 100) / 100,
+    completed: pt.completed,
+  }));
+  chatPatternCache.set(cacheKey, patterns);
+  return patterns;
+}
+
+async function loadPatternStats(): Promise<Record<string, { samples: number; targetRate: number }>> {
+  if (chatStatsCache) return chatStatsCache;
+  try {
+    const res = await fetch('/app-next/data/harmonics/stats.json');
+    if (!res.ok) throw new Error('no stats');
+    const data = await res.json();
+    chatStatsCache = (data?.byName || {}) as Record<string, { samples: number; targetRate: number }>;
+  } catch { chatStatsCache = {}; }
+  return chatStatsCache;
+}
+
 export default function CopilotOrb() {
   const orbRef = useRef<HTMLButtonElement>(null);
   const movedRef = useRef(false);
@@ -144,7 +225,15 @@ export default function CopilotOrb() {
       setOpen(true);
     };
     window.addEventListener('az:open-tool', onOpenTool);
-    return () => window.removeEventListener('az:open-tool', onOpenTool);
+    const onAskAi = (event: Event) => {
+      const question = String((event as CustomEvent<{ question?: string }>).detail?.question || '');
+      setMinimized(false);
+      setTool('chat');
+      setOpen(true);
+      if (question) setChatInput(question);
+    };
+    window.addEventListener('az:ask-ai', onAskAi);
+    return () => { window.removeEventListener('az:open-tool', onOpenTool); window.removeEventListener('az:ask-ai', onAskAi); };
   }, []);
   const [byok, setByok] = useState<Partial<Record<ProviderId, string>>>({});
   const [cfAccountId, setCfAccountId] = useState('');
@@ -316,6 +405,7 @@ export default function CopilotOrb() {
     }
   }, [symbol, frame]);
 
+  const [minimized, setMinimized] = useState(false);
   const [chatInput, setChatInput] = useState('');
   const [chatImage, setChatImage] = useState('');
   const [chatMessages, setChatMessages] = useState<{ role: 'user' | 'az'; text: string; image?: string }[]>([
@@ -333,6 +423,9 @@ export default function CopilotOrb() {
       `setups=${pick('data-ai-setups')}`,
       `elliott=${pick('data-elliott-sequences')}`,
       `harmonics=${pick('data-harmonic-patterns')}`,
+      `schools=${String(document.querySelector('[data-school-selector]')?.getAttribute('data-schools-active') || '')}`,
+      `price=${String(document.querySelector('[data-top-price]')?.getAttribute('data-top-price') || '')}`,
+      `patterns=${String(pick('data-visible-patterns') || '').slice(0, 1400)}`,
       `liquidity=${pick('data-liquidity-pools')}`,
       `winRate=${pick('data-school-winrate')}`,
       `journal=${JSON.stringify(journalStats(trades))}`,
@@ -349,6 +442,30 @@ export default function CopilotOrb() {
     setChatInput('');
     setChatImage('');
     setBusy(true);
+    const reqFrame = parseRequestedFrame(question, frame);
+    let answerPatterns: ChatVisiblePattern[] | undefined;
+    let answerFrame = frame;
+    let extraContext = '';
+    const wantsPatterns = /نموذج|نمط|pattern|هارمونيك|harmonic/i.test(question);
+    const readDomPatterns = (): ChatVisiblePattern[] => {
+      try {
+        const raw = document.querySelector('#chart-canvas > div[data-visible-patterns]')?.getAttribute('data-visible-patterns') || '';
+        const parsed = raw ? JSON.parse(raw) : [];
+        return Array.isArray(parsed) ? parsed : [];
+      } catch { return []; }
+    };
+    if (reqFrame !== frame || wantsPatterns || /الأقرب|اقرب|أقرب|nearest/.test(question)) {
+      try {
+        if (reqFrame === frame) {
+          answerPatterns = readDomPatterns();
+          if (!answerPatterns.length) answerPatterns = await computePatternsFor(symbol, reqFrame);
+        } else {
+          answerPatterns = await computePatternsFor(symbol, reqFrame);
+          answerFrame = reqFrame;
+        }
+        if (answerPatterns.length) extraContext = `requestedFrame=${answerFrame} patterns=${JSON.stringify(answerPatterns.slice(0, 10))}`;
+      } catch { /* fall back to DOM context */ }
+    }
     if (!attachedImage && /ولّد|ولد|اصنع|صورة|image|generate/i.test(question)) {
       try {
         const url = await generateImage({
@@ -378,6 +495,9 @@ export default function CopilotOrb() {
       tp2: matchedSignal.tp2,
       tp3: matchedSignal.tp3,
     } : result;
+    const chartPriceNow = Number(document.querySelector('[data-top-price]')?.getAttribute('data-top-price') || 0);
+    const staleScan = !matchedSignal && chartPriceNow > 0 && effectiveResult && Math.abs(effectiveResult.entry - chartPriceNow) / chartPriceNow > 0.05;
+    const safeResult = staleScan ? null : effectiveResult;
     let answer: string;
     let providerLabel = 'local';
     try {
@@ -385,7 +505,7 @@ export default function CopilotOrb() {
       const reply = await askProviders({
         messages: [{
           role: 'user',
-          content: `${question}${context ? `\n\n[Chart context: ${context}]` : ''}${attachedImage ? '\n\n[User attached a chart image]' : ''}`,
+          content: `${question}${context ? `\n\n[Chart context: ${context}]` : ''}${extraContext ? `\n\n[Requested frame context: ${extraContext}]` : ''}${attachedImage ? '\n\n[User attached a chart image]' : ''}`,
         }],
         proxyEndpoint,
         byokKeys: byok,
@@ -394,7 +514,12 @@ export default function CopilotOrb() {
       answer = reply.text;
       providerLabel = `${reply.provider}:${reply.model}`;
     } catch {
-      answer = localDeterministicAnswer(question, effectiveResult, matchedSignal?.symbol || symbol, matchedSignal?.frame || frame);
+      answer = localDeterministicAnswer(question, safeResult, matchedSignal?.symbol || symbol, answerFrame, {
+        patterns: answerPatterns ?? readDomPatterns(),
+        livePrice: chartPriceNow > 0 ? chartPriceNow : undefined,
+        activeSchools: String(document.querySelector('[data-school-selector]')?.getAttribute('data-schools-active') || ''),
+        statsByName: await loadPatternStats(),
+      });
       providerLabel = 'local:deterministic';
     }
     setProviderStatus(providerLabel);
@@ -528,10 +653,11 @@ export default function CopilotOrb() {
       </button>
 
       {open && (
-        <section className="copilot-hub glass-3d" data-copilot-hub="true" style={{ right: Math.min(pos.right, 24), bottom: Math.min(pos.bottom + 56, 420) }}>
+        <section className={`copilot-hub glass-3d${minimized ? ' copilot-minimized' : ''}`} data-copilot-hub="true" style={{ right: Math.min(pos.right, 24), bottom: Math.min(pos.bottom + 56, 420) }}>
           <div className="copilot-hub-head">
             <strong translate="no">AZ AI Chat · محرك الذكاء</strong>
-            <span className="az-provider-status" data-provider-live="true" translate="no">{providerStatus}</span>
+            <span className="az-provider-status" data-provider-live="true">{providerStatus.startsWith('local') ? 'وضع محلي' : providerStatus}</span>
+            <button type="button" data-copilot-minimize="true" aria-label={minimized ? 'توسيع الشات' : 'تصغير الشات'} onClick={() => setMinimized((v) => !v)}>{minimized ? '⤢' : '−'}</button>
             <button type="button" onClick={() => setOpen(false)} aria-label="close">✕</button>
           </div>
           <div className="copilot-tool-grid">

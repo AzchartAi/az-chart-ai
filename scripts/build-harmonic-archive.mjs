@@ -80,7 +80,7 @@ for (const symbol of fs.readdirSync(tfRoot).sort()) {
       rows.push({
         key: fp, symbol, frame, name: pattern.name, direction: pattern.direction,
         times, prices, prz: pattern.prz, tp1: pattern.tp1, tp2: pattern.tp2, sl: pattern.sl,
-        score: pattern.score, completed: pattern.completed, source: 'seed',
+        score: pattern.score, passCount: pattern.passCount, checkCount: pattern.checkCount, avgErrorPct: pattern.avgErrorPct, tier: pattern.tier, completed: pattern.completed, source: 'seed',
       });
       summary.patternTotals[pattern.name] = (summary.patternTotals[pattern.name] || 0) + 1;
     }

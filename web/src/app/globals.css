@@ -2913,3 +2913,8 @@ body { background: var(--obsidian); }
   [data-section="hub-footer"] { grid-template-columns: 1fr !important; }
   [data-section="hub-footer"] > button:first-child { display: none !important; }
 }
+
+/* ---------- AI hub glass + minimized peek ---------- */
+.copilot-hub { background: rgba(10,12,18,.88) !important; backdrop-filter: blur(16px) !important; -webkit-backdrop-filter: blur(16px) !important; }
+.copilot-minimized { max-height: 64px !important; overflow: hidden !important; }
+.copilot-minimized .copilot-tool-grid, .copilot-minimized .copilot-body { display: none !important; }
