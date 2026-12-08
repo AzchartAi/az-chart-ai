@@ -256,7 +256,7 @@ result.gannFanRays = Number(await chartRoot.getAttribute('data-gann-fan-rays') |
 await page.locator('[role="dialog"] button:has-text("إغلاق ✕")').click();
 result.sq9Levels = Number(await chartRoot.getAttribute('data-sq9-levels') || 0);
 result.confluence = Number(await chartRoot.getAttribute('data-confluence') || 0);
-result.countdown = (await chartRoot.getAttribute('data-countdown') || '').trim();
+result.countdown = (await page.locator('[data-countdown-live="true"] b').innerText().catch(() => '')).trim();
 
 // Toolbar customizer
 await page.locator('header button[aria-label="المزيد"]').click();
