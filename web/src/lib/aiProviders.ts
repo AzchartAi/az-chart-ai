@@ -1,4 +1,4 @@
-export type ProviderId = 'local' | 'openrouter' | 'groq' | 'requesty' | 'gemini' | 'cloudflare';
+export type ProviderId = 'local' | 'openrouter' | 'groq' | 'requesty' | 'gemini' | 'deepseek' | 'cloudflare';
 
 export interface ChatMessage {
   role: 'user' | 'assistant' | 'system';
@@ -37,12 +37,13 @@ export const PROVIDERS: ProviderSpec[] = [
   { id: 'openrouter', label: 'OpenRouter', model: 'openrouter/free', baseUrl: 'https://openrouter.ai/api/v1', rpm: 20, daily: 50, note: '50/day، أو 1000/day بعد 10 credits' },
   { id: 'groq', label: 'Groq', model: 'openai/gpt-oss-20b', baseUrl: 'https://api.groq.com/openai/v1', rpm: 30, daily: 1000, note: '30 RPM · 1000 RPD · 8K TPM' },
   { id: 'requesty', label: 'Requesty', model: 'openai/gpt-oss-20b', baseUrl: 'https://router.requesty.ai/v1', rpm: 20, daily: 200, note: '200/day · routing + fallback' },
-  { id: 'gemini', label: 'Gemini', model: 'gemini-2.0-flash', baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai', rpm: 15, daily: 200, note: 'Free tier حسب الموديل' },
+  { id: 'gemini', label: 'Google Gemini', model: 'gemini-2.5-flash', baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai', rpm: 15, daily: 1500, note: 'طبقة Google AI Studio المجانية' },
+  { id: 'deepseek', label: 'DeepSeek', model: 'deepseek-chat', baseUrl: 'https://api.deepseek.com', rpm: 60, daily: 1000, note: 'حسب رصيد الحساب (سحابة DeepSeek)' },
   { id: 'cloudflare', label: 'Cloudflare AI', model: '@cf/openai/gpt-oss-20b', baseUrl: 'https://api.cloudflare.com/client/v4/accounts', rpm: 60, daily: 10000, note: '10,000 Neurons/day' },
 ];
 
 /** Order by free quota: Cloudflare 10k/day, Groq 1k/day, then smaller fallbacks. */
-export const FALLBACK_ORDER: ProviderId[] = ['cloudflare', 'groq', 'openrouter', 'requesty', 'gemini'];
+export const FALLBACK_ORDER: ProviderId[] = ['cloudflare', 'groq', 'openrouter', 'requesty', 'gemini', 'deepseek'];
 
 function systemPrompt(): ChatMessage {
   return {
@@ -151,6 +152,7 @@ export interface ChatVisiblePattern {
 }
 
 export interface ChatAnswerContext {
+  level?: { source: string; price: number; equation?: string; detail?: string } | null;
   patterns?: ChatVisiblePattern[];
   livePrice?: number;
   activeSchools?: string;
@@ -167,6 +169,22 @@ export function localDeterministicAnswer(question: string, card: { direction: st
   if (/tp|هدف|target/.test(lower)) return `أهداف ${symbol.toUpperCase()} على ${frame}: TP1 ${fmtValue(card.tp1)} · TP2 ${fmtValue(card.tp2)} · TP3 ${fmtValue(card.tp3)}. الوقف ${fmtValue(card.sl)}. TP4 وTP5 مضافين في البحث كأهداف ممتدة.`;
   if (/rare|نادرة/.test(lower)) return 'RARE يعني إن النمط أو المستوى ظهر مرة لثلاث مرات بس في البيانات المحمّلة. ده observed مش نسبة فوز موثوقة.';
   if (/غان|gann|فلك|astro|زمن/.test(lower)) return `المدرسة المهيمنة حاليًا: ${card.school}. التقارب ${card.confluence}% — الخطوط الفلكية بتتحسب من الدرجة × وحدة السعر + دورات 360°.`;
+  if (ctx?.level && /اشرح|لماذا|مستوى|level|explain|equation|معادلة|هذا الخط/.test(lower)) {
+    const lvl = ctx.level;
+    const src = String(lvl.source || '');
+    const aspectGloss = /conj|اقتران/i.test(src) ? 'اقتران (Conj): جرم وكوكب عند نفس الدرجة تقريبًا، فيُعامل السعر كمرآة لدرجته على مقياس الوحدة.'
+      : /opp|مقابلة/i.test(src) ? 'مقابلة (Opp): فرق 180° بين الدرجتين، وهي نقطة انعكاس كلاسيكية في المنهج.'
+      : /trine|تثليث/i.test(src) ? 'تثليث (Trine): فرق 120° بين الدرجتين.'
+      : /square|تربيع/i.test(src) ? 'تربيع (Square): فرق 90° بين الدرجتين.'
+      : /sextile|سداسي/i.test(src) ? 'سداسي (Sextile): فرق 60° بين الدرجتين.'
+      : 'مستوى محسوب من درجة فلكية × وحدة السعر مضافًا إليها دورات كاملة.';
+    const dist = ctx.livePrice && ctx.livePrice > 0
+      ? ` السعر الحالي ${fmtValue(ctx.livePrice)} ويبعد عنه ${Math.abs((lvl.price - ctx.livePrice) / ctx.livePrice * 100).toFixed(2)}% (${lvl.price >= ctx.livePrice ? 'المستوى أعلاه مقاومة محتملة' : 'المستوى أدناه دعم محتمل'}).`
+      : '';
+    const eq = lvl.equation ? ` المعادلة: ${lvl.equation}.` : '';
+    const det = lvl.detail ? ` ${lvl.detail}.` : '';
+    return `هذا المستوى (${src} عند ${fmtValue(lvl.price)}) مرسوم لأنه ${aspectGloss}${eq}${det}${dist} كسره/اختراقه بإغلاق شمعة يبطل قراءته.`;
+  }
   const patterns = ctx?.patterns ?? [];
   const patternLine = (pt: ChatVisiblePattern) => {
     const stat = ctx?.statsByName?.[pt.name];

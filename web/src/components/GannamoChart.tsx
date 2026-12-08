@@ -503,7 +503,8 @@ export default function GannamoChart({
     const degInSign = lon % 30;
     const span = line.cycleSpan || cycleSpan(unit);
     const priceText = line.price.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-    const equation = `${lon.toFixed(2)}° ${sign} (${lon.toFixed(2)}°) + ${line.cycles}×360° = ${(lon + line.cycles * 360).toFixed(2)}° × $${unit} = $${priceText}`;
+    const cyclesUsed = Math.max(0, Math.round((line.price / unit - lon) / 360));
+    const equation = `${lon.toFixed(2)}° ${sign} (${lon.toFixed(2)}°) + ${cyclesUsed}×360° = ${(lon + cyclesUsed * 360).toFixed(2)}° × $${unit} = $${priceText}`;
     const distance = last?.c ? ((line.price - last.c) / last.c * 100) : 0;
     setInspector({ line, sign, degInSign, lon, span, equation, distance, anchor: { x, y } });
   }, [aspectLines, unit, last?.c, last?.t]);
@@ -1955,7 +1956,9 @@ export default function GannamoChart({
         rows.forEach((row, index) => {
           const y = yOf(row.value);
           if (y == null) return;
-          const x = Math.min(chartRight - 8, originX + barWidth * (2 + index * 3));
+          const x = originX < chartRight * 0.55
+            ? chartRight - 72
+            : Math.min(chartRight - 8, originX + barWidth * (2 + index * 3));
           ctx.save();
           ctx.setLineDash([6, 4]);
           ctx.strokeStyle = row.color;
@@ -2501,7 +2504,11 @@ export default function GannamoChart({
             data-inspector-ask-ai="true"
             onClick={() => {
               const src = inspector.badge ? `${inspector.badge.source} عند $${fmt(inspector.badge.price, unit)}${inspector.badge.detail ? ` — ${inspector.badge.detail}` : ''}` : `${inspector.line.name} ${inspector.line.aspect} عند $${fmt(inspector.line.price, unit)} — ${inspector.equation}`;
-              window.dispatchEvent(new CustomEvent('az:ask-ai', { detail: { question: `اشرح لي هذا المستوى ولماذا هو هنا: ${src}` } }));
+              const level = inspector.badge
+                ? { source: inspector.badge.source, price: inspector.badge.price, detail: inspector.badge.detail, equation: inspector.badge.detail }
+                : { source: `${inspector.line.name} ${inspector.line.aspect}`, price: inspector.line.price, equation: inspector.equation };
+              setInspector(null);
+              window.dispatchEvent(new CustomEvent('az:ask-ai', { detail: { question: `اشرح لي هذا المستوى ولماذا هو هنا: ${src}`, level } }));
             }}
             className="mt-2 min-h-9 w-full rounded-lg border border-gold/60 bg-gold/15 px-2 text-[10px] font-black text-gold"
           >

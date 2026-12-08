@@ -219,7 +219,7 @@ export const DEFAULT_GPL: GplConfig = {
   thickness: 2,
   projectionYears: 1,
   template: 'conj-fwd',
-  showPlanetLines: true,
+  showPlanetLines: false,
   allHistory: false,
   unitPreset: 'auto',
   customUnit: 100,
@@ -243,6 +243,8 @@ export function migrateGplConfig(raw: Partial<GplConfig>): GplConfig {
   }
   return {
     ...merged,
+    // Planet horizontal lines are opt-in only; legacy stored `true` is retired.
+    showPlanetLines: false,
     modes,
     activePairs,
     smartNearby: typeof raw.smartNearby === 'boolean' ? raw.smartNearby : DEFAULT_GPL.smartNearby,

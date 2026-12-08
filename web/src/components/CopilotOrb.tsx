@@ -226,7 +226,9 @@ export default function CopilotOrb() {
     };
     window.addEventListener('az:open-tool', onOpenTool);
     const onAskAi = (event: Event) => {
-      const question = String((event as CustomEvent<{ question?: string }>).detail?.question || '');
+      const detail = (event as CustomEvent<{ question?: string; level?: { source: string; price: number; equation?: string; detail?: string } }>).detail;
+      const question = String(detail?.question || '');
+      if (detail?.level) setPendingLevel(detail.level);
       setMinimized(false);
       setTool('chat');
       setOpen(true);
@@ -406,6 +408,7 @@ export default function CopilotOrb() {
   }, [symbol, frame]);
 
   const [minimized, setMinimized] = useState(false);
+  const [pendingLevel, setPendingLevel] = useState<{ source: string; price: number; equation?: string; detail?: string } | null>(null);
   const [chatInput, setChatInput] = useState('');
   const [chatImage, setChatImage] = useState('');
   const [chatMessages, setChatMessages] = useState<{ role: 'user' | 'az'; text: string; image?: string }[]>([
@@ -481,6 +484,7 @@ export default function CopilotOrb() {
         setChatMessages((messages) => [...messages, { role: 'az', text: 'التوليد غير مهيأ الآن. استخدم تبويب المزودين في Vault أو Proxy Endpoint.' }]);
       }
       setBusy(false);
+      setPendingLevel(null);
       return;
     }
     const result = await runScan();
@@ -505,7 +509,7 @@ export default function CopilotOrb() {
       const reply = await askProviders({
         messages: [{
           role: 'user',
-          content: `${question}${context ? `\n\n[Chart context: ${context}]` : ''}${extraContext ? `\n\n[Requested frame context: ${extraContext}]` : ''}${attachedImage ? '\n\n[User attached a chart image]' : ''}`,
+          content: `${question}${context ? `\n\n[Chart context: ${context}]` : ''}${extraContext ? `\n\n[Requested frame context: ${extraContext}]` : ''}${pendingLevel ? `\n\n[Explained level: ${JSON.stringify(pendingLevel)}]` : ''}${attachedImage ? '\n\n[User attached a chart image]' : ''}`,
         }],
         proxyEndpoint,
         byokKeys: byok,
@@ -519,13 +523,15 @@ export default function CopilotOrb() {
         livePrice: chartPriceNow > 0 ? chartPriceNow : undefined,
         activeSchools: String(document.querySelector('[data-school-selector]')?.getAttribute('data-schools-active') || ''),
         statsByName: await loadPatternStats(),
+        level: pendingLevel,
       });
       providerLabel = 'local:deterministic';
     }
     setProviderStatus(providerLabel);
     setChatMessages((messages) => [...messages, { role: 'az', text: answer }]);
+    setPendingLevel(null);
     setBusy(false);
-  }, [chatInput, chatImage, imagePrompt, chartContext, runScan, symbol, frame, byok, cfAccountId, proxyEndpoint, isAdmin, liveSignal]);
+  }, [chatInput, chatImage, imagePrompt, chartContext, runScan, symbol, frame, byok, cfAccountId, proxyEndpoint, isAdmin, liveSignal, pendingLevel]);
 
   const riskAmount = balance * Math.max(0, riskPct) / 100;
   const slDistancePct = card ? Math.abs(card.entry - card.sl) / Math.max(card.entry, 1) * 100 : 1.2;
@@ -897,9 +903,9 @@ export default function CopilotOrb() {
                   </section>
                   <section className="az-provider-card">
                     <div className="az-provider-card-head"><span>٢</span><b>احتياطي إضافي</b></div>
-                    {(['requesty', 'gemini'] as ProviderId[]).map((id) => (
+                    {(['requesty', 'gemini', 'deepseek'] as ProviderId[]).map((id) => (
                       <label className="az-provider-field" key={id}>
-                        <span>{id} <em>{id === 'requesty' ? '200/يوم' : '200/يوم'}</em></span>
+                        <span>{id === 'gemini' ? 'Google Gemini' : id === 'deepseek' ? 'DeepSeek' : id} <em>{id === 'requesty' ? '200/يوم' : id === 'gemini' ? 'مجاني AI Studio' : 'حسب الرصيد'}</em></span>
                         <input type="password" value={byok[id] || ''} onChange={(e) => { const next = { ...byok, [id]: e.target.value }; setByok(next); saveByokKeys(next); }} placeholder="API key" translate="no" data-provider-key={id} />
                       </label>
                     ))}

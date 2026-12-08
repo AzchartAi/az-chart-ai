@@ -43,10 +43,18 @@ const CHAT_PROVIDERS = {
   },
   gemini: {
     url: (env) => `https://generativelanguage.googleapis.com/v1beta/openai/chat/completions?key=${encodeURIComponent(env.GEMINI_API_KEY || '')}`,
-    model: 'gemini-2.0-flash',
+    model: 'gemini-2.5-flash',
     key: (env) => env.GEMINI_API_KEY,
     headers: () => ({ 'Content-Type': 'application/json' }),
-    body: (messages) => ({ model: 'gemini-2.0-flash', messages, temperature: 0.3, max_tokens: 700 }),
+    body: (messages) => ({ model: 'gemini-2.5-flash', messages, temperature: 0.3, max_tokens: 700 }),
+    text: (json) => json?.choices?.[0]?.message?.content,
+  },
+  deepseek: {
+    url: 'https://api.deepseek.com/chat/completions',
+    model: 'deepseek-chat',
+    key: (env) => env.DEEPSEEK_API_KEY,
+    headers: (key) => ({ Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' }),
+    body: (messages) => ({ model: 'deepseek-chat', messages, temperature: 0.3, max_tokens: 700 }),
     text: (json) => json?.choices?.[0]?.message?.content,
   },
   cloudflare: {
@@ -59,7 +67,7 @@ const CHAT_PROVIDERS = {
   },
 };
 
-const FALLBACK = ['cloudflare', 'groq', 'openrouter', 'requesty', 'gemini'];
+const FALLBACK = ['cloudflare', 'groq', 'openrouter', 'requesty', 'gemini', 'deepseek'];
 
 function cors() {
   return {
