@@ -44,6 +44,14 @@ const frameSeconds: Record<string, number> = {
   '1W': 604800, '1M': 2592000,
 };
 
+const historyCapForFrame = (frame: string): number => {
+  switch (frame) {
+    case '1m': return 12000;
+    case '5m': return 16000;
+    default: return 24000;
+  }
+};
+
 const countdownText = (frame: string): string => {
   const step = frameSeconds[frame] || 86400;
   const left = step - (Math.floor(Date.now() / 1000) % step);
@@ -178,6 +186,8 @@ export default function GannamoChart({
   const olderLoadingRef = useRef(false);
   const pendingTimeRangeRef = useRef<{ from: any; to: any } | null>(null);
   const fitAllRef = useRef(false);
+  const historyDoneRef = useRef('');
+  const fitPendingRef = useRef(false);
   const olderLoadCheckRef = useRef<((range: { from: number; to: number }) => void) | null>(null);
   const countdownRef = useRef<HTMLDivElement>(null);
   const autoAnchorMountedRef = useRef(false);
@@ -540,6 +550,60 @@ export default function GannamoChart({
       setStatus(text);
       onStatus?.(text);
       onNetworkError?.(error || '');
+      // Progressive full history: page older chunks in the background until
+      // inception (or the per-frame cap), preserving the current view.
+      if (canUseRest(symbol) && next.length) {
+        void (async () => {
+          let cursor = next[0].ts;
+          let total = next.length;
+          const cap = historyCapForFrame(frame);
+          const stepMs = (frameSeconds[frame] || 14400) * 1000;
+          while (!cancelled && total < cap) {
+            const ends = Array.from({ length: 12 }, (_, i) => cursor * 1000 - 1 - i * 1000 * stepMs);
+            const chunks = await Promise.all(ends.map((e) => fetchOlderBars(symbol, frame, e, 1000).catch(() => [] as Bar[])));
+            if (cancelled) break;
+            const byTs = new Map<number, Bar>();
+            for (const chunk of chunks) for (const bar of chunk) if (bar.ts < cursor) byTs.set(bar.ts, bar);
+            const fresh = [...byTs.values()].sort((a, b) => a.ts - b.ts);
+            if (!fresh.length) break;
+            cursor = fresh[0].ts;
+            const known = new Set(barsRef.current.map((b) => b.ts));
+            const newBars = fresh.filter((b) => !known.has(b.ts));
+            total += newBars.length;
+            const saved = chartRef.current?.timeScale().getVisibleLogicalRange() || visibleRef.current;
+            if (saved) pendingTimeRangeRef.current = { from: saved.from + newBars.length, to: saved.to + newBars.length };
+            setBars((prev) => {
+              const knownNow = new Set(prev.map((b) => b.ts));
+              return [...newBars.filter((b) => !knownNow.has(b.ts)), ...prev];
+            });
+            setOlderLoads((n) => n + 1);
+            const progressText = `${total} · ${source}`;
+            setStatus(progressText);
+            onStatus?.(progressText);
+            if (chunks.some((c) => c.length > 0 && c.length < 1000)) break;
+          }
+          if (!cancelled) {
+            historyDoneRef.current = `${symbol}:${frame}`;
+            if (fitPendingRef.current) {
+              fitPendingRef.current = false;
+              try {
+                const ts = chartRef.current?.timeScale();
+                const finalCount = Math.max(1, total);
+                if (ts) {
+                  ts.applyOptions({ minBarSpacing: 0.01, rightOffset: 0 });
+                  ts.fitContent();
+                  const fitted = ts.getVisibleLogicalRange();
+                  if (fitted) {
+                    visibleRef.current = { from: fitted.from, to: fitted.to };
+                    setVisibleRange({ from: fitted.from, to: fitted.to });
+                  }
+                }
+              } catch { /* keep current view */ }
+              fitAllRef.current = false;
+            }
+          }
+        })();
+      }
     }).catch(() => {
       if (cancelled) return;
       setStatus(t('chart.noData'));
@@ -610,13 +674,12 @@ export default function GannamoChart({
   }, []);
 
   const loadOlder = useCallback(async (range: { from: number; to: number }) => {
-    if (fitAllRef.current) return;
     if (olderLoadingRef.current || !barsRef.current.length || !canUseRest(symbol) || range.from >= 20) return;
     const oldest = barsRef.current[0].ts;
     const savedLogical = chartRef.current?.timeScale().getVisibleLogicalRange();
     olderLoadingRef.current = true;
     try {
-      const older = await fetchOlderBars(symbol, frame, oldest - 1, 1000);
+      const older = await fetchOlderBars(symbol, frame, oldest * 1000 - 1, 1000);
       const known = new Set(barsRef.current.map((b) => b.ts));
       const fresh = older.filter((b) => {
         if (known.has(b.ts)) return false;
@@ -1924,7 +1987,7 @@ export default function GannamoChart({
           ctx.lineTo(x + barWidth * 2, yOf(reachedPrice) ?? y);
           ctx.stroke();
           ctx.restore();
-          const key = Math.floor(idx / 20);
+          const key = Math.floor(x / 56);
           const bucket = buckets.get(key);
           if (bucket) bucket.count += 1;
           else buckets.set(key, { count: 1, x, y });
@@ -2077,6 +2140,8 @@ export default function GannamoChart({
     root?.setAttribute('data-sq9-levels', String(renderSq9Pivots.reduce((sum, p) => sum + sq9Levels(p.price, gannCfg).length, 0)));
     root?.setAttribute('data-gann-direction', fanRays[0]?.direction || '');
     root?.setAttribute('data-older-loads', String(olderLoads));
+    root?.setAttribute('data-bars-count', String(bars.length));
+    root?.setAttribute('data-first-ts', bars.length ? String(bars[0].ts) : '');
     root?.setAttribute('data-bar-count', String(bars.length));
     root?.setAttribute('data-sq9-pivots', String(renderSq9Pivots.length));
     root?.setAttribute('data-confluence', String(confluenceCount));
@@ -2515,7 +2580,7 @@ export default function GannamoChart({
       <div className="pointer-events-none absolute bottom-2 left-2 z-20 rounded-md border border-line bg-panel/80 px-2 py-1 text-[10px] text-slate-400" translate="no">
         {status}
       </div>
-      <div className="absolute bottom-2 right-[76px] z-20 flex gap-1" data-chart-toolbar="true">
+      <div className="absolute right-[76px] top-1/2 z-20 flex -translate-y-1/2 flex-col gap-1" data-chart-toolbar="true">
         <button
           type="button"
           data-zoom="all"
@@ -2526,11 +2591,12 @@ export default function GannamoChart({
               const ts = chartRef.current?.timeScale();
               if (!ts) return;
               fitAllRef.current = true;
+              fitPendingRef.current = true;
               const widthPx = boxRef.current?.clientWidth ?? 390;
-              const count = Math.max(1, cleanBars.length);
+              const count = Math.max(1, barsRef.current.length);
               let spacing = Math.max(0.01, (widthPx - 70) / count);
               const range = { from: -5, to: Math.max(0, count - 1) };
-              for (let attempt = 0; attempt < 3; attempt++) {
+              for (let attempt = 0; attempt < 8; attempt++) {
                 ts.applyOptions({ minBarSpacing: 0.01, rightOffset: 0 });
                 ts.applyOptions({ barSpacing: spacing });
                 ts.setVisibleLogicalRange(range);
@@ -2538,11 +2604,11 @@ export default function GannamoChart({
                 const vis = ts.getVisibleLogicalRange();
                 if (!vis || vis.from <= 0) break;
                 const scale = (vis.to - vis.from) / (range.to - range.from);
-                spacing = Math.max(0.01, spacing * scale * 0.95);
+                spacing = Math.max(0.005, spacing * scale * 0.92);
               }
               visibleRef.current = range;
               setVisibleRange(range);
-              window.setTimeout(() => { fitAllRef.current = false; }, 400);
+              fitAllRef.current = false;
               requestAnimationFrame(() => drawRef.current());
             } catch { fitAllRef.current = false; /* keep current view */ }
           }}
