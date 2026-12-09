@@ -14,7 +14,7 @@ import { SQ9_ANGLES, solarDegreeMarks } from '@/utils/gannGeometry';
 import { mergeLiveBar, useBinanceLive } from '@/lib/useBinanceLive';
 import { detectElliottWaves, ELLIOTT_STRUCTURE_COLORS } from '@/lib/elliott';
 import { buildLevelLadder, nearestAnchors, type LadderLevel } from '@/lib/levels';
-import { detectHarmonics } from '@/lib/harmonics';
+import { detectFormingHarmonics, detectHarmonics, type FormingHarmonicPattern } from '@/lib/harmonics';
 import { loadDeviceArchive, mergeWithArchive, persistDeviceArchive, type ArchivedHarmonic } from '@/lib/harmonicArchive';
 import { detectLiquidity } from '@/lib/liquidity';
 import { buildFusionSetups, mergeAiSetups, scoreConfluence, type AiSetup } from '@/lib/aiConfluence';
@@ -223,6 +223,7 @@ export default function GannamoChart({
   demoDraftsRef.current = demoDrafts;
   const demoDragRef = useRef<{ id: string; kind: 'sl' | 'tp'; startY: number; moved: boolean } | null>(null);
   const [seedArchive, setSeedArchive] = useState<ArchivedHarmonic[]>([]);
+  const [forecastStats, setForecastStats] = useState<any>(null);
   const [historyComplete, setHistoryComplete] = useState(false);
   const [archiveTick, setArchiveTick] = useState(0);
 
@@ -254,6 +255,14 @@ export default function GannamoChart({
       .catch(() => { if (!cancelled) setSeedArchive([]); });
     return () => { cancelled = true; };
   }, [symbol, frame, layers.harmonic]);
+  useEffect(() => {
+    let cancelled = false;
+    fetch('/app-next/data/harmonics/forecast-stats.json')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => { if (!cancelled && data) setForecastStats(data); })
+      .catch(() => { /* staged probabilities simply unavailable */ });
+    return () => { cancelled = true; };
+  }, []);
 
   const last = bars[bars.length - 1];
   const unit = effectiveUnit(cfg, meta[symbol]?.unit || 10, last?.c);
@@ -304,7 +313,10 @@ export default function GannamoChart({
       onChartBars?.(cleanBars.slice(-24000).map((b) => ({ ts: b.ts, c: b.c, h: b.h, l: b.l, v: b.v })));
     }
   }, [cleanBars, onChartBars]);
-  const macd = useMemo(() => computeMacd(cleanBars), [cleanBars]);
+  const macd = useMemo(
+    () => computeMacd(cleanBars, gannCfg.macdFast, gannCfg.macdSlow, gannCfg.macdSignal),
+    [cleanBars, gannCfg.macdFast, gannCfg.macdSlow, gannCfg.macdSignal],
+  );
 
   const dayKeys = useMemo(() => {
     const src = daily[symbol] || [];
@@ -322,6 +334,10 @@ export default function GannamoChart({
   const displayBars = useMemo(
     () => (orderFlow.replay.enabled && replayIndex != null ? cleanBars.slice(0, replayIndex + 1) : cleanBars),
     [cleanBars, orderFlow.replay.enabled, replayIndex],
+  );
+  const rsiSeries = useMemo(
+    () => computeRsi(displayBars, gannCfg.rsiPeriod),
+    [displayBars, gannCfg.rsiPeriod],
   );
 
   const profileRows = useMemo(
@@ -345,13 +361,25 @@ export default function GannamoChart({
     const added = persistDeviceArchive(liveHarmonics.patterns, displayBars, symbol, frame);
     if (added > 0) setArchiveTick((n) => n + 1);
   }, [liveHarmonics, displayBars, symbol, frame, layers.harmonic]);
+  const liveForming = useMemo<Array<FormingHarmonicPattern & { prob: number | null }>>(() => {
+    if (!layers.harmonic) return [];
+    const forming = detectFormingHarmonics(displayBars, smc.swings, { ...advanced.harmonic, enabled: true });
+    const probFor = (name: string, stage: string): number | null => {
+      const by = forecastStats?.byPattern?.[`${name}|${stage}`];
+      if (by && by.n >= 15) return by.hitRate;
+      const ov = forecastStats?.overall?.[stage];
+      if (ov && ov.n >= 30) return ov.hitRate;
+      return forecastStats?.overall?.D?.hitRate ?? null;
+    };
+    return forming.slice(0, 3).map((f) => ({ ...f, prob: probFor(f.name, f.stage) }));
+  }, [displayBars, smc.swings, advanced.harmonic, layers.harmonic, forecastStats]);
   const elliott = useMemo(() => detectElliottWaves(displayBars, smc.swings, { ...advanced.elliott, enabled: advanced.elliott.enabled || layers.elliott, maxSequences: 200 }, {
     macd,
-    rsi: computeRsi(displayBars),
+    rsi: rsiSeries,
     sweeps,
     gannPrices: aspectLines.map((l) => ({ label: l.name, price: l.price })),
     harmonicPrz: harmonics.patterns.map((p) => ({ name: p.name, low: p.prz.low, high: p.prz.high })),
-  }), [displayBars, smc.swings, advanced.elliott, layers.elliott, macd, sweeps, aspectLines, harmonics]);
+  }), [displayBars, smc.swings, advanced.elliott, layers.elliott, macd, rsiSeries, sweeps, aspectLines, harmonics]);
   const liquidityData = useMemo(
     () => detectLiquidity(displayBars, smc, profileRows, deltaData, macd, { ...advanced.liquidity, enabled: advanced.liquidity.enabled || layers.liquidity || layers.manipulation }),
     [displayBars, smc, profileRows, deltaData, macd, advanced.liquidity, layers.liquidity, layers.manipulation],
@@ -1651,6 +1679,79 @@ export default function GannamoChart({
       ctx.restore();
     }
 
+    // Staged harmonic forecasts (XAB/XABC): formed legs solid-violet, projected
+    // D zone + dashed path to TP1/SL with measured stage probability.
+    if (layers.harmonic && liveForming.length) {
+      ctx.save();
+      for (const f of liveForming) {
+        const pts = [f.points.X, f.points.A, f.points.B, ...(f.points.C ? [f.points.C] : [])];
+        const coords = pts.map((point) => ({ x: xOf(point.index), y: yOf(point.price) }));
+        const lastPt = coords[coords.length - 1];
+        if (lastPt.x == null || lastPt.y == null) continue;
+        const color = f.direction === 'bull' ? '#34d399' : '#fb7185';
+        ctx.beginPath();
+        coords.forEach((point, index) => {
+          if (point.x == null || point.y == null) return;
+          if (index === 0) ctx.moveTo(point.x, point.y);
+          else ctx.lineTo(point.x, point.y);
+        });
+        ctx.strokeStyle = 'rgba(167,139,250,.95)';
+        ctx.lineWidth = 1.6;
+        ctx.setLineDash([6, 4]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        const futureX = Math.min(w - axisWidth - 6, (lastPt.x as number) + 56);
+        const dY = yOf(f.projectedD);
+        const zoneTop = yOf(f.prz.high);
+        const zoneBot = yOf(f.prz.low);
+        const tpY = yOf(f.tp1);
+        const slY = yOf(f.sl);
+        if (zoneTop != null && zoneBot != null) {
+          ctx.fillStyle = f.direction === 'bull' ? 'rgba(52,211,153,.12)' : 'rgba(251,113,133,.12)';
+          ctx.fillRect(futureX - 14, Math.min(zoneTop, zoneBot), Math.max(8, w - axisWidth - futureX + 14), Math.max(2, Math.abs(zoneBot - zoneTop)));
+        }
+        ctx.beginPath();
+        if (dY != null) {
+          ctx.moveTo(lastPt.x as number, lastPt.y as number);
+          ctx.lineTo(futureX, dY);
+          if (tpY != null) ctx.lineTo(w - axisWidth - 4, tpY);
+        }
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 1.3;
+        ctx.setLineDash([5, 4]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        if (slY != null && slY >= 0 && slY <= h) {
+          ctx.beginPath();
+          ctx.moveTo(futureX - 14, slY);
+          ctx.lineTo(w - axisWidth, slY);
+          ctx.strokeStyle = 'rgba(251,113,133,.75)';
+          ctx.lineWidth = 1;
+          ctx.setLineDash([4, 4]);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
+        if (dY != null) {
+          badges.push({
+            id: `forming-${f.id}`,
+            text: `${f.direction === 'bull' ? '▲' : '▼'} ${f.name} ${f.stage} توقع${f.prob != null ? ` ${Math.round(f.prob)}%` : ''} · هدف $${fmt(f.tp1, unit)}`,
+            color,
+            y: dY,
+            x: futureX,
+            anchor: 'left',
+            priority: 13,
+            info: {
+              source: `${f.name} ${f.stage} forecast`,
+              price: f.projectedD,
+              time: bars[f.points.B.index]?.t || '',
+              detail: `${f.direction} · fit ${f.score}% · TP1 $${fmt(f.tp1, unit)} · SL $${fmt(f.sl, unit)}`,
+            },
+          });
+        }
+      }
+      ctx.restore();
+    }
+
     if (layers.liquidity) {
       ctx.save();
       for (const pool of drawLiquidity.pools) {
@@ -1954,70 +2055,99 @@ export default function GannamoChart({
 
     const root = canvas.parentElement;
 
-    if (gannCfg.showMacd && macd.histogram.length) {
-      const paneH = Math.max(70, Math.round(h * 0.2));
-      const top = h - paneH;
+    // Indicator panes stacked at the canvas bottom: RSI (if on) above MACD
+    // (if on). Each pane: max(64, 17% h). Points sampled by stride over the
+    // visible range so fit-all stays readable instead of truncating to 200.
+    const indPanes: Array<'rsi' | 'macd'> = [
+      ...(gannCfg.showRsi && rsiSeries.length ? ['rsi' as const] : []),
+      ...(gannCfg.showMacd && macd.histogram.length ? ['macd' as const] : []),
+    ];
+    const indPaneH = Math.max(64, Math.round(h * 0.17));
+    let indTop = h - indPaneH * indPanes.length;
+    root?.setAttribute('data-indicator-panes', indPanes.join(','));
+    for (const pane of indPanes) {
+      const top = indTop;
+      indTop += indPaneH;
       ctx.fillStyle = 'rgba(7,10,22,.82)';
-      ctx.fillRect(0, top, w, paneH);
+      ctx.fillRect(0, top, w, indPaneH);
       ctx.strokeStyle = 'rgba(250,204,21,.25)';
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.moveTo(0, top + 0.5);
       ctx.lineTo(w, top + 0.5);
       ctx.stroke();
-
-      let start = Math.max(0, from);
-      let end = Math.min(to, bars.length - 1, macd.histogram.length - 1);
-      if (end - start > 200) start = end - 200;
-      let maxAbs = 0;
-      for (let i = start; i <= end; i++) {
-        for (const value of [macd.histogram[i], macd.macd[i], macd.signal[i]]) {
-          if (Number.isFinite(value)) maxAbs = Math.max(maxAbs, Math.abs(value));
+      const start = Math.max(0, from);
+      if (pane === 'rsi') {
+        const end = Math.min(to, bars.length - 1, rsiSeries.length - 1);
+        const stride = Math.max(1, Math.ceil(Math.max(1, end - start + 1) / 500));
+        const yForRsi = (v: number) => top + indPaneH - 6 - (Math.max(0, Math.min(100, v)) / 100) * (indPaneH - 12);
+        ctx.setLineDash([4, 4]);
+        ctx.strokeStyle = 'rgba(239,83,80,.5)';
+        ctx.beginPath(); ctx.moveTo(0, yForRsi(gannCfg.rsiOverbought)); ctx.lineTo(w - axisWidth, yForRsi(gannCfg.rsiOverbought)); ctx.stroke();
+        ctx.strokeStyle = 'rgba(52,211,153,.5)';
+        ctx.beginPath(); ctx.moveTo(0, yForRsi(gannCfg.rsiOversold)); ctx.lineTo(w - axisWidth, yForRsi(gannCfg.rsiOversold)); ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.beginPath();
+        let started = false;
+        for (let i = start; i <= end; i += stride) {
+          const x = xOf(i);
+          const value = rsiSeries[i];
+          if (x == null || !inView(x) || !Number.isFinite(value)) { started = false; continue; }
+          const y = yForRsi(value);
+          if (!started) { ctx.moveTo(x, y); started = true; } else ctx.lineTo(x, y);
         }
+        ctx.strokeStyle = 'rgba(192,132,252,.9)';
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+        ctx.fillStyle = 'rgba(216,180,254,.75)';
+        ctx.font = '10px sans-serif';
+        ctx.textAlign = 'left';
+        ctx.fillText(`RSI ${gannCfg.rsiPeriod}`, 8, top + 12);
+      } else {
+        const end = Math.min(to, bars.length - 1, macd.histogram.length - 1);
+        const stride = Math.max(1, Math.ceil(Math.max(1, end - start + 1) / 500));
+        let maxAbs = 0;
+        for (let i = start; i <= end; i += stride) {
+          for (const value of [macd.histogram[i], macd.macd[i], macd.signal[i]]) {
+            if (Number.isFinite(value)) maxAbs = Math.max(maxAbs, Math.abs(value));
+          }
+        }
+        if (!maxAbs) maxAbs = 1;
+        const center = top + indPaneH / 2;
+        const scale = (indPaneH / 2 - 8) / maxAbs;
+        let barSpacing = 7;
+        try { barSpacing = ts.options().barSpacing || 7; } catch { barSpacing = 7; }
+        const barW = Math.max(2, barSpacing * 0.6);
+        let count = 0;
+        for (let i = start; i <= end; i += stride) {
+          const x = xOf(i);
+          const value = macd.histogram[i];
+          if (x == null || !inView(x) || !Number.isFinite(value)) continue;
+          const y = center - value * scale;
+          ctx.fillStyle = value >= 0 ? 'rgba(38,166,154,.7)' : 'rgba(239,83,80,.7)';
+          ctx.fillRect(x - barW / 2, Math.min(center, y), barW, Math.abs(y - center));
+          count++;
+        }
+        ctx.beginPath();
+        let started = false;
+        for (let i = start; i <= end; i += stride) {
+          const x = xOf(i);
+          const value = macd.signal[i];
+          if (x == null || !inView(x) || !Number.isFinite(value)) { started = false; continue; }
+          const y = center - value * scale;
+          if (!started) { ctx.moveTo(x, y); started = true; } else ctx.lineTo(x, y);
+        }
+        ctx.strokeStyle = 'rgba(250,204,21,.8)';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+        ctx.fillStyle = 'rgba(250,204,21,.6)';
+        ctx.font = '10px sans-serif';
+        ctx.textAlign = 'left';
+        ctx.fillText(`MACD ${gannCfg.macdFast} ${gannCfg.macdSlow} ${gannCfg.macdSignal}`, 8, top + 12);
+        root?.setAttribute('data-macd-bars', String(count));
       }
-      if (!maxAbs) maxAbs = 1;
-      const center = top + paneH / 2;
-      const scale = (paneH / 2 - 8) / maxAbs;
-      const previousFont = ctx.font;
-      const previousAlign = ctx.textAlign;
-
-      let barSpacing = 7;
-      try { barSpacing = ts.options().barSpacing || 7; } catch { barSpacing = 7; }
-      const barW = Math.max(2, barSpacing * 0.6);
-      let count = 0;
-      for (let i = start; i <= end; i++) {
-        const x = xOf(i);
-        const value = macd.histogram[i];
-        if (x == null || !inView(x) || !Number.isFinite(value)) continue;
-        const y = center - value * scale;
-        ctx.fillStyle = value >= 0 ? 'rgba(38,166,154,.7)' : 'rgba(239,83,80,.7)';
-        ctx.fillRect(x - barW / 2, Math.min(center, y), barW, Math.abs(y - center));
-        count++;
-      }
-
-      ctx.beginPath();
-      let started = false;
-      for (let i = start; i <= end; i++) {
-        const x = xOf(i);
-        const value = macd.signal[i];
-        if (x == null || !inView(x) || !Number.isFinite(value)) { started = false; continue; }
-        const y = center - value * scale;
-        if (!started) { ctx.moveTo(x, y); started = true; } else ctx.lineTo(x, y);
-      }
-      ctx.strokeStyle = 'rgba(250,204,21,.8)';
-      ctx.lineWidth = 1;
-      ctx.stroke();
-
-      ctx.fillStyle = 'rgba(250,204,21,.6)';
-      ctx.font = '10px sans-serif';
-      ctx.textAlign = 'left';
-      ctx.fillText('MACD 12 26 9', 8, top + 12);
-      ctx.font = previousFont;
-      ctx.textAlign = previousAlign;
-      root?.setAttribute('data-macd-bars', String(count));
-    } else {
-      root?.setAttribute('data-macd-bars', '0');
     }
+    if (!indPanes.includes('macd')) root?.setAttribute('data-macd-bars', '0');
 
     // Per-school dual trade plotting: historical ✅ HIT TP3 markers + future projection.
     let schoolPastHits = 0;
@@ -2290,7 +2420,7 @@ export default function GannamoChart({
     root?.setAttribute('data-unicorn-count', String(institutionalCounts.unicorn));
 
     ctx.restore();
-  }, [bars, frame, mode, cfg, smcCfg, gannCfg, layers, ephemeris, aspectLines, smc, pivot, fanRays, renderSq9Pivots, unit, visibleRange, olderLoads, macd, gannCfg.showMacd, inspector, orderFlow, profiles, deltaData, sweeps, replayIndex, flowAlert, displayBars, elliott, harmonics, liquidityData, mergedSetups, advanced, market, autoScan, schoolPlan, institutionalCounts, target, laserToken, simpleMode, ladder, ladderAnchors, levelFocus, showPastHits, demoPositions, drawLiquidity]);
+  }, [bars, frame, mode, cfg, smcCfg, gannCfg, layers, ephemeris, aspectLines, smc, pivot, fanRays, renderSq9Pivots, unit, visibleRange, olderLoads, macd, gannCfg.showMacd, inspector, orderFlow, profiles, deltaData, sweeps, replayIndex, flowAlert, displayBars, elliott, harmonics, liquidityData, mergedSetups, advanced, market, autoScan, schoolPlan, institutionalCounts, target, laserToken, simpleMode, ladder, ladderAnchors, levelFocus, showPastHits, demoPositions, drawLiquidity, rsiSeries, liveForming]);
 
   drawRef.current = draw;
   useEffect(() => { requestAnimationFrame(draw); }, [draw, ready]);
@@ -2719,7 +2849,15 @@ export default function GannamoChart({
       <div className="pointer-events-none absolute bottom-2 left-2 z-20 rounded-md border border-line bg-panel/80 px-2 py-1 text-[10px] text-slate-400" translate="no">
         {status}
       </div>
-      <div className="absolute right-[76px] top-1/2 z-20 flex -translate-y-1/2 flex-col gap-1" data-chart-toolbar="true">
+      <div
+        className="absolute right-[76px] z-20 flex flex-col gap-1"
+        style={{
+          bottom: gannCfg.showMacd || gannCfg.showRsi
+            ? (gannCfg.showMacd && gannCfg.showRsi ? 'calc(max(128px, 34%) + 8px)' : 'calc(max(64px, 17%) + 8px)')
+            : '8px',
+        }}
+        data-chart-toolbar="true"
+      >
         <button
           type="button"
           data-zoom="all"

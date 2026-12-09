@@ -69,6 +69,13 @@ export interface GannConfig {
   fanColorIndex: number;
   showFan: boolean;
   showMacd: boolean;
+  macdFast: number;
+  macdSlow: number;
+  macdSignal: number;
+  showRsi: boolean;
+  rsiPeriod: number;
+  rsiOverbought: number;
+  rsiOversold: number;
 }
 
 export const DEFAULT_GANN: GannConfig = {
@@ -93,6 +100,13 @@ export const DEFAULT_GANN: GannConfig = {
   fanColorIndex: 0,
   showFan: false,
   showMacd: false,
+  macdFast: 12,
+  macdSlow: 26,
+  macdSignal: 9,
+  showRsi: false,
+  rsiPeriod: 14,
+  rsiOverbought: 70,
+  rsiOversold: 30,
 };
 
 function freshDefaultGann(): GannConfig {
@@ -218,6 +232,18 @@ export function migrateGannConfig(raw: unknown): GannConfig {
     merged.showSq9 = typeof source.showSq9 === 'boolean' ? source.showSq9 : DEFAULT_GANN.showSq9;
     merged.showFan = typeof source.showFan === 'boolean' ? source.showFan : DEFAULT_GANN.showFan;
     merged.showMacd = typeof source.showMacd === 'boolean' ? source.showMacd : DEFAULT_GANN.showMacd;
+    merged.macdFast = Math.round(clamp(finiteNumber(source.macdFast, DEFAULT_GANN.macdFast), 1, 100));
+    merged.macdSlow = Math.round(clamp(finiteNumber(source.macdSlow, DEFAULT_GANN.macdSlow), 2, 300));
+    if (merged.macdSlow <= merged.macdFast) merged.macdSlow = merged.macdFast + 1;
+    merged.macdSignal = Math.round(clamp(finiteNumber(source.macdSignal, DEFAULT_GANN.macdSignal), 1, 100));
+    merged.showRsi = typeof source.showRsi === 'boolean' ? source.showRsi : DEFAULT_GANN.showRsi;
+    merged.rsiPeriod = Math.round(clamp(finiteNumber(source.rsiPeriod, DEFAULT_GANN.rsiPeriod), 2, 100));
+    merged.rsiOverbought = Math.round(clamp(finiteNumber(source.rsiOverbought, DEFAULT_GANN.rsiOverbought), 51, 99));
+    merged.rsiOversold = Math.round(clamp(finiteNumber(source.rsiOversold, DEFAULT_GANN.rsiOversold), 1, 49));
+    if (merged.rsiOversold >= merged.rsiOverbought) {
+      merged.rsiOverbought = DEFAULT_GANN.rsiOverbought;
+      merged.rsiOversold = DEFAULT_GANN.rsiOversold;
+    }
     merged.sq9SolarEnabled = typeof source.sq9SolarEnabled === 'boolean'
       ? source.sq9SolarEnabled
       : DEFAULT_GANN.sq9SolarEnabled;

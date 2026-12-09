@@ -36,6 +36,23 @@ export interface HarmonicPattern {
 
 export interface HarmonicResult { patterns: HarmonicPattern[] }
 
+/** Emerging (not yet completed) harmonic pattern projected from formed legs. */
+export interface FormingHarmonicPattern {
+  id: string;
+  name: HarmonicName;
+  direction: 'bull' | 'bear';
+  stage: 'XAB' | 'XABC';
+  points: { X: HarmonicPoint; A: HarmonicPoint; B: HarmonicPoint; C?: HarmonicPoint };
+  /** Projected D zone (PRZ) price interval. */
+  prz: { low: number; high: number };
+  projectedD: number;
+  tp1: number;
+  tp2: number;
+  sl: number;
+  /** Geometric fit of the formed checks, 1-99. */
+  score: number;
+}
+
 export interface HarmonicConfig {
   enabled: boolean;
   tolerancePct: number;
@@ -360,5 +377,130 @@ export function detectHarmonics(
     return result;
   } catch {
     return result;
+  }
+}
+
+/**
+ * Emerging patterns projected from formed legs only:
+ * - XAB stage: X/A/B swings formed (B is the latest swing). Specs whose XAB
+ *   check passes become candidates; D is projected from the XAD/XD check.
+ * - XABC stage: X/A/B/C formed (C is the latest swing) and the ABC check also
+ *   passes; D is projected from BCD values (PRZ interval).
+ * Direction follows the XA leg (up leg -> bull pattern ending at a low D;
+ * down leg -> bear pattern ending at a high D), mirroring completed patterns.
+ * TP/SL formulas match detectHarmonics so stages share one risk model.
+ */
+export function detectFormingHarmonics(
+  bars: Bar[],
+  swings: Swing[],
+  cfg: HarmonicConfig = DEFAULT_HARMONIC,
+): FormingHarmonicPattern[] {
+  const out: FormingHarmonicPattern[] = [];
+  try {
+    const config = migrateHarmonicConfig(cfg);
+    if (!config.enabled) return out;
+    const alt: Swing[] = [];
+    for (const swing of Array.isArray(swings) ? swings : []) {
+      if (!swing || !Number.isFinite(swing.index) || !Number.isFinite(swing.price)) continue;
+      if (!alt.length || alt[alt.length - 1].type !== swing.type) alt.push(swing);
+    }
+    if (alt.length < 3) return out;
+    const tolerance = (config.tolerancePct / 100) * 2;
+    const priceTolerance = config.tolerancePct / 100;
+    const last = alt[alt.length - 1];
+    const bestErrorFor = (ratio: number, values: number[]): number => {
+      let best = Infinity;
+      for (const expected of values) {
+        if (expected > 0 && Number.isFinite(ratio)) best = Math.min(best, Math.abs(ratio - expected) / expected);
+      }
+      return best;
+    };
+    const seen = new Set<string>();
+
+    const consider = (
+      stage: 'XAB' | 'XABC',
+      pts: Swing[],
+    ) => {
+      const [x, a, b, c] = pts;
+      const bull = a.price > x.price;
+      const ax = Math.abs(a.price - x.price);
+      const bx = Math.abs(b.price - x.price);
+      const ab = Math.abs(b.price - a.price);
+      if (!(ax > 0) || !(bx > 0) || !(ab > 0)) return;
+      const xabRatio = ax / bx;
+      const abcRatio = c ? Math.abs(c.price - b.price) / ab : NaN;
+      for (const spec of PATTERNS) {
+        if (!config.patterns[spec.name]) continue;
+        const xabCheck = spec.checks.find((chk) => chk.key === 'XAB');
+        if (!xabCheck) continue;
+        const xabErr = bestErrorFor(xabRatio, xabCheck.values);
+        if (!(xabErr <= tolerance)) continue;
+        if (stage === 'XABC') {
+          const abcCheck = spec.checks.find((chk) => chk.key === 'ABC');
+          if (!abcCheck) continue;
+          if (!(bestErrorFor(abcRatio, abcCheck.values) <= tolerance)) continue;
+        }
+        // Project D.
+        let dCandidates: number[] = [];
+        if (stage === 'XABC' && c) {
+          const bc = Math.abs(c.price - b.price);
+          const bcdCheck = spec.checks.find((chk) => chk.key === 'BCD');
+          const values = [...(bcdCheck?.values ?? []), spec.projection];
+          dCandidates = values.filter((v) => v > 0).map((v) => (bull ? c.price - bc * v : c.price + bc * v));
+        } else {
+          const xdCheck = spec.checks.find((chk) => chk.key === 'XAD' || chk.key === 'XD');
+          if (!xdCheck) continue;
+          const dir = Math.sign(a.price - x.price) || 1;
+          dCandidates = xdCheck.values.filter((v) => v > 0).map((v) => x.price + dir * ax * (1 - v));
+        }
+        if (!dCandidates.length || !dCandidates.every(Number.isFinite)) continue;
+        const rawLow = Math.min(...dCandidates);
+        const rawHigh = Math.max(...dCandidates);
+        const mid = (rawLow + rawHigh) / 2;
+        const prz = {
+          low: Math.min(rawLow * (1 - priceTolerance), rawHigh * (1 - priceTolerance)),
+          high: Math.max(rawLow * (1 + priceTolerance), rawHigh * (1 + priceTolerance)),
+        };
+        const bcForSpan = c ? Math.abs(c.price - b.price) : ab;
+        const span = Math.max(Math.abs(x.price - mid), bcForSpan, mid * 0.001);
+        const tp1 = bull ? mid + span * 0.382 : mid - span * 0.382;
+        const tp2 = bull ? mid + span * 0.618 : mid - span * 0.618;
+        const sl = bull ? prz.low - span * 0.08 : prz.high + span * 0.08;
+        const fitErr = stage === 'XABC'
+          ? (xabErr + bestErrorFor(abcRatio, spec.checks.find((chk) => chk.key === 'ABC')?.values ?? [])) / 2
+          : xabErr;
+        const score = Math.round(clamp(100 * Math.exp(-fitErr / 0.09), 1, 99));
+        const key = `${spec.name}|${stage}|${[x, a, b, c].filter(Boolean).map((p) => p!.index).join('-')}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        out.push({
+          id: `forming-${spec.name.replace(/[^a-z0-9]/gi, '')}-${key}`,
+          name: spec.name,
+          direction: bull ? 'bull' : 'bear',
+          stage,
+          points: {
+            X: { index: x.index, price: x.price },
+            A: { index: a.index, price: a.price },
+            B: { index: b.index, price: b.price },
+            ...(c ? { C: { index: c.index, price: c.price } } : {}),
+          },
+          prz,
+          projectedD: mid,
+          tp1,
+          tp2,
+          sl,
+          score,
+        });
+      }
+    };
+
+    // XABC: C is the latest swing. XAB: B is the latest swing.
+    if (alt.length >= 4) consider('XABC', alt.slice(-4));
+    if (alt.length >= 3) consider('XAB', alt.slice(-3));
+    out.sort((p, q) => q.score - p.score);
+    void last;
+    return out;
+  } catch {
+    return out;
   }
 }

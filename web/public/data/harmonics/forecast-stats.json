@@ -1,0 +1,349 @@
+{
+  "generatedAt": "2026-12-09T01:34:02.874Z",
+  "method": "Point-in-time: forming projection from truncated bars at B/C anchors; outcome = TP1 before SL within 300 bars. XA: continuation tp=0.618*XA, sl=0.5*XA from A. In-sample archive (BTC/ETH/SOL 4h+1D, stride-sampled).",
+  "horizonBars": 300,
+  "overall": {
+    "D": {
+      "n": 124,
+      "hitRate": 87.1,
+      "coverage": 100
+    },
+    "XA": {
+      "n": 124,
+      "hitRate": 0,
+      "coverage": 100
+    },
+    "XAB": {
+      "n": 24,
+      "hitRate": 29.2,
+      "coverage": 19.4
+    },
+    "XABC": {
+      "n": 13,
+      "hitRate": 100,
+      "coverage": 10.5
+    }
+  },
+  "byPattern": {
+    "102%|D": {
+      "n": 8,
+      "hitRate": 87.5,
+      "coverage": 100
+    },
+    "102%|XA": {
+      "n": 8,
+      "hitRate": 0,
+      "coverage": 100
+    },
+    "102%|XAB": {
+      "n": 3,
+      "hitRate": 0,
+      "coverage": 37.5
+    },
+    "102%|XABC": {
+      "n": 1,
+      "hitRate": 100,
+      "coverage": 12.5
+    },
+    "AB=CD|D": {
+      "n": 15,
+      "hitRate": 53.3,
+      "coverage": 100
+    },
+    "AB=CD|XA": {
+      "n": 15,
+      "hitRate": 0,
+      "coverage": 100
+    },
+    "AB=CD|XAB": {
+      "n": 0,
+      "hitRate": 0,
+      "coverage": 0
+    },
+    "AB=CD|XABC": {
+      "n": 0,
+      "hitRate": 0,
+      "coverage": 0
+    },
+    "Alt Bat|D": {
+      "n": 3,
+      "hitRate": 100,
+      "coverage": 100
+    },
+    "Alt Bat|XA": {
+      "n": 3,
+      "hitRate": 0,
+      "coverage": 100
+    },
+    "Alt Bat|XAB": {
+      "n": 1,
+      "hitRate": 0,
+      "coverage": 33.3
+    },
+    "Alt Bat|XABC": {
+      "n": 0,
+      "hitRate": 0,
+      "coverage": 0
+    },
+    "Bat|D": {
+      "n": 5,
+      "hitRate": 100,
+      "coverage": 100
+    },
+    "Bat|XA": {
+      "n": 5,
+      "hitRate": 0,
+      "coverage": 100
+    },
+    "Bat|XAB": {
+      "n": 1,
+      "hitRate": 0,
+      "coverage": 20
+    },
+    "Bat|XABC": {
+      "n": 0,
+      "hitRate": 0,
+      "coverage": 0
+    },
+    "Black Swan|D": {
+      "n": 5,
+      "hitRate": 80,
+      "coverage": 100
+    },
+    "Black Swan|XA": {
+      "n": 5,
+      "hitRate": 0,
+      "coverage": 100
+    },
+    "Black Swan|XAB": {
+      "n": 1,
+      "hitRate": 100,
+      "coverage": 20
+    },
+    "Black Swan|XABC": {
+      "n": 0,
+      "hitRate": 0,
+      "coverage": 0
+    },
+    "Butterfly|D": {
+      "n": 11,
+      "hitRate": 100,
+      "coverage": 100
+    },
+    "Butterfly|XA": {
+      "n": 11,
+      "hitRate": 0,
+      "coverage": 100
+    },
+    "Butterfly|XAB": {
+      "n": 3,
+      "hitRate": 66.7,
+      "coverage": 27.3
+    },
+    "Butterfly|XABC": {
+      "n": 2,
+      "hitRate": 100,
+      "coverage": 18.2
+    },
+    "Crab|D": {
+      "n": 6,
+      "hitRate": 100,
+      "coverage": 100
+    },
+    "Crab|XA": {
+      "n": 6,
+      "hitRate": 0,
+      "coverage": 100
+    },
+    "Crab|XAB": {
+      "n": 1,
+      "hitRate": 0,
+      "coverage": 16.7
+    },
+    "Crab|XABC": {
+      "n": 2,
+      "hitRate": 100,
+      "coverage": 33.3
+    },
+    "Cypher|D": {
+      "n": 7,
+      "hitRate": 85.7,
+      "coverage": 100
+    },
+    "Cypher|XA": {
+      "n": 7,
+      "hitRate": 0,
+      "coverage": 100
+    },
+    "Cypher|XAB": {
+      "n": 1,
+      "hitRate": 0,
+      "coverage": 14.3
+    },
+    "Cypher|XABC": {
+      "n": 0,
+      "hitRate": 0,
+      "coverage": 0
+    },
+    "Deep Crab|D": {
+      "n": 6,
+      "hitRate": 100,
+      "coverage": 100
+    },
+    "Deep Crab|XA": {
+      "n": 6,
+      "hitRate": 0,
+      "coverage": 100
+    },
+    "Deep Crab|XAB": {
+      "n": 2,
+      "hitRate": 0,
+      "coverage": 33.3
+    },
+    "Deep Crab|XABC": {
+      "n": 1,
+      "hitRate": 100,
+      "coverage": 16.7
+    },
+    "Deep Gartley|D": {
+      "n": 10,
+      "hitRate": 100,
+      "coverage": 100
+    },
+    "Deep Gartley|XA": {
+      "n": 10,
+      "hitRate": 0,
+      "coverage": 100
+    },
+    "Deep Gartley|XAB": {
+      "n": 3,
+      "hitRate": 33.3,
+      "coverage": 30
+    },
+    "Deep Gartley|XABC": {
+      "n": 0,
+      "hitRate": 0,
+      "coverage": 0
+    },
+    "Fibonacci|D": {
+      "n": 13,
+      "hitRate": 69.2,
+      "coverage": 100
+    },
+    "Fibonacci|XA": {
+      "n": 13,
+      "hitRate": 0,
+      "coverage": 100
+    },
+    "Fibonacci|XAB": {
+      "n": 0,
+      "hitRate": 0,
+      "coverage": 0
+    },
+    "Fibonacci|XABC": {
+      "n": 0,
+      "hitRate": 0,
+      "coverage": 0
+    },
+    "Gartley|D": {
+      "n": 9,
+      "hitRate": 100,
+      "coverage": 100
+    },
+    "Gartley|XA": {
+      "n": 9,
+      "hitRate": 0,
+      "coverage": 100
+    },
+    "Gartley|XAB": {
+      "n": 3,
+      "hitRate": 33.3,
+      "coverage": 33.3
+    },
+    "Gartley|XABC": {
+      "n": 2,
+      "hitRate": 100,
+      "coverage": 22.2
+    },
+    "Pig 223|D": {
+      "n": 7,
+      "hitRate": 100,
+      "coverage": 100
+    },
+    "Pig 223|XA": {
+      "n": 7,
+      "hitRate": 0,
+      "coverage": 100
+    },
+    "Pig 223|XAB": {
+      "n": 1,
+      "hitRate": 0,
+      "coverage": 14.3
+    },
+    "Pig 223|XABC": {
+      "n": 3,
+      "hitRate": 100,
+      "coverage": 42.9
+    },
+    "Safety|D": {
+      "n": 7,
+      "hitRate": 100,
+      "coverage": 100
+    },
+    "Safety|XA": {
+      "n": 7,
+      "hitRate": 0,
+      "coverage": 100
+    },
+    "Safety|XAB": {
+      "n": 3,
+      "hitRate": 33.3,
+      "coverage": 42.9
+    },
+    "Safety|XABC": {
+      "n": 2,
+      "hitRate": 100,
+      "coverage": 28.6
+    },
+    "Shark|D": {
+      "n": 6,
+      "hitRate": 83.3,
+      "coverage": 100
+    },
+    "Shark|XA": {
+      "n": 6,
+      "hitRate": 0,
+      "coverage": 100
+    },
+    "Shark|XAB": {
+      "n": 0,
+      "hitRate": 0,
+      "coverage": 0
+    },
+    "Shark|XABC": {
+      "n": 0,
+      "hitRate": 0,
+      "coverage": 0
+    },
+    "White Swan|D": {
+      "n": 6,
+      "hitRate": 83.3,
+      "coverage": 100
+    },
+    "White Swan|XA": {
+      "n": 6,
+      "hitRate": 0,
+      "coverage": 100
+    },
+    "White Swan|XAB": {
+      "n": 1,
+      "hitRate": 100,
+      "coverage": 16.7
+    },
+    "White Swan|XABC": {
+      "n": 0,
+      "hitRate": 0,
+      "coverage": 0
+    }
+  }
+}

@@ -49,6 +49,11 @@ function SetupPills({ setup }: { setup: SchoolSetup }) {
 
 /** Dedicated per-school performance card: full-history stats + both visual trade plots. */
 export default function SchoolPerformanceCard({ plan, onJump }: Props) {
+  const times = plan.pastSetups.map((s) => s.anchorTime).filter((t) => Number.isFinite(t) && t > 0);
+  const yearOf = (t: number) => new Date(t > 1e11 ? t : t * 1000).getUTCFullYear();
+  const periodText = times.length
+    ? `${yearOf(Math.min(...times))} → ${yearOf(Math.max(...times))}`
+    : '—';
   return (
     <section
       className="school-performance four-d-card rounded-xl border border-line bg-panel/80 p-2.5"
@@ -81,7 +86,15 @@ export default function SchoolPerformanceCard({ plan, onJump }: Props) {
         <span translate="no">FRAMES {plan.framesScanned.join(' / ')}</span>
         <span translate="no">EXPECTANCY {plan.expectancy}R</span>
         <span translate="no">COMPLETED {plan.completed}</span>
+        <span translate="no">PERIOD {periodText}</span>
         <span className="text-emerald-400" translate="no">✅ HIT TP1 × {plan.pastSetups.filter((setup) => setup.hitTp1).length}</span>
+      </div>
+
+      <div className="mt-2 flex flex-wrap items-center gap-2 text-[9px] text-slate-400" data-school-strategy="true">
+        <span translate="no">LATEST STRATEGY · {plan.dominantPattern}</span>
+        <span className={plan.futureQualified ? 'text-emerald-300' : 'text-gold'} translate="no">
+          {plan.qualifiedPatterns.length} QUALIFIED {plan.futureQualified ? '✓' : '· none qualified now'}
+        </span>
       </div>
 
       {plan.pastSetups.length > 0 && (

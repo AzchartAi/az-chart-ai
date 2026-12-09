@@ -243,8 +243,9 @@ export function migrateGplConfig(raw: Partial<GplConfig>): GplConfig {
   }
   return {
     ...merged,
-    // Planet horizontal lines are opt-in only; legacy stored `true` is retired.
-    showPlanetLines: false,
+    // Planet horizontal lines are opt-in: default off for new installs, but a
+    // user's explicit toggle (stored boolean) persists across reloads.
+    showPlanetLines: typeof raw.showPlanetLines === 'boolean' ? raw.showPlanetLines : DEFAULT_GPL.showPlanetLines,
     modes,
     activePairs,
     smartNearby: typeof raw.smartNearby === 'boolean' ? raw.smartNearby : DEFAULT_GPL.smartNearby,

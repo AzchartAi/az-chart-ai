@@ -331,16 +331,60 @@ export default function GannSettingsDrawer({
             )}
           </Group>
 
-          <Group title={t('settings.showMacd')} dataKey="macd">
+          <Group title={t('settings.indicators')} dataKey="macd">
             <button
               type="button"
               aria-pressed={cfg.showMacd}
               onClick={() => patch({ showMacd: !cfg.showMacd })}
               className={`${cfg.showMacd ? ACTIVE_COMPACT_BUTTON : COMPACT_BUTTON} flex w-full items-center justify-between`}
             >
-              <span>{t('hint.macd')}</span>
+              <span>{t('settings.showMacd')}</span>
               <span translate="no">{cfg.showMacd ? t('common.on') : t('common.off')}</span>
             </button>
+            {cfg.showMacd && (
+              <div className="mt-2 space-y-1.5">
+                {([
+                  ['settings.macdFast', cfg.macdFast, 1, 100, (v: number) => patch({ macdFast: Math.min(Math.max(1, v), Math.max(1, cfg.macdSlow - 1)) })],
+                  ['settings.macdSlow', cfg.macdSlow, 2, 300, (v: number) => patch({ macdSlow: Math.min(Math.max(cfg.macdFast + 1, v), 300) })],
+                  ['settings.macdSignal', cfg.macdSignal, 1, 100, (v: number) => patch({ macdSignal: Math.min(Math.max(1, v), 100) })],
+                ] as const).map(([labelKey, value, min, max, apply]) => (
+                  <div key={labelKey} className="flex items-center gap-1.5">
+                    <span className="w-24 shrink-0 text-[10px] text-slate-400">{t(labelKey)}</span>
+                    <button type="button" aria-label={`${t(labelKey)} −`} onClick={() => apply(value - 1)} className="flex min-h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-line bg-card text-slate-200">−</button>
+                    <input type="number" min={min} max={max} value={value} onChange={(e) => { const v = Number(e.target.value); if (Number.isFinite(v)) apply(Math.round(v)); }} className="min-h-11 min-w-0 flex-1 rounded-lg border border-line bg-ink/60 px-2 text-center text-[12px] text-slate-100" translate="no" />
+                    <button type="button" aria-label={`${t(labelKey)} +`} onClick={() => apply(value + 1)} className="flex min-h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-line bg-card text-slate-200">+</button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </Group>
+
+          <Group title={t('settings.showRsi')} dataKey="rsi">
+            <button
+              type="button"
+              aria-pressed={cfg.showRsi}
+              onClick={() => patch({ showRsi: !cfg.showRsi })}
+              className={`${cfg.showRsi ? ACTIVE_COMPACT_BUTTON : COMPACT_BUTTON} mt-2 flex w-full items-center justify-between`}
+            >
+              <span>{t('settings.showRsi')}</span>
+              <span translate="no">{cfg.showRsi ? t('common.on') : t('common.off')}</span>
+            </button>
+            {cfg.showRsi && (
+              <div className="mt-2 space-y-1.5">
+                {([
+                  ['settings.rsiPeriod', cfg.rsiPeriod, 2, 100, (v: number) => patch({ rsiPeriod: Math.min(Math.max(2, v), 100) })],
+                  ['settings.rsiOverbought', cfg.rsiOverbought, 51, 99, (v: number) => patch({ rsiOverbought: Math.min(Math.max(cfg.rsiOversold + 1, v), 99) })],
+                  ['settings.rsiOversold', cfg.rsiOversold, 1, 49, (v: number) => patch({ rsiOversold: Math.min(Math.max(1, v), cfg.rsiOverbought - 1) })],
+                ] as const).map(([labelKey, value, min, max, apply]) => (
+                  <div key={labelKey} className="flex items-center gap-1.5">
+                    <span className="w-24 shrink-0 text-[10px] text-slate-400">{t(labelKey)}</span>
+                    <button type="button" aria-label={`${t(labelKey)} −`} onClick={() => apply(value - 1)} className="flex min-h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-line bg-card text-slate-200">−</button>
+                    <input type="number" min={min} max={max} value={value} onChange={(e) => { const v = Number(e.target.value); if (Number.isFinite(v)) apply(Math.round(v)); }} className="min-h-11 min-w-0 flex-1 rounded-lg border border-line bg-ink/60 px-2 text-center text-[12px] text-slate-100" translate="no" />
+                    <button type="button" aria-label={`${t(labelKey)} +`} onClick={() => apply(value + 1)} className="flex min-h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-line bg-card text-slate-200">+</button>
+                  </div>
+                ))}
+              </div>
+            )}
           </Group>
 
           <Group title={t('settings.direction')} dataKey="sq9-direction">
