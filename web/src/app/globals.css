@@ -2844,7 +2844,7 @@ body { background: var(--obsidian); }
 .install-showcase figcaption { position: absolute; inset-inline: 0; bottom: 0; padding: 26px 14px 10px; text-align: center; font-size: 10px; color: #FDE68A; background: linear-gradient(180deg, transparent, rgba(5,5,8,.88)); }
 @media (max-width: 767px) {
   .obsidian-terminal.terminal-locked { height: 100dvh; max-height: 100dvh; overflow: hidden; }
-  .mobile-top-frame { background: rgba(8,10,16,.92); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); border-bottom: 1px solid rgba(255,255,255,.08); position: sticky; top: 0; z-index: 40; }
+  .mobile-top-frame { background: rgba(8,10,16,.92); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); border-bottom: 1px solid rgba(255,255,255,.08); position: relative; z-index: 40; }
   [data-mobile-deck="true"] { border-top: 1px solid rgba(255,179,0,.25); z-index: 50 !important; }
   .chart-setup-card { top: auto !important; bottom: calc(var(--bottom-dock-height, 148px) + 8px) !important; z-index: 45 !important; }
 }
@@ -2936,7 +2936,7 @@ body { background: var(--obsidian); }
     top: auto !important;
     height: auto !important;
     min-height: 0 !important;
-    max-height: 56dvh !important;
+    max-height: min(56dvh, calc(100dvh - var(--bottom-dock-height, 148px) - 150px)) !important;
     overflow-y: auto !important;
     -webkit-overflow-scrolling: touch !important;
     overscroll-behavior: contain !important;

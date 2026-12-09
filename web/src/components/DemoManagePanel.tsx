@@ -16,7 +16,7 @@ export default function DemoManagePanel({ demo, symbol, livePrice, lang, signal 
   const ar = lang === 'ar';
   const [tab, setTab] = useState<'open' | 'pending' | 'closed' | 'perf'>('open');
   const [amount, setAmount] = useState('10000');
-  const { account, openOrders, pendingOrders, closedOrders, floating, equity, perf, lot, setLot, notice } = demo;
+  const { account, openOrders, pendingOrders, closedOrders, floating, equity, perf, lot, setLot, mult, setMult, sizeMode, setSizeMode, notice } = demo;
 
   const tabs = [
     ['open', ar ? 'مفتوحة' : 'Open', openOrders.length],
@@ -61,18 +61,52 @@ export default function DemoManagePanel({ demo, symbol, livePrice, lang, signal 
       </div>
       {notice && <p className="mt-1 rounded border border-emerald-500/40 bg-emerald-500/10 px-2 py-1 text-[9px] text-emerald-300" data-demo-notice="true">{notice}</p>}
 
+      <div className="mt-2" data-demo-sizing="true">
+        <div className="flex gap-1" role="group" aria-label={ar ? 'طريقة التحجيم' : 'Sizing mode'}>
+          <button type="button" data-demo-size-mode="lot" aria-pressed={sizeMode === 'lot'} onClick={() => setSizeMode('lot')} className={`min-h-9 flex-1 rounded-lg border px-2 text-[10px] font-bold ${sizeMode === 'lot' ? 'border-gold bg-gold/15 text-gold' : 'border-line text-slate-400'}`}>
+            {ar ? 'لوت (Exness)' : 'Lot (Exness)'}
+          </button>
+          <button type="button" data-demo-size-mode="mult" aria-pressed={sizeMode === 'mult'} onClick={() => setSizeMode('mult')} className={`min-h-9 flex-1 rounded-lg border px-2 text-[10px] font-bold ${sizeMode === 'mult' ? 'border-gold bg-gold/15 text-gold' : 'border-line text-slate-400'}`}>
+            {ar ? 'مضاعف × (OKX)' : 'Multiplier × (OKX)'}
+          </button>
+        </div>
+        {sizeMode === 'lot' ? (
+          <div className="mt-1.5 flex items-center gap-1.5">
+            <select
+              aria-label={ar ? 'حجم اللوت' : 'Lot size'}
+              value={lot}
+              onChange={(e) => setLot(Number(e.target.value))}
+              className="min-h-9 rounded-lg border border-line bg-ink/60 px-2 text-[11px] text-slate-100"
+              translate="no"
+              data-demo-lot-select="true"
+            >
+              {[0.01, 0.02, 0.05, 0.1, 0.5, 1].map((value) => (
+                <option key={value} value={value} translate="no">{value.toFixed(2)} lot</option>
+              ))}
+            </select>
+            <input
+              aria-label={ar ? 'لوت مخصص' : 'Custom lot'}
+              type="number" step="0.01" min="0.01" max="10" value={lot}
+              onChange={(e) => setLot(Number(e.target.value))}
+              className="min-h-9 min-w-0 flex-1 rounded-lg border border-line bg-ink/60 px-2 text-[11px] text-slate-100"
+              translate="no" data-demo-lot-input="true"
+            />
+          </div>
+        ) : (
+          <div className="mt-1.5 flex items-center gap-1.5">
+            <span className="text-[12px] font-black text-gold" translate="no">×</span>
+            <input
+              aria-label={ar ? 'المضاعف' : 'Multiplier'}
+              type="number" step="1" min="1" max="100" value={mult}
+              onChange={(e) => setMult(Number(e.target.value))}
+              className="min-h-9 min-w-0 flex-1 rounded-lg border border-line bg-ink/60 px-2 text-[11px] text-slate-100"
+              translate="no" data-demo-mult-input="true"
+            />
+            <span className="text-[9px] text-slate-400" translate="no">≈ {(mult * 0.01).toFixed(2)} lot</span>
+          </div>
+        )}
+      </div>
       <div className="mt-2 flex flex-wrap items-center gap-1.5">
-        <select
-          aria-label={ar ? 'حجم اللوت' : 'Lot size'}
-          value={lot}
-          onChange={(e) => setLot(Number(e.target.value))}
-          className="min-h-9 rounded-lg border border-line bg-ink/60 px-2 text-[11px] text-slate-100"
-          translate="no"
-        >
-          {[0.01, 0.02, 0.05, 0.1, 0.5, 1].map((value) => (
-            <option key={value} value={value} translate="no">{value.toFixed(2)} lot</option>
-          ))}
-        </select>
         {signal && (
           <button type="button" data-demo-pending="true" onClick={() => demo.placePending(symbol, signal)} className="min-h-9 flex-1 rounded-lg border border-gold/50 bg-gold/10 px-2 text-[10px] font-bold text-gold">
             {ar ? 'أمر معلق من الإشارة' : 'Pending from signal'}
@@ -102,7 +136,7 @@ export default function DemoManagePanel({ demo, symbol, livePrice, lang, signal 
               <div key={order.id} className="flex items-center justify-between gap-2 rounded-lg border border-line bg-ink/50 px-2 py-1.5 text-[9px]">
                 <span translate="no">
                   <b className={order.side === 'buy' ? 'text-emerald-300' : 'text-rose-300'}>{order.side.toUpperCase()}</b>{' '}
-                  {order.symbol.toUpperCase()} · {order.lot} lot · @{order.entry.toLocaleString('en-US', { maximumFractionDigits: 2 })}
+                  {order.symbol.toUpperCase()} · {order.sizeMode === 'mult' ? `×${order.sizeValue}` : `${order.lot} lot`} · @{order.entry.toLocaleString('en-US', { maximumFractionDigits: 2 })}
                 </span>
                 <span className="flex items-center gap-1.5">
                   <b className={pnl >= 0 ? 'text-emerald-300' : 'text-rose-300'} translate="no">{demoMoney(pnl)}</b>
@@ -119,7 +153,7 @@ export default function DemoManagePanel({ demo, symbol, livePrice, lang, signal 
             <div key={order.id} className="flex items-center justify-between gap-2 rounded-lg border border-line bg-ink/50 px-2 py-1.5 text-[9px]">
               <span translate="no">
                 <b className={order.side === 'buy' ? 'text-emerald-300' : 'text-rose-300'}>{order.side.toUpperCase()}</b>{' '}
-                {order.symbol.toUpperCase()} · {order.lot} lot · @{order.entry.toLocaleString('en-US', { maximumFractionDigits: 2 })}
+                {order.symbol.toUpperCase()} · {order.sizeMode === 'mult' ? `×${order.sizeValue}` : `${order.lot} lot`} · @{order.entry.toLocaleString('en-US', { maximumFractionDigits: 2 })}
               </span>
               <button type="button" data-demo-cancel={order.id} onClick={() => demo.cancelOrder(order.id)} className="rounded border border-line px-1.5 py-0.5 font-bold text-slate-200">✕</button>
             </div>
@@ -130,7 +164,7 @@ export default function DemoManagePanel({ demo, symbol, livePrice, lang, signal 
             <div key={order.id} className="flex items-center justify-between gap-2 rounded-lg border border-line bg-ink/50 px-2 py-1.5 text-[9px]">
               <span translate="no">
                 <b className={order.side === 'buy' ? 'text-emerald-300' : 'text-rose-300'}>{order.side.toUpperCase()}</b>{' '}
-                {order.symbol.toUpperCase()} · {order.lot} lot · @{order.entry.toLocaleString('en-US', { maximumFractionDigits: 2 })}
+                {order.symbol.toUpperCase()} · {order.sizeMode === 'mult' ? `×${order.sizeValue}` : `${order.lot} lot`} · @{order.entry.toLocaleString('en-US', { maximumFractionDigits: 2 })}
                 {' '}→ {order.closePrice?.toLocaleString('en-US', { maximumFractionDigits: 2 })}
               </span>
               <span className="flex items-center gap-1.5">

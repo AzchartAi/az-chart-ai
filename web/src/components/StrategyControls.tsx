@@ -8,6 +8,9 @@ interface Props {
   onSettings: (id: ControlId) => void;
   onCustomize: () => void;
   onAutoDraw: () => void;
+  /** Per-school future-target visibility (small ◎ toggles next to representative rows). */
+  schoolTargetVis?: Partial<Record<string, boolean>>;
+  onToggleSchoolTarget?: (school: string) => void;
   t: (key: string) => string;
   compact?: boolean;
   settingsBadges?: Partial<Record<ControlId, string>>;
@@ -30,8 +33,14 @@ const SETTING_GLYPHS: Partial<Record<ControlId, string>> = {
   aiComplete: '✦', ai: '✧', smt: '⇄', powerOfThree: '◭', unicorn: '✵',
 };
 
+const TARGET_FOR_ROW: Partial<Record<ControlId, string>> = {
+  gann: 'gann', orderBlocks: 'smc', structure: 'priceAction',
+  elliott: 'elliott', harmonic: 'harmonics', profile: 'volume', ai: 'quant',
+};
+
 export default function StrategyControls({
   active, onToggle, onSettings, onCustomize, onAutoDraw, t, compact = false, settingsBadges = {},
+  schoolTargetVis, onToggleSchoolTarget,
 }: Props) {
   const renderRow = (id: ControlId) => {
     const label = t(CONTROL_LABELS[id]);
@@ -51,6 +60,19 @@ export default function StrategyControls({
           <span>{label}</span>
           {!institutional && isActive && <span className="text-[8px] text-gold" translate="no">●</span>}
         </button>
+        {TARGET_FOR_ROW[id] && onToggleSchoolTarget && (
+          <button
+            type="button"
+            data-school-target={TARGET_FOR_ROW[id]}
+            aria-pressed={Boolean(schoolTargetVis?.[TARGET_FOR_ROW[id] as string])}
+            aria-label={`${label} ◎`}
+            title={t('tool.settings') + ' ◎'}
+            onClick={(e) => { e.stopPropagation(); onToggleSchoolTarget(TARGET_FOR_ROW[id] as string); }}
+            className={`flex h-11 min-h-11 w-8 min-w-8 shrink-0 items-center justify-center rounded-lg border text-[11px] ${schoolTargetVis?.[TARGET_FOR_ROW[id] as string] ? 'border-gold bg-gold/20 text-gold' : 'border-line bg-card text-slate-500 hover:border-gold/60'}`}
+          >
+            ◎
+          </button>
+        )}
         <button
           data-settings={id}
           aria-label={`${label} ⚙️${badge ? ` ${badge}` : ''}`}

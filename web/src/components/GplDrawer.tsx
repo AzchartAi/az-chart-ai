@@ -54,6 +54,22 @@ export default function GplDrawer({ open, onClose, onBack, cfg, unit, onChange, 
 
   return (
     <SettingsDrawer open={open} onClose={onClose} onBack={onBack} title={t('settings.title')} subtitle={`${t('settings.gpl')} · ${t('gann')}`} t={t} focusSection={focus?.section} focusSeq={focus?.seq}>
+      <button
+        type="button"
+        data-gpl-pro-preset="true"
+        onClick={() => patch({
+          visibleCycles: 1,
+          thickness: 2,
+          lineStyle: 'dashed',
+          allHistory: false,
+          showPlanetLines: true,
+          template: 'conj-fwd',
+          modes: { geoForward: true, geoMirror: false, helioForward: false, helioMirror: false },
+        })}
+        className="mb-3 min-h-11 w-full rounded-xl border border-gold/60 bg-gold/10 px-3 text-[11px] font-bold text-gold"
+      >
+        ✦ {t('gpl.proPreset')}
+      </button>
       <div data-section="gpl-matrix">
         <h3 className="mb-2 text-[11px] font-bold text-slate-300">{t('settings.planets')} × {t('settings.aspects')}</h3>
         <div className="overflow-x-auto rounded-xl border border-line" dir="ltr">

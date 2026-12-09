@@ -17,6 +17,9 @@ export interface DemoOrder {
   entry: number;
   sl: number;
   tp1: number;
+  /** Sizing mode snapshot at open time: fixed lot (Exness) or multiplier xN (OKX). */
+  sizeMode?: 'lot' | 'mult';
+  sizeValue?: number;
   status: 'open' | 'pending' | 'closed';
   openedAt: number;
   closePrice?: number;
@@ -43,9 +46,15 @@ export function demoMultiplier(symbol: string): number {
   return 1000;
 }
 
+/** Effective lots snapshot: mult mode => sizeValue x 0.01 lots; legacy = order.lot. */
+export function demoEffectiveLots(order: Pick<DemoOrder, 'lot' | 'sizeMode' | 'sizeValue'>): number {
+  if (order.sizeMode === 'mult') return Math.max(0, (Number(order.sizeValue) || 1) * 0.01);
+  return Number(order.lot) || 0;
+}
+
 export function demoOrderPnl(order: DemoOrder, price: number): number {
   const move = order.side === 'buy' ? price - order.entry : order.entry - price;
-  return move * order.lot * demoMultiplier(order.symbol);
+  return move * demoEffectiveLots(order) * demoMultiplier(order.symbol);
 }
 
 export function demoMoney(value: number): string {
@@ -88,16 +97,55 @@ function loadAccount(): DemoAccountState {
  * Shared demo-account state (terminal top pill, deck Buy/Sell, chart tags,
  * management sheet). Persisted locally only; educational paper trading.
  */
+export interface DemoSizing { mode: 'lot' | 'mult'; lot: number; mult: number }
+const SIZING_KEY = 'az-demo-sizing-v1';
+const DEFAULT_SIZING: DemoSizing = { mode: 'lot', lot: 0.02, mult: 5 };
+
+function loadSizing(): DemoSizing {
+  try {
+    const raw = window.localStorage.getItem(SIZING_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<DemoSizing>;
+      const lot = Number(parsed.lot);
+      const mult = Number(parsed.mult);
+      return {
+        mode: parsed.mode === 'mult' ? 'mult' : 'lot',
+        lot: Number.isFinite(lot) && lot > 0 ? Math.min(10, Math.max(0.01, lot)) : DEFAULT_SIZING.lot,
+        mult: Number.isFinite(mult) && mult > 0 ? Math.min(100, Math.max(1, Math.round(mult))) : DEFAULT_SIZING.mult,
+      };
+    }
+  } catch { /* defaults */ }
+  return { ...DEFAULT_SIZING };
+}
+
 export function useDemoAccount(livePrice: number, priceReady = true) {
   const [account, setAccount] = useState<DemoAccountState>({ balance: 10000, orders: [] });
   const [loaded, setLoaded] = useState(false);
-  const [lot, setLot] = useState(0.02);
+  const [sizing, setSizing] = useState<DemoSizing>({ ...DEFAULT_SIZING });
+  const [sizingLoaded, setSizingLoaded] = useState(false);
+  const lot = sizing.lot;
+  const setLot = useCallback((value: number) => {
+    setSizing((prev) => ({ ...prev, lot: Number.isFinite(value) && value > 0 ? Math.min(10, Math.max(0.01, value)) : prev.lot }));
+  }, []);
+  const mult = sizing.mult;
+  const setMult = useCallback((value: number) => {
+    setSizing((prev) => ({ ...prev, mult: Number.isFinite(value) && value > 0 ? Math.min(100, Math.max(1, Math.round(value))) : prev.mult }));
+  }, []);
+  const sizeMode = sizing.mode;
+  const setSizeMode = useCallback((mode: 'lot' | 'mult') => {
+    setSizing((prev) => ({ ...prev, mode }));
+  }, []);
   const [notice, setNotice] = useState('');
   const appliedCloseIds = useRef<Set<string>>(new Set());
   const accountRef = useRef(account);
   accountRef.current = account;
 
   useEffect(() => { setAccount(loadAccount()); setLoaded(true); }, []);
+  useEffect(() => { setSizing(loadSizing()); setSizingLoaded(true); }, []);
+  useEffect(() => {
+    if (!sizingLoaded) return;
+    try { window.localStorage.setItem(SIZING_KEY, JSON.stringify(sizing)); } catch { /* optional */ }
+  }, [sizing, sizingLoaded]);
   useEffect(() => {
     if (!loaded) return;
     try { window.localStorage.setItem(KEY, JSON.stringify(account)); } catch { /* optional */ }
@@ -160,27 +208,30 @@ export function useDemoAccount(livePrice: number, priceReady = true) {
     if (!priceReady) { flash('بانتظار تحميل السعر الحي أولاً…'); return; }
     if (!livePrice || livePrice <= 0) return;
     const risk = livePrice * 0.012;
+    const effLots = sizing.mode === 'mult' ? sizing.mult * 0.01 : sizing.lot;
     const order: DemoOrder = {
       id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-      symbol, side, lot, entry: livePrice,
+      symbol, side, lot: effLots, sizeMode: sizing.mode, sizeValue: sizing.mode === 'mult' ? sizing.mult : sizing.lot, entry: livePrice,
       sl: side === 'buy' ? livePrice - risk : livePrice + risk,
       tp1: side === 'buy' ? livePrice + risk * 2 : livePrice - risk * 2,
       status: 'open', openedAt: Date.now(),
     };
     setAccount((prev) => ({ ...prev, orders: [order, ...prev.orders] }));
     flash(side === 'buy' ? 'تم فتح شراء تجريبي ✓' : 'تم فتح بيع تجريبي ✓');
-  }, [livePrice, lot, flash, priceReady]);
+  }, [livePrice, sizing, flash, priceReady]);
 
   const placePending = useCallback((symbol: string, signal: DemoSignalInput) => {
     const order: DemoOrder = {
       id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-      symbol, side: signal.direction === 'long' ? 'buy' : 'sell', lot,
+      symbol, side: signal.direction === 'long' ? 'buy' : 'sell',
+      lot: sizing.mode === 'mult' ? sizing.mult * 0.01 : sizing.lot,
+      sizeMode: sizing.mode, sizeValue: sizing.mode === 'mult' ? sizing.mult : sizing.lot,
       entry: signal.entry, sl: signal.sl, tp1: signal.tp1,
       status: 'pending', openedAt: Date.now(),
     };
     setAccount((prev) => ({ ...prev, orders: [order, ...prev.orders] }));
     flash('تم تعليق أمر تجريبي عند الدخول ✓');
-  }, [lot, flash]);
+  }, [sizing, flash]);
 
   const modifyOrder = useCallback((id: string, patch: { sl?: number; tp1?: number; trailing?: boolean }): boolean => {
     const current = accountRef.current.orders.find((o) => o.id === id);
@@ -244,7 +295,7 @@ export function useDemoAccount(livePrice: number, priceReady = true) {
 
   return {
     account, openOrders, pendingOrders, closedOrders, floating, equity, perf, priceReady,
-    lot, setLot, notice, flash,
+    lot, setLot, mult, setMult, sizeMode, setSizeMode, sizing, notice, flash,
     placeMarket, placePending, closeOrder, cancelOrder, deposit, modifyOrder,
   };
 }

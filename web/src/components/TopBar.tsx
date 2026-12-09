@@ -1,5 +1,7 @@
 'use client';
 
+import { createPortal } from 'react-dom';
+
 import { useState, type ReactNode } from 'react';
 import type { AuthUser, AuthMode } from '@/lib/auth';
 import type { MetaMap } from '@/lib/data';
@@ -120,15 +122,18 @@ export default function TopBar({
             aria-label={t('tool.more')}
             aria-expanded={moreOpen}
             data-control="more"
+            data-logo="true"
             data-more-menu="true"
             data-avatar-menu="true"
             title={t('tool.more')}
             className="flex h-9 w-9 items-center justify-center rounded-full border border-gold/50 bg-gradient-to-br from-gold to-amber-600 text-[11px] font-black text-ink shadow-[0_0_12px_rgba(255,179,0,.35)]"
           >
-            <span translate="no">{user ? String(user.username || 'A').slice(0, 1).toUpperCase() : 'AZ'}</span>
+            <span translate="no">AZ</span>
           </button>
-          {moreOpen && (
-            <div className="four-d-menu-panel absolute left-0 top-10 z-50 w-60 max-w-[calc(100vw-16px)] rounded-xl p-1.5 shadow-2xl" dir="rtl" data-more-panel="true">
+          {moreOpen && createPortal(
+            <>
+            <div aria-hidden="true" onPointerDown={() => setMoreOpen(false)} className="fixed inset-0 z-[89]" />
+            <div className="four-d-menu-panel fixed left-2 top-[52px] z-[90] w-60 max-w-[calc(100vw-16px)] rounded-xl p-1.5 shadow-2xl" dir="rtl" data-more-panel="true">
               <div className="four-d-menu-header" data-membership-header="true">
                 <span className="font-black tracking-wide" translate="no">AZ Chart.ai</span>
                 <span className="four-d-menu-rank" translate="no">{user?.role || 'VIP DEMO'}</span>
@@ -207,6 +212,8 @@ export default function TopBar({
                 <span>{t('lang.switch')}</span><span translate="no">{lang === 'ar' ? 'EN' : 'AR'}</span>
               </button>
             </div>
+            </>,
+            document.body,
           )}
         </div>
 

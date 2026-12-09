@@ -395,6 +395,24 @@ export default function Page() {
   );
   const chartPlan: SchoolPlan | null = schoolAudit.combined ?? schoolAudit.members[0] ?? null;
   const schoolPlan: SchoolPlan | null = chartPlan;
+  const [schoolTargetVis, setSchoolTargetVis] = useState<Partial<Record<string, boolean>>>({});
+  const toggleSchoolTarget = useCallback((school: string) => {
+    setSchoolTargetVis((prev) => {
+      const nextOn = !prev[school];
+      if (nextOn) {
+        // Showing a school's targets also selects that school so its audited
+        // future setup exists to draw.
+        setSelectedSchools((sel) => (sel.includes(school as SchoolId) ? sel : [...sel.filter((x) => x !== 'omni'), school as SchoolId]));
+      }
+      return { ...prev, [school]: nextOn };
+    });
+  }, []);
+  const schoolTargetExtras = useMemo(
+    () => (schoolAudit.members || [])
+      .filter((m) => m.futureSetup && schoolTargetVis[m.school])
+      .map((m) => ({ school: m.school as string, setup: m.futureSetup as NonNullable<SchoolPlan['futureSetup']> })),
+    [schoolAudit, schoolTargetVis],
+  );
   const analysisPlan: SchoolPlan | null = schoolPlan?.futureSetup
     ? schoolPlan
     : (schoolAudit.members.find((m) => m.futureSetup) ?? schoolPlan);
@@ -617,7 +635,7 @@ export default function Page() {
           profile: { ...prev.profile, enabled: on },
           delta: { ...prev.delta, enabled: on },
           sweep: { ...prev.sweep, enabled: on },
-          replay: { enabled: on },
+          // Replay is a training tool, not part of the sniper map bundle.
         };
       }
       if (id === 'profile') return { ...prev, profile: { ...prev.profile, enabled: !prev.profile.enabled } };
@@ -1262,14 +1280,6 @@ export default function Page() {
 
             <main className="four-d-chart-stage flex min-h-0 flex-col gap-0 p-0 md:p-3">
               <div className="mobile-top-frame">
-              <div className="mode-switch" data-mode-switch="true" role="tablist" aria-label="Chart mode">
-                <button type="button" data-mode="pro" aria-pressed={proMode && !juliusVip} onClick={() => applyProMode(true)}>
-                  الوضع المتقدم · Advanced Pro
-                </button>
-                <button type="button" data-mode="juliusVip" aria-pressed={false} onClick={goKhulio}>
-                  Khulio VIP
-                </button>
-              </div>
               <SchoolSelector
                 active={selectedSchools}
                 onToggle={applySchool}
@@ -1280,6 +1290,29 @@ export default function Page() {
                 onOpenAstroSettings={() => openSettingsFor('gplLines')}
                 t={t}
               />
+              <div className="no-scrollbar flex gap-1.5 overflow-x-auto px-1 pb-1.5 md:hidden" data-quick-tools="true" dir="ltr">
+                {([
+                  ['sniper', '🎯', t('tool.sniper'), Boolean(toolsActive.sniper), () => toggleControl('sniper')],
+                  ['aiComplete', '🤖', t('tool.aiComplete'), Boolean(toolsActive.aiComplete), () => toggleControl('aiComplete')],
+                  ['ai', '🧠', t('tool.ai'), Boolean(toolsActive.ai), () => openAi()],
+                  ['autoscan', '🔍', lang === 'en' ? 'Auto-Scan' : 'الماسح الذكي', Boolean(autoScan), () => runAutoScanPro()],
+                  ['fullscreen', '⛶', t('tool.fullscreen'), false, () => fullScreen()],
+                  ['customize', '⚙', t('customize.title'), false, () => setCustomizeOpen(true)],
+                ] as const).map(([id, glyph, label, pressed, onClick]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    data-quick-tool={id}
+                    aria-pressed={pressed}
+                    onClick={onClick}
+                    className={`flex min-h-9 shrink-0 items-center gap-1 rounded-lg border px-2.5 text-[10px] font-bold ${pressed ? 'border-gold bg-gold/15 text-gold' : 'border-line bg-panel text-slate-300'}`}
+                  >
+                    <span translate="no">{glyph}</span>
+                    <span>{label}</span>
+                    {pressed && <span className="text-[8px]" aria-hidden="true">●</span>}
+                  </button>
+                ))}
+              </div>
               </div>
               <aside className="hidden" data-sidebar="left">
                 <div className="sticky top-14 rounded-xl border border-line bg-panel p-2">
@@ -1309,6 +1342,7 @@ export default function Page() {
                     onToggleLayer={toggleLayer} onOpenSettings={openChartSettings}
                     advanced={advanced} market={market} onAiUpdate={onAiUpdate} autoScan={autoScan}
                     schoolPlan={schoolPlan}
+                    schoolTargetExtras={schoolTargetExtras}
                     demoPositions={demoPositions}
                     onCloseDemoPosition={demo.closeOrder}
                     onSelectDemoPosition={setSelectedDemoId}
@@ -1385,6 +1419,8 @@ export default function Page() {
                     onCustomize={() => setCustomizeOpen(true)}
                     onAutoDraw={runAi}
                     t={t}
+                    schoolTargetVis={schoolTargetVis}
+                    onToggleSchoolTarget={toggleSchoolTarget}
                   />
                   {schoolPlan && <SchoolPerformanceCard plan={schoolPlan} onJump={onJumpSchoolSetup} />}
                 </div>
@@ -1477,7 +1513,7 @@ export default function Page() {
               </b>
             </div>
             <p className="mt-0.5 text-[10px]" translate="no">
-              <span className={selectedDemo.side === 'buy' ? 'text-emerald-300' : 'text-rose-300'}>{selectedDemo.side === 'buy' ? 'Buy' : 'Sell'} {selectedDemo.lot} lot</span>
+              <span className={selectedDemo.side === 'buy' ? 'text-emerald-300' : 'text-rose-300'}>{selectedDemo.side === 'buy' ? 'Buy' : 'Sell'} {selectedDemo.sizeMode === 'mult' ? `×${selectedDemo.sizeValue}` : `${selectedDemo.lot} lot`}</span>
               <span className="text-slate-400"> at {fmtBriefPrice(selectedDemo.entry)}</span>
               <span className="float-end text-slate-400">{fmtBriefPrice(livePrice)}</span>
             </p>

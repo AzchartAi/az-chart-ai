@@ -22,13 +22,15 @@ function Stat({ label, value, accent }: { label: string; value: string; accent?:
 }
 
 function SetupPills({ setup }: { setup: SchoolSetup }) {
-  const targets = setup.targets && setup.targets.length
-    ? setup.targets.slice(0, 5)
+  const isLong = setup.direction === 'long' || (setup.direction !== 'short' && setup.entry > setup.sl);
+  const valid = (v: number) => Number.isFinite(v) && v > 0 && (isLong ? v > setup.entry : v < setup.entry);
+  const targets = (setup.targets && setup.targets.length
+    ? setup.targets
     : [
       { label: 'TP1', price: setup.tp1, rr: 1 },
       { label: 'TP2', price: setup.tp2, rr: 2 },
       { label: 'TP3', price: setup.tp3, rr: 3 },
-    ];
+    ]).filter((target) => valid(target.price)).slice(0, 5);
   return (
     <div className="flex flex-wrap gap-1.5" data-future-pills="true">
       <span className="school-pill school-pill-entry" translate="no">
@@ -54,6 +56,7 @@ export default function SchoolPerformanceCard({ plan, onJump }: Props) {
   const periodText = times.length
     ? `${yearOf(Math.min(...times))} → ${yearOf(Math.max(...times))}`
     : '—';
+  const frameStat = plan.byFrame?.find((f) => String(f.frame).toLowerCase() === plan.frame.toLowerCase());
   return (
     <section
       className="school-performance four-d-card rounded-xl border border-line bg-panel/80 p-2.5"
@@ -87,6 +90,7 @@ export default function SchoolPerformanceCard({ plan, onJump }: Props) {
         <span translate="no">EXPECTANCY {plan.expectancy}R</span>
         <span translate="no">COMPLETED {plan.completed}</span>
         <span translate="no">PERIOD {periodText}</span>
+        {frameStat && <span translate="no">THIS FRAME {frameStat.frame}: {frameStat.winRate}% · n={frameStat.setups}</span>}
         <span className="text-emerald-400" translate="no">✅ HIT TP1 × {plan.pastSetups.filter((setup) => setup.hitTp1).length}</span>
       </div>
 

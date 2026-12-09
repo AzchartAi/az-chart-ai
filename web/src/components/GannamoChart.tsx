@@ -148,6 +148,8 @@ interface Props {
   autoScan?: AutoScanResult | null;
   /** Per-school full-history audit used for past TP3 markers + future setup pills. */
   schoolPlan?: SchoolPlan | null;
+  /** Extra per-school future setups whose targets were explicitly toggled on (◎). */
+  schoolTargetExtras?: Array<{ school: string; setup: any }>;
   /** Institutional engine hits (SMT / AMD / Unicorn) supplied by the terminal page. */
   institutional?: InstitutionalSignal[];
   /** Jump target published by AI drawers: scroll + gold projection marker. */
@@ -174,7 +176,7 @@ export default function GannamoChart({
   symbol, frame, mode, cfg, smcCfg, gannCfg, layers, manualPivot, pivotPicker,
   gannPicker, orderFlow, onReplayExit, onAddSq9Pivot, onAddFanPivot, autoAnchorKind, autoAnchorSeq,
   meta, daily, ephemeris, onToggleLayer, onOpenSettings, onManualPivot, onStatus, onNetworkError, onPrice, onChartBars, retryKey = 0,
-  advanced, market, onAiUpdate, autoScan, schoolPlan = null, institutional = [], target, fitRequest = 0, laserToken = 0, simpleMode = false, disableAstro = false, declutter = false, demoPositions = [], onCloseDemoPosition, onSelectDemoPosition, onModifyDemoPosition, t,
+  advanced, market, onAiUpdate, autoScan, schoolPlan = null, schoolTargetExtras = [], institutional = [], target, fitRequest = 0, laserToken = 0, simpleMode = false, disableAstro = false, declutter = false, demoPositions = [], onCloseDemoPosition, onSelectDemoPosition, onModifyDemoPosition, t,
 }: Props) {
   const boxRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -521,7 +523,7 @@ export default function GannamoChart({
     for (const b of placedBadgesRef.current) {
       const dx = Math.abs(x - b.x);
       const dy = Math.abs(y - b.y);
-      if (dx <= Math.max(30, b.text.length * 4) && dy <= 12 && dy < badgeDistance) {
+      if (dx <= Math.max(60, b.text.length * 5) && dy <= 14 && dy < badgeDistance) {
         badgeDistance = dy;
         badgeHit = b;
       }
@@ -2151,6 +2153,8 @@ export default function GannamoChart({
 
     // Per-school dual trade plotting: historical ✅ HIT TP3 markers + future projection.
     let schoolPastHits = 0;
+    const pastHitPlaced: Array<{ x: number; y: number; text: string; info?: BadgeItem['info'] }> = [];
+    const extraHitPlaced: Array<{ x: number; y: number; text: string; info?: BadgeItem['info'] }> = [];
     let schoolFuturePills = 0;
     let schoolDecisionFlow = 0;
     if (schoolPlan) {
@@ -2178,7 +2182,7 @@ export default function GannamoChart({
           }
           return best;
         };
-        const buckets = new Map<number, { count: number; x: number; y: number }>();
+        const buckets = new Map<number, { count: number; x: number; y: number; latest: (typeof schoolPlan.pastSetups)[number]; latestIdx: number }>();
         for (const setup of schoolPlan.pastSetups || []) {
           if (setup.targetsHit <= 0) continue;
           const idx = setup.anchorTime > 0
@@ -2200,11 +2204,15 @@ export default function GannamoChart({
           ctx.restore();
           const key = Math.floor(x / 56);
           const bucket = buckets.get(key);
-          if (bucket) bucket.count += 1;
-          else buckets.set(key, { count: 1, x, y });
+          if (bucket) { bucket.count += 1; bucket.latest = setup; bucket.latestIdx = idx; }
+          else buckets.set(key, { count: 1, x, y, latest: setup, latestIdx: idx });
           schoolPastHits++;
         }
         buckets.forEach((bucket, key) => {
+          const lt = bucket.latest;
+          const ltTargets = (lt.targets?.length ? lt.targets : [
+            { label: 'TP1', price: lt.tp1 }, { label: 'TP2', price: lt.tp2 }, { label: 'TP3', price: lt.tp3 },
+          ]).filter((t) => Number.isFinite(t.price) && t.price > 0).slice(0, 3);
           pastBadges.push({
             id: `school-hit-bucket-${key}`,
             text: bucket.count > 1 ? `✓ ×${bucket.count}` : '✓ TP',
@@ -2213,20 +2221,37 @@ export default function GannamoChart({
             x: bucket.x,
             anchor: 'center',
             priority: 6,
+            info: {
+              source: lt.label,
+              price: lt.entry,
+              time: cleanBars[bucket.latestIdx]?.t || '',
+              detail: `${bucket.count} achieved trade(s) here · ${lt.direction} · Entry $${fmt(lt.entry, unit)} · SL $${fmt(lt.sl, unit)} · Targets ${ltTargets.map((t) => `$${fmt(t.price, unit)}`).join(' / ') || '—'} · Hit TP${Math.max(1, lt.targetsHit)} · R ${lt.rMultiple.toFixed(2)}`,
+            },
           });
         });
-        placeBadges(ctx, pastBadges, { width: w, height: h, axisWidth, minGapPx: 18, maxVisible: 24, display: arabicDisplayLabel });
+        const placedPast = placeBadges(ctx, pastBadges, { width: w, height: h, axisWidth, minGapPx: 18, maxVisible: 24, display: arabicDisplayLabel });
+        ctx.font = '11px Tahoma, Arial';
+        for (const item of placedPast) {
+          const pillW = Math.ceil(ctx.measureText(item.text).width) + 18;
+          const baseX = typeof item.x === 'number' && Number.isFinite(item.x)
+            ? item.anchor === 'center' ? item.x - pillW / 2 : item.anchor === 'right' ? item.x - pillW : item.x + 6
+            : w - axisWidth - 10 - pillW;
+          const drawX = Math.max(4, Math.min(w - axisWidth - 10 - pillW, baseX));
+          pastHitPlaced.push({ x: drawX, y: item.drawnY, text: item.text, info: item.info });
+        }
       }
 
       const future = schoolPlan.futureSetup;
       if (future) {
-        const targetRows = future.targets && future.targets.length
+        const futureLong = future.direction === 'long' || (future.direction !== 'short' && future.entry > future.sl);
+        const validTargetPrice = (v: number) => Number.isFinite(v) && v > 0 && (futureLong ? v > future.entry : v < future.entry);
+        const targetRows = (future.targets && future.targets.length
           ? future.targets.map((target) => ({ label: target.label, value: target.price, color: '#34d399', text: target.label }))
           : [
             { label: 'TP1', value: future.tp1, color: '#34d399', text: 'TP1' },
             { label: 'TP2', value: future.tp2, color: '#34d399', text: 'TP2' },
             { label: 'TP3', value: future.tp3, color: '#34d399', text: 'TP3' },
-          ];
+          ]).filter((row) => validTargetPrice(row.value)).slice(0, 3);
         const rows: { label: string; value: number; color: string; text: string }[] = [
           { label: 'Entry', value: future.entry, color: '#3b82f6', text: 'Entry' },
           { label: 'SL', value: future.sl, color: '#fb7185', text: 'SL' },
@@ -2256,6 +2281,12 @@ export default function GannamoChart({
             x,
             anchor: 'center',
             priority: 12 - index,
+            info: {
+              source: `${schoolPlan.label} · ${future.label}`,
+              price: row.value,
+              time: bars[bars.length - 1]?.t || '',
+              detail: `${future.direction} · Entry $${fmt(future.entry, unit)} · SL $${fmt(future.sl, unit)} · ${row.label} $${fmt(row.value, unit)} · Confidence ${Math.round(future.confidence)}%`,
+            },
           });
         });
         const placedFuture = placeBadges(ctx, futureBadges, {
@@ -2283,6 +2314,77 @@ export default function GannamoChart({
           schoolDecisionFlow += 1;
         }
       }
+    }
+
+    // Per-school extra targets (◎ toggles): each enabled school draws its own
+    // future setup (filtered TP1-TP3) so all-on never stacks unfiltered pills.
+    if (schoolTargetExtras.length) {
+      const chartRight = Math.max(40, w - axisWidth);
+      const lastIndex = bars.length - 1;
+      const lastX = xOf(lastIndex);
+      const prevX = xOf(Math.max(0, lastIndex - 1));
+      const barWidth = lastX != null && prevX != null && lastX > prevX ? Math.max(6, lastX - prevX) : 8;
+      const originX = lastX ?? chartRight - 40;
+      const extraBadges: BadgeItem[] = [];
+      for (const { school, setup: future } of schoolTargetExtras) {
+        if (!future) continue;
+        const futureLong = future.direction === 'long' || (future.direction !== 'short' && future.entry > future.sl);
+        const validPrice = (v: number) => Number.isFinite(v) && v > 0 && (futureLong ? v > future.entry : v < future.entry);
+        const entries: Array<{ label: string; value: number; color: string }> = [
+          { label: 'Entry', value: future.entry, color: '#3b82f6' },
+          { label: 'SL', value: future.sl, color: '#fb7185' },
+        ];
+        const rawTargets = future.targets?.length
+          ? future.targets.map((t: any) => ({ label: t.label, value: t.price, color: '#34d399' }))
+          : [
+            { label: 'TP1', value: future.tp1, color: '#34d399' },
+            { label: 'TP2', value: future.tp2, color: '#34d399' },
+            { label: 'TP3', value: future.tp3, color: '#34d399' },
+          ];
+        for (const row of rawTargets.filter((r: any) => validPrice(r.value)).slice(0, 3)) entries.push(row);
+        entries.forEach((row, index) => {
+          const y = yOf(row.value);
+          if (y == null) return;
+          const x = originX < chartRight * 0.55 ? chartRight - 72 : Math.min(chartRight - 8, originX + barWidth * (2 + index * 3));
+          ctx.save();
+          ctx.setLineDash([6, 4]);
+          ctx.strokeStyle = row.color;
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(originX, y);
+          ctx.lineTo(x, y);
+          ctx.stroke();
+          ctx.restore();
+          extraBadges.push({
+            id: `school-extra-${school}-${row.label}`,
+            text: `${row.label} ${fmt(row.value, unit)}`,
+            color: row.color,
+            y,
+            x,
+            anchor: 'center',
+            priority: 11 - index,
+            info: {
+              source: `${school} · ${future.label}`,
+              price: row.value,
+              time: bars[bars.length - 1]?.t || '',
+              detail: `${future.direction} · Entry $${fmt(future.entry, unit)} · SL $${fmt(future.sl, unit)} · ${row.label} $${fmt(row.value, unit)} · Confidence ${Math.round(future.confidence)}%`,
+            },
+          });
+        });
+      }
+      if (extraBadges.length) {
+        const placedExtras = placeBadges(ctx, extraBadges, { width: w, height: h, axisWidth, minGapPx: 18, maxVisible: 12, display: arabicDisplayLabel });
+        ctx.font = '11px Tahoma, Arial';
+        for (const item of placedExtras) {
+          const pillW = Math.ceil(ctx.measureText(item.text).width) + 18;
+          const baseX = typeof item.x === 'number' && Number.isFinite(item.x)
+            ? item.anchor === 'center' ? item.x - pillW / 2 : item.anchor === 'right' ? item.x - pillW : item.x + 6
+            : w - axisWidth - 10 - pillW;
+          const drawX = Math.max(4, Math.min(w - axisWidth - 10 - pillW, baseX));
+          extraHitPlaced.push({ x: drawX, y: item.drawnY, text: item.text, info: item.info });
+        }
+      }
+      root?.setAttribute('data-school-target-extras', String(schoolTargetExtras.length));
     }
 
     const signalSources = new Set<string | undefined>([
@@ -2316,6 +2418,8 @@ export default function GannamoChart({
       const drawX = Math.max(4, Math.min(w - axisWidth - 10 - pillW, baseX));
       return { x: drawX, y: placed[i].drawnY, text: placed[i].text, info: placed[i].info };
     });
+    if (pastHitPlaced.length) placedBadgesRef.current = [...placedBadgesRef.current, ...pastHitPlaced];
+    if (extraHitPlaced.length) placedBadgesRef.current = [...placedBadgesRef.current, ...extraHitPlaced];
     root?.setAttribute('data-badges', String(placed.length));
     root?.setAttribute('data-badge-candidates', String(visibleBadges.length));
     root?.setAttribute('data-badge-texts', JSON.stringify(visibleBadges.map((b) => b.text)));
@@ -2420,7 +2524,7 @@ export default function GannamoChart({
     root?.setAttribute('data-unicorn-count', String(institutionalCounts.unicorn));
 
     ctx.restore();
-  }, [bars, frame, mode, cfg, smcCfg, gannCfg, layers, ephemeris, aspectLines, smc, pivot, fanRays, renderSq9Pivots, unit, visibleRange, olderLoads, macd, gannCfg.showMacd, inspector, orderFlow, profiles, deltaData, sweeps, replayIndex, flowAlert, displayBars, elliott, harmonics, liquidityData, mergedSetups, advanced, market, autoScan, schoolPlan, institutionalCounts, target, laserToken, simpleMode, ladder, ladderAnchors, levelFocus, showPastHits, demoPositions, drawLiquidity, rsiSeries, liveForming]);
+  }, [bars, frame, mode, cfg, smcCfg, gannCfg, layers, ephemeris, aspectLines, smc, pivot, fanRays, renderSq9Pivots, unit, visibleRange, olderLoads, macd, gannCfg.showMacd, inspector, orderFlow, profiles, deltaData, sweeps, replayIndex, flowAlert, displayBars, elliott, harmonics, liquidityData, mergedSetups, advanced, market, autoScan, schoolPlan, schoolTargetExtras, institutionalCounts, target, laserToken, simpleMode, ladder, ladderAnchors, levelFocus, showPastHits, demoPositions, drawLiquidity, rsiSeries, liveForming]);
 
   drawRef.current = draw;
   useEffect(() => { requestAnimationFrame(draw); }, [draw, ready]);

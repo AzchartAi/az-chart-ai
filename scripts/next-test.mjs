@@ -17,7 +17,7 @@ const result = {};
 result.title = await page.title();
 result.notranslate = await page.locator('html').getAttribute('translate');
 const bodyText = await page.locator('body').innerText();
-result.hasArabicNav = bodyText.includes('الوضع المتقدم');
+result.hasArabicNav = bodyText.includes('فلك');
 result.forbiddenText = ['Institutional rules', 'OFF = visible', '60fps', 'اضغط رسم ذكي', 'Charting Library requires', 'native drawing tools'].filter((s) => bodyText.includes(s));
 result.tvProGone = !bodyText.includes('📈') && !bodyText.includes('🔒');
 
@@ -260,7 +260,7 @@ result.countdown = (await page.locator('[data-countdown-live="true"] b').innerTe
 
 // Toolbar customizer
 await page.locator('header button[aria-label="المزيد"]').click();
-await page.locator('header button:has-text("تخصيص الأزرار")').click();
+await page.locator('[data-more-panel="true"] button:has-text("تخصيص الأزرار")').click();
 await page.waitForSelector('[role="dialog"]');
 result.customizeToggles = await page.locator('[role="dialog"] button[aria-label^="إظهار/إخفاء"]').count();
 await page.locator('[role="dialog"] button:has-text("إيقاف الكل")').click();
@@ -315,11 +315,11 @@ await page.evaluate(() => window.scrollTo(0, 0));
 
 // Language + mobile
 await page.locator('header button[aria-label="المزيد"]').click();
-await page.locator('header button:has-text("تغيير اللغة")').click();
+await page.locator('[data-more-panel="true"] button:has-text("تغيير اللغة")').click();
 result.englishNav = (await page.locator('body').innerText()).includes('Chart');
 await page.locator('header button[aria-label="More"]').click();
-await page.locator('header button:has-text("Switch language")').click();
-result.arabicRestored = (await page.locator('body').innerText()).includes('الوضع المتقدم');
+await page.locator('[data-more-panel="true"] button:has-text("Switch language")').click();
+result.arabicRestored = (await page.locator('body').innerText()).includes('فلك');
 
 await page.setViewportSize({ width: 390, height: 844 });
 await page.waitForTimeout(1200);
@@ -446,7 +446,7 @@ const ok = !errors.length &&
   result.sq9EyeHides && result.sq9ShowAll && result.levelTableRows > 0 && result.levelTableDistance &&
   result.fanTabPressed === 'true' && result.fanPlanetPills === 6 && result.fanAngleChecks === 7 && result.fanPaletteSwatches === 10 &&
   result.fanUnitPresets === 6 && result.fanCoordPills === 2 && result.fanHint && result.fanPivotsAfterAuto === 2 &&
-  result.gannFanRays > 0 && result.sq9Levels > 0 && result.confluence >= 0 && /^\d{2}:\d{2}:\d{2}$/.test(result.countdown) &&
+  result.gannFanRays > 0 && result.sq9Levels > 0 && result.confluence >= 0 && /^\d{2}:\d{2}(:\d{2})?$/.test(result.countdown) &&
   result.customizeToggles === 17 && result.toolsAfterDisable === 0 && result.toolsAfterEnable === 4 && result.toolbarStored &&
   result.aiDrawerOpens && result.aiDrawerCards === result.aiSetups && result.aiDrawerCardsInRange && result.aiScanned > 0 && result.aiAnalogs > 0 &&
   result.aiCompleteInitial === 'false' && result.aiCompletePressed === 'true' && result.elliottAiPathOn &&
