@@ -321,12 +321,23 @@ export default function GannamoChart({
   );
 
   const dayKeys = useMemo(() => {
-    const src = daily[symbol] || [];
-    return {
-      prev: src.length > 1 ? src[src.length - 2].t.slice(0, 10) : '',
-      today: src.length ? src[src.length - 1].t.slice(0, 10) : '',
-    };
-  }, [daily, symbol]);
+    // Derive profile days from the chart bars themselves (last bar = today,
+    // last earlier bar = yesterday) so POC/VA levels work on every timeframe
+    // from the first loaded chunk, instead of fixed fixture daily dates that
+    // intraday live bars may not contain yet.
+    const lastBar = cleanBars[cleanBars.length - 1];
+    const today = lastBar?.t ? String(lastBar.t).slice(0, 10) : '';
+    let prev = '';
+    for (let i = cleanBars.length - 2; i >= 0; i--) {
+      const d = String(cleanBars[i]?.t || '').slice(0, 10);
+      if (d && d !== today) { prev = d; break; }
+    }
+    if (!today && daily[symbol]?.length) {
+      const src = daily[symbol];
+      return { prev: src.length > 1 ? src[src.length - 2].t.slice(0, 10) : '', today: src[src.length - 1].t.slice(0, 10) };
+    }
+    return { prev, today };
+  }, [cleanBars, daily, symbol]);
   const profiles = useMemo(() => ({
     prev: computeVolumeProfile(cleanBars, dayKeys.prev),
     today: computeVolumeProfile(cleanBars, dayKeys.today),
@@ -558,6 +569,39 @@ export default function GannamoChart({
       }
     }
     if (!nearest) {
+      // Any tap anywhere opens details for that exact place (candle OHLC +
+      // nearest level distance), so crowded charts stay tappable.
+      try {
+        const logical = chartRef.current?.timeScale().coordinateToLogical(x);
+        if (logical != null && bars.length) {
+          const idx = Math.max(0, Math.min(bars.length - 1, Math.round(logical)));
+          const bar = bars[idx];
+          if (bar && Number.isFinite(bar.c)) {
+            const chg = bar.o ? ((bar.c - bar.o) / bar.o) * 100 : 0;
+            let nearestTxt = '';
+            let bestLine: (typeof aspectLines)[number] | null = null;
+            let bestDist = Infinity;
+            for (const line of aspectLines) {
+              const ly = candle.priceToCoordinate(line.price);
+              if (ly == null) continue;
+              const d = Math.abs(ly - y);
+              if (d < bestDist) { bestDist = d; bestLine = line; }
+            }
+            if (bestLine) nearestTxt = ` · Nearest ${bestLine.name} ${bestLine.aspect} $${fmt(bestLine.price, unit)} (${((bestLine.price - bar.c) / bar.c * 100).toFixed(2)}%)`;
+            setInspector({
+              badge: {
+                source: `${symbol} ${frame}`,
+                price: bar.c,
+                time: bar.t || '',
+                detail: `O $${fmt(bar.o, unit)} H $${fmt(bar.h, unit)} L $${fmt(bar.l, unit)} C $${fmt(bar.c, unit)} (${chg >= 0 ? '+' : ''}${chg.toFixed(2)}%) · Vol ${fmt(bar.v, unit)}${nearestTxt}`,
+              },
+              distance: 0,
+              anchor: { x, y },
+            });
+            return;
+          }
+        }
+      } catch { /* fall through to clear */ }
       setInspector(null);
       return;
     }
@@ -2342,10 +2386,12 @@ export default function GannamoChart({
             { label: 'TP3', value: future.tp3, color: '#34d399' },
           ];
         for (const row of rawTargets.filter((r: any) => validPrice(r.value)).slice(0, 3)) entries.push(row);
+        const pathPts: Array<{ x: number; y: number }> = [];
         entries.forEach((row, index) => {
           const y = yOf(row.value);
           if (y == null) return;
           const x = originX < chartRight * 0.55 ? chartRight - 72 : Math.min(chartRight - 8, originX + barWidth * (2 + index * 3));
+          pathPts.push({ x, y });
           ctx.save();
           ctx.setLineDash([6, 4]);
           ctx.strokeStyle = row.color;
@@ -2357,7 +2403,7 @@ export default function GannamoChart({
           ctx.restore();
           extraBadges.push({
             id: `school-extra-${school}-${row.label}`,
-            text: `${row.label} ${fmt(row.value, unit)}`,
+            text: row.label === 'TP1' ? `${row.label} ${fmt(row.value, unit)} · ${Math.round(future.confidence)}%` : `${row.label} ${fmt(row.value, unit)}`,
             color: row.color,
             y,
             x,
@@ -2371,6 +2417,19 @@ export default function GannamoChart({
             },
           });
         });
+        // Future path: dashed polyline entry -> TP1 -> TP2 (probability in TP1 badge).
+        if (pathPts.length > 1) {
+          ctx.save();
+          ctx.beginPath();
+          ctx.moveTo(originX, pathPts[0].y);
+          for (const pt of pathPts) ctx.lineTo(pt.x, pt.y);
+          ctx.strokeStyle = 'rgba(250,204,21,.85)';
+          ctx.lineWidth = 1.4;
+          ctx.setLineDash([6, 4]);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.restore();
+        }
       }
       if (extraBadges.length) {
         const placedExtras = placeBadges(ctx, extraBadges, { width: w, height: h, axisWidth, minGapPx: 18, maxVisible: 12, display: arabicDisplayLabel });
@@ -2516,9 +2575,9 @@ export default function GannamoChart({
       const iy = yOf(inspectedPrice as number);
       if (iy != null && iy >= 0 && iy <= h) {
         ctx.beginPath(); ctx.moveTo(0, iy); ctx.lineTo(w - axisWidth, iy);
-        ctx.strokeStyle = 'rgba(245,192,66,.30)'; ctx.lineWidth = 7; ctx.stroke();
+        ctx.strokeStyle = 'rgba(245,192,66,.16)'; ctx.lineWidth = 3; ctx.stroke();
         ctx.beginPath(); ctx.moveTo(0, iy); ctx.lineTo(w - axisWidth, iy);
-        ctx.strokeStyle = 'rgba(253,230,138,.95)'; ctx.lineWidth = 2; ctx.stroke();
+        ctx.strokeStyle = 'rgba(253,230,138,.9)'; ctx.lineWidth = 1.4; ctx.stroke();
       }
     }
     root?.setAttribute('data-unicorn-count', String(institutionalCounts.unicorn));

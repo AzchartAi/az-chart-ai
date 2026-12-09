@@ -123,11 +123,11 @@ export default function AiAnalysisDrawer({
   const stageFrames = effectiveScan?.stageSummary?.frames?.length ? effectiveScan.stageSummary.frames : FRAME_ORDER;
   const [aiTab, setAiTab] = useState<'past' | 'future' | 'omni'>('omni');
   const [collapsed, setCollapsed] = useState(false);
-  const visibleSetups = aiTab === 'past'
+  const visibleSetups = (aiTab === 'past'
     ? setups.filter((setup) => setup.range === 'historical')
     : aiTab === 'future'
       ? setups.filter((setup) => setup.range !== 'historical')
-      : cardSetups;
+      : cardSetups).slice().sort((a, b) => (b.probability ?? 0) - (a.probability ?? 0));
 
   const toggleList = (key: 'frames' | 'classes', value: string) => {
     const current = config[key];
@@ -319,7 +319,11 @@ export default function AiAnalysisDrawer({
           <Group title={t('analysis.stage1')} dataKey="ai-independent" section="ai-independent">
             <div data-ai-independent className="space-y-2">
               {FRAME_ORDER.map((frame) => {
-                const rows = independentSignals.filter((signal) => (signal.timeframe ?? displayFrame(signal.frame)) === frame);
+                const rows = independentSignals
+                  .filter((signal) => (signal.timeframe ?? displayFrame(signal.frame)) === frame)
+                  .slice()
+                  .sort((a, b) => (b.probability ?? 0) - (a.probability ?? 0))
+                  .slice(0, 3);
                 return (
                   <div key={frame} className="rounded-lg border border-line bg-ink/40 p-2" data-ai-independent-frame={frame}>
                     <div className="mb-1 flex items-center justify-between text-[9px] text-slate-500" translate="no">

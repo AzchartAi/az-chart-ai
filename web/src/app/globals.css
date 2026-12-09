@@ -2911,7 +2911,7 @@ body { background: var(--obsidian); }
   [data-split-pane="bottom"] { min-height: 0 !important; }
   .mobile-home-frame { padding-top: 44px; }
   [data-section="hub-footer"] { grid-template-columns: 1fr !important; }
-  [data-section="hub-footer"] > button:first-child { display: none !important; }
+  [data-section="hub-footer"] { grid-template-columns: 1fr 1fr !important; }
 }
 
 /* ---------- AI hub glass + minimized peek ---------- */
@@ -2946,3 +2946,6 @@ body { background: var(--obsidian); }
   .obsidian-terminal.sheet-closed [data-split-pane="bottom"] { display: none !important; }
   .obsidian-terminal:not(.sheet-closed) [data-mobile-frame="true"] { min-height: 0 !important; }
 }
+#chart-canvas, #chart-canvas * { user-select: none !important; -webkit-user-select: none !important; -webkit-touch-callout: none !important; }
+.chart-setup-card { user-select: none !important; -webkit-user-select: none !important; -webkit-touch-callout: none !important; }
+[data-drawer-root="true"] { z-index: 80 !important; }

@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 
 type Translator = (key: string) => string;
 
@@ -51,8 +52,11 @@ export default function SettingsDrawer({ open, onClose, title, subtitle, t, chil
   }, [open, onClose]);
 
   if (!open) return null;
-  return (
-    <div className="fixed inset-0 z-50 flex justify-end" role="dialog" aria-modal="true" aria-label={title}>
+  // Portal to body: the terminal root is a stacking context (perspective), so
+  // in-tree z-indexes lose to the portaled bottom deck (z-50 !important).
+  // At body level this root's z-80 !important rule wins and drawers cover it.
+  return createPortal(
+    <div className="fixed inset-0 z-[80] flex justify-end" role="dialog" data-drawer-root="true" aria-modal="true" aria-label={title}>
       <button className="absolute inset-0 bg-black/70 backdrop-blur-sm" aria-label={t('common.close')} onClick={onClose} />
       <aside ref={asideRef} className="relative z-10 h-full w-full max-w-[460px] overflow-y-auto border-l border-line bg-panel text-slate-100 shadow-2xl">
         <header className="sticky top-0 z-10 flex items-center justify-between border-b border-line bg-panel/95 px-4 py-3 backdrop-blur">
@@ -75,7 +79,8 @@ export default function SettingsDrawer({ open, onClose, title, subtitle, t, chil
         </header>
         <section className="space-y-4 p-4">{children}</section>
       </aside>
-    </div>
+    </div>,
+    document.body,
   );
 }
 

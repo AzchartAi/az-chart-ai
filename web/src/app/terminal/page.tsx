@@ -1330,7 +1330,7 @@ export default function Page() {
                   <span className="text-[10px] text-slate-500" translate="no">{status}</span>
                 </div>
 
-                <div id="chart-canvas" className="relative h-full min-h-[420px] w-full bg-ink">
+                <div id="chart-canvas" className="relative h-full min-h-[420px] w-full bg-ink" onContextMenu={(e) => e.preventDefault()}>
                   <GannamoChart
                     symbol={symbol} frame={frame} mode={mode}
                     cfg={cfg} smcCfg={smcCfg} gannCfg={gannCfg}
