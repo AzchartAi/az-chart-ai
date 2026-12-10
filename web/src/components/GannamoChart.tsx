@@ -1109,6 +1109,8 @@ export default function GannamoChart({
     }
 
     const badges: BadgeItem[] = [];
+    const aiPathBadges: BadgeItem[] = [];
+    const aiHitPlaced: Array<{ x: number; y: number; text: string; info?: BadgeItem['info'] }> = [];
     const cycleOffset = last ? activeCycle(last.c, unit) : 0;
     const levelBudget = simpleMode ? 1 : 2;
     const sampleVisible = <T,>(rows: T[], max: number): T[] => {
@@ -1693,7 +1695,7 @@ export default function GannamoChart({
             ctx.fillStyle = color;
             ctx.fillText(`$${fmt(step.price, unit)}`, x + 3, y - 7);
           }
-          badges.push({
+          aiPathBadges.push({
             id: `elliott-ai-path-${step.id}`,
             text: `${step.label} $${fmt(step.price, unit)}`,
             color,
@@ -1719,7 +1721,7 @@ export default function GannamoChart({
           ctx.setLineDash([4, 4]);
           ctx.stroke();
           ctx.setLineDash([]);
-          badges.push({
+          aiPathBadges.push({
             id: 'elliott-ai-invalidation',
             text: `Invalidation $${fmt(aiPath.invalidation, unit)}`,
             color: '#fb7185',
@@ -1732,6 +1734,24 @@ export default function GannamoChart({
               detail: aiPath.scenario,
             },
           });
+        }
+        // Guaranteed visibility: AI path badges draw in their own budget so
+        // toggling AI Complete always shows the projected path.
+        if (aiPathBadges.length) {
+          const placedAi = placeBadges(ctx, aiPathBadges, {
+            width: w, height: h, axisWidth, minGapPx: 16, maxVisible: 6, display: arabicDisplayLabel, font: '9px Tahoma, Arial', pillH: 13,
+          });
+          ctx.save();
+          ctx.font = '9px Tahoma, Arial';
+          for (const item of placedAi) {
+            const pillW = Math.ceil(ctx.measureText(item.text).width) + 18;
+            const baseX = typeof item.x === 'number' && Number.isFinite(item.x)
+              ? item.anchor === 'center' ? item.x - pillW / 2 : item.anchor === 'right' ? item.x - pillW : item.x + 6
+              : w - axisWidth - 10 - pillW;
+            const drawX = Math.max(4, Math.min(w - axisWidth - 10 - pillW, baseX));
+            aiHitPlaced.push({ x: drawX, y: item.drawnY, text: item.text, info: item.info });
+          }
+          ctx.restore();
         }
       }
       ctx.restore();
@@ -2562,6 +2582,7 @@ export default function GannamoChart({
     });
     if (pastHitPlaced.length) placedBadgesRef.current = [...placedBadgesRef.current, ...pastHitPlaced];
     if (extraHitPlaced.length) placedBadgesRef.current = [...placedBadgesRef.current, ...extraHitPlaced];
+    if (aiHitPlaced.length) placedBadgesRef.current = [...placedBadgesRef.current, ...aiHitPlaced];
     root?.setAttribute('data-badges', String(placed.length));
     root?.setAttribute('data-badge-candidates', String(visibleBadges.length));
     root?.setAttribute('data-badge-texts', JSON.stringify(visibleBadges.map((b) => b.text)));

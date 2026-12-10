@@ -1510,7 +1510,7 @@ export default function Page() {
           className="fixed inset-x-2 bottom-[calc(var(--bottom-dock-height,148px)+8px)] z-[65] md:left-auto md:right-4 md:w-[380px]"
           data-demo-order-sheet="true"
         >
-          <div className="relative rounded-2xl border border-gold/40 bg-[rgba(11,15,26,.88)] backdrop-blur-md p-3 shadow-2xl">
+          <div className="relative rounded-2xl border border-gold/40 bg-[rgba(11,15,26,.62)] backdrop-blur-md p-3 shadow-2xl">
             <button
               type="button"
               aria-label={lang === 'en' ? 'Close order details' : 'إغلاق تفاصيل الصفقة'}
@@ -1560,7 +1560,7 @@ export default function Page() {
           className="fixed inset-x-2 bottom-[calc(var(--bottom-dock-height,148px)+8px)] z-[80] max-h-[62dvh] overflow-y-auto md:left-auto md:right-4 md:w-[380px]"
           data-demo-modify-sheet="true"
         >
-          <div className="relative rounded-2xl border border-gold/40 bg-[rgba(11,15,26,.88)] backdrop-blur-md p-3 shadow-2xl">
+          <div className="relative rounded-2xl border border-gold/40 bg-[rgba(11,15,26,.62)] backdrop-blur-md p-3 shadow-2xl">
             <button
               type="button"
               aria-label={lang === 'en' ? 'Close modify' : 'إغلاق التعديل'}
@@ -1616,7 +1616,7 @@ export default function Page() {
           className="fixed inset-x-2 bottom-[calc(var(--bottom-dock-height,148px)+8px)] z-[70] max-h-[54dvh] overflow-y-auto md:left-auto md:right-4 md:w-[380px]"
           data-demo-manage-window="true"
         >
-          <div className="relative rounded-2xl border border-gold/40 bg-[rgba(11,15,26,.88)] backdrop-blur-md p-2 shadow-2xl">
+          <div className="relative rounded-2xl border border-gold/40 bg-[rgba(11,15,26,.62)] backdrop-blur-md p-2 shadow-2xl">
             <button
               type="button"
               data-demo-manage-close="true"

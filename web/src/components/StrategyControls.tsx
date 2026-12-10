@@ -16,8 +16,10 @@ interface Props {
 const QUICK: ControlId[] = ['sniper', 'indicators'];
 const GANN: ControlId[] = ['gplLines', 'fan', 'gann', 'solarTiming'];
 const SMC: ControlId[] = ['structure', 'orderBlocks', 'fvg', 'equal', 'strength'];
-const FLOW: ControlId[] = ['profile', 'delta', 'sweep', 'replay'];
-const ADVANCED: ControlId[] = ['elliott', 'harmonic', 'liquidity', 'manipulation', 'aiComplete', 'ai'];
+const FLOW: ControlId[] = ['profile', 'delta', 'sweep', 'replay', 'liquidity', 'manipulation'];
+const ELLIOTT: ControlId[] = ['elliott', 'aiComplete'];
+const HARMONICS: ControlId[] = ['harmonic'];
+const QUANT: ControlId[] = ['ai'];
 const INSTITUTIONAL: ControlId[] = ['smt', 'powerOfThree', 'unicorn'];
 
 const GEAR_CLASS = 'flex h-11 min-h-11 w-11 min-w-11 shrink-0 items-center justify-center rounded-lg border border-line bg-card text-[10px] text-slate-400 hover:border-gold hover:text-gold';
@@ -83,9 +85,17 @@ export default function StrategyControls({
         <h3 className="mb-1 text-[10px] font-bold tracking-wide text-gold">{t('hub.orderFlow')}</h3>
         <div className="space-y-1">{FLOW.map(renderRow)}</div>
       </section>
-      <section data-section="hub-advanced">
-        <h3 className="mb-1 text-[10px] font-bold tracking-wide text-gold">{t('hub.advanced')}</h3>
-        <div className="space-y-1">{ADVANCED.map(renderRow)}</div>
+      <section data-section="hub-elliott">
+        <h3 className="mb-1 text-[10px] font-bold tracking-wide text-gold">{t('hub.elliott')}</h3>
+        <div className="space-y-1">{ELLIOTT.map(renderRow)}</div>
+      </section>
+      <section data-section="hub-harmonics">
+        <h3 className="mb-1 text-[10px] font-bold tracking-wide text-gold">{t('hub.harmonics')}</h3>
+        <div className="space-y-1">{HARMONICS.map(renderRow)}</div>
+      </section>
+      <section data-section="hub-quant">
+        <h3 className="mb-1 text-[10px] font-bold tracking-wide text-gold">{t('hub.quant')}</h3>
+        <div className="space-y-1">{QUANT.map(renderRow)}</div>
       </section>
       <section data-section="hub-institutional" data-institutional-section="true">
         <h3 className="mb-1 text-[10px] font-bold tracking-wide text-gold">{t('institution.title')}</h3>

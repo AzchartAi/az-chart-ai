@@ -471,7 +471,7 @@ const ok = !errors.length &&
   result.englishNav && result.arabicRestored &&
   result.mobileToolbarScrollable && result.bottomNavVisible &&
   result.chartWidthRatio >= 0.99 && result.chartViewportRatio >= 0.49 &&
-  result.mobileHubVisible && result.mobileHubSections === 7 && result.mobileHubControls === 24 && result.mobileHubGears === 24 &&
+  result.mobileHubVisible && result.mobileHubSections === 9 && result.mobileHubControls === 24 && result.mobileHubGears === 24 &&
   result.mobileStructureBefore !== result.mobileStructureAfter && result.mobileGearFocus &&
   result.watchlistMarkets === 13 && result.symbolAfterSelect === 'sol' && result.backToChart &&
   result.solUnit === 0.1 && result.solCycleSpan === 36 && result.solActiveCycle === 1 && result.solCycle0 === 0 && result.solCycle1 > 0 && result.solCycle2 > 0 &&
