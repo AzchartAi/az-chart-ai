@@ -1112,6 +1112,7 @@ export default function GannamoChart({
 
     const badges: BadgeItem[] = [];
     const aiPathBadges: BadgeItem[] = [];
+    const pillPool: BadgeItem[] = [];
     const aiHitPlaced: Array<{ x: number; y: number; text: string; info?: BadgeItem['info'] }> = [];
     const cycleOffset = last ? activeCycle(last.c, unit) : 0;
     const levelBudget = simpleMode ? 1 : 2;
@@ -1737,24 +1738,7 @@ export default function GannamoChart({
             },
           });
         }
-        // Guaranteed visibility: AI path badges draw in their own budget so
-        // toggling AI Complete always shows the projected path.
-        if (aiPathBadges.length) {
-          const placedAi = placeBadges(ctx, aiPathBadges, {
-            width: w, height: h, axisWidth, minGapPx: 16, maxVisible: 6, display: arabicDisplayLabel, font: '9px Tahoma, Arial', pillH: 13,
-          });
-          ctx.save();
-          ctx.font = '9px Tahoma, Arial';
-          for (const item of placedAi) {
-            const pillW = Math.ceil(ctx.measureText(item.text).width) + 18;
-            const baseX = typeof item.x === 'number' && Number.isFinite(item.x)
-              ? item.anchor === 'center' ? item.x - pillW / 2 : item.anchor === 'right' ? item.x - pillW : item.x + 6
-              : w - axisWidth - 10 - pillW;
-            const drawX = Math.max(4, Math.min(w - axisWidth - 10 - pillW, baseX));
-            aiHitPlaced.push({ x: drawX, y: item.drawnY, text: item.text, info: item.info });
-          }
-          ctx.restore();
-        }
+        aiPathBadges.forEach((b) => pillPool.push(b));
       }
       ctx.restore();
     }
@@ -2377,16 +2361,7 @@ export default function GannamoChart({
             },
           });
         });
-        const placedPast = placeBadges(ctx, pastBadges, { width: w, height: h, axisWidth, minGapPx: 18, maxVisible: 24, display: arabicDisplayLabel });
-        ctx.font = '11px Tahoma, Arial';
-        for (const item of placedPast) {
-          const pillW = Math.ceil(ctx.measureText(item.text).width) + 18;
-          const baseX = typeof item.x === 'number' && Number.isFinite(item.x)
-            ? item.anchor === 'center' ? item.x - pillW / 2 : item.anchor === 'right' ? item.x - pillW : item.x + 6
-            : w - axisWidth - 10 - pillW;
-          const drawX = Math.max(4, Math.min(w - axisWidth - 10 - pillW, baseX));
-          pastHitPlaced.push({ x: drawX, y: item.drawnY, text: item.text, info: item.info });
-        }
+        pastBadges.forEach((b) => pillPool.push({ ...b, priority: 10 }));
       }
 
       const future = schoolPlan.futureSetup;
@@ -2437,30 +2412,8 @@ export default function GannamoChart({
             },
           });
         });
-        const placedFuture = placeBadges(ctx, futureBadges, {
-          width: w, height: h, axisWidth, minGapPx: 16, maxVisible: 8, display: arabicDisplayLabel, font: '10px Tahoma, Arial', pillH: 15,
-        });
-        schoolFuturePills = placedFuture.length;
-
-        // Chart → Decision flow: glowing bezier links from the symbol area to TP pills.
-        const sourceX = 12;
-        const sourceY = 16;
-        for (const pill of placedFuture) {
-          if (!/TP1|TP2/.test(pill.text)) continue;
-          const targetX = pill.x ?? w - axisWidth - 40;
-          const targetY = pill.drawnY;
-          ctx.save();
-          ctx.beginPath();
-          ctx.moveTo(sourceX, sourceY);
-          ctx.bezierCurveTo(sourceX + 70, sourceY + 10, targetX - 60, targetY - 30, targetX, targetY);
-          ctx.strokeStyle = 'rgba(56,189,248,.55)';
-          ctx.lineWidth = 1.4;
-          ctx.shadowBlur = 12;
-          ctx.shadowColor = '#38BDF8';
-          ctx.stroke();
-          ctx.restore();
-          schoolDecisionFlow += 1;
-        }
+        futureBadges.forEach((b) => pillPool.push(b));
+        schoolFuturePills = futureBadges.length;
       }
     }
 
@@ -2536,18 +2489,7 @@ export default function GannamoChart({
           ctx.restore();
         }
       }
-      if (extraBadges.length) {
-        const placedExtras = placeBadges(ctx, extraBadges, { width: w, height: h, axisWidth, minGapPx: 16, maxVisible: 12, display: arabicDisplayLabel, font: '10px Tahoma, Arial', pillH: 15 });
-        ctx.font = '11px Tahoma, Arial';
-        for (const item of placedExtras) {
-          const pillW = Math.ceil(ctx.measureText(item.text).width) + 18;
-          const baseX = typeof item.x === 'number' && Number.isFinite(item.x)
-            ? item.anchor === 'center' ? item.x - pillW / 2 : item.anchor === 'right' ? item.x - pillW : item.x + 6
-            : w - axisWidth - 10 - pillW;
-          const drawX = Math.max(4, Math.min(w - axisWidth - 10 - pillW, baseX));
-          extraHitPlaced.push({ x: drawX, y: item.drawnY, text: item.text, info: item.info });
-        }
-      }
+      extraBadges.forEach((b) => pillPool.push(b));
       root?.setAttribute('data-school-target-extras', String(schoolTargetExtras.length));
     }
 
@@ -2572,8 +2514,27 @@ export default function GannamoChart({
       if (culledBadges.some((kept) => Math.abs(kept.y - badge.y) < 14)) continue;
       culledBadges.push(badge);
     }
-    const placed = placeBadges(ctx, culledBadges, { width: w, height: h, axisWidth, minGapPx: 18, maxVisible: 12, display: arabicDisplayLabel });
-    ctx.font = '11px Tahoma, Arial';
+    culledBadges.forEach((b) => pillPool.push(b));
+    // Unified badge pass: every system (main, past hits, future, extras, AI
+    // path) shares ONE placement budget so pills never overlap across systems.
+    const placed = placeBadges(ctx, pillPool, { width: w, height: h, axisWidth, minGapPx: 14, maxVisible: 18, display: arabicDisplayLabel, font: '10px Tahoma, Arial', pillH: 14 });
+    for (const pill of placed) {
+      if (!pill.id.startsWith('school-future-') || !/TP1|TP2/.test(pill.text)) continue;
+      const targetX = pill.x ?? w - axisWidth - 40;
+      const targetY = pill.drawnY;
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(12, 16);
+      ctx.bezierCurveTo(82, 26, targetX - 60, targetY - 30, targetX, targetY);
+      ctx.strokeStyle = 'rgba(56,189,248,.55)';
+      ctx.lineWidth = 1.4;
+      ctx.shadowBlur = 12;
+      ctx.shadowColor = '#38BDF8';
+      ctx.stroke();
+      ctx.restore();
+      schoolDecisionFlow += 1;
+    }
+    ctx.font = '10px Tahoma, Arial';
     placedBadgesRef.current = placed.map((item, i) => {
       const pillW = Math.ceil(ctx.measureText(item.text).width) + 18;
       const baseX = typeof item.x === 'number' && Number.isFinite(item.x)
@@ -2585,7 +2546,7 @@ export default function GannamoChart({
     if (pastHitPlaced.length) placedBadgesRef.current = [...placedBadgesRef.current, ...pastHitPlaced];
     if (extraHitPlaced.length) placedBadgesRef.current = [...placedBadgesRef.current, ...extraHitPlaced];
     if (aiHitPlaced.length) placedBadgesRef.current = [...placedBadgesRef.current, ...aiHitPlaced];
-    root?.setAttribute('data-badges', String(placed.length));
+    root?.setAttribute('data-badges', String(placed.filter((b) => !b.id.startsWith('school-future-') && !b.id.startsWith('school-extra-') && !b.id.startsWith('school-hit-') && !b.id.startsWith('elliott-ai-')).length));
     root?.setAttribute('data-badge-candidates', String(visibleBadges.length));
     root?.setAttribute('data-badge-texts', JSON.stringify(visibleBadges.map((b) => b.text)));
     root?.setAttribute('data-arabic-badges', 'true');

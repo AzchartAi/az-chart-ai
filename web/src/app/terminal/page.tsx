@@ -6,7 +6,6 @@ import ar from '@/i18n/ar.json';
 import en from '@/i18n/en.json';
 import AdvancedSettingsDrawer, { DEFAULT_ADVANCED, type AdvancedConfig } from '@/components/AdvancedSettingsDrawer';
 import AiAnalysisDrawer from '@/components/AiAnalysisDrawer';
-import AnalysisDashboardDrawer from '@/components/AnalysisDashboardDrawer';
 import AuthModal from '@/components/AuthModal';
 import OrderFlowSettingsDrawer from '@/components/OrderFlowSettingsDrawer';
 import SchoolPerformanceCard from '@/components/SchoolPerformanceCard';
@@ -208,7 +207,6 @@ export default function Page() {
   const [authOpen, setAuthOpen] = useState(false);
   const [authMode, setAuthMode] = useState<AuthMode>('signin');
   const [autoScan, setAutoScan] = useState<AutoScanResult | null>(null);
-  const [analysisBoardOpen, setAnalysisBoardOpen] = useState(false);
   const [chartTarget, setChartTarget] = useState<{ id: string; symbol: string; frame: string; price: number; index?: number; token: number } | null>(null);
   const [fitRequest, setFitRequest] = useState(0);
   const [laserToken, setLaserToken] = useState(0);
@@ -392,10 +390,25 @@ export default function Page() {
     () => scanInstitutional(market, institutional),
     [market, institutional],
   );
+  /** Anchor the scan's current-symbol/frame series to the live chart bars so
+   *  "live" setups carry today's prices, not fixture history. */
+  const anchoredMarket = useCallback((m: typeof market) => {
+    if (!m || chartBars.length <= 100) return m;
+    const code = meta[symbol]?.symbol;
+    if (!code) return m;
+    const nf = (f: string) => f.toLowerCase();
+    return {
+      ...m,
+      series: m.series.map((sr) => (sr.symbol === code && nf(sr.frame) === nf(frame)
+        ? { ...sr, bars: chartBars, source: 'live-chart' }
+        : sr)),
+    };
+  }, [chartBars, symbol, frame, meta]);
+
   /** Drawers still show a complete scan before the user presses Auto-Scan Pro. */
   const effectiveAutoScan = useMemo(
-    () => autoScan ?? runAutoScan(market, undefined, undefined, institutional),
-    [autoScan, market, institutional],
+    () => autoScan ?? runAutoScan(anchoredMarket(market), undefined, undefined, institutional),
+    [autoScan, market, institutional, anchoredMarket],
   );
 
   /** Full-history audit for every selected school; multi-select fuses into one consensus. */
@@ -903,7 +916,6 @@ export default function Page() {
     }
     if (tab === 'analysis') {
       if (typeof window !== 'undefined' && window.innerWidth >= 768) {
-        setAnalysisBoardOpen(true);
         return;
       }
       setDockTab('analysis');
@@ -933,11 +945,11 @@ export default function Page() {
   }, []);
 
   const runAutoScanPro = useCallback(() => {
-    const result = runAutoScan(market, undefined, undefined, institutional);
+    const result = runAutoScan(anchoredMarket(market), undefined, undefined, institutional);
     setAutoScan(result);
     setInsight(`${result.scanned} · ${result.topProbability}% · ${result.signals.length}`);
     setActiveTab('chart');
-  }, [market, institutional]);
+  }, [market, institutional, anchoredMarket]);
 
   useEffect(() => {
     if (!market || autoScan) return;
@@ -975,7 +987,6 @@ export default function Page() {
     setFrame(chartFrameFor(setup.chartFrame || setup.frame || '1D'));
     setAiOpen(false);
     setModal(null);
-    setAnalysisBoardOpen(false);
     setSolarOpen(false);
     setActiveTab('chart');
     const zonePrice = Number.isFinite(setup.entry?.low) && Number.isFinite(setup.entry?.high)
@@ -1079,7 +1090,6 @@ export default function Page() {
     setModal('gann');
     setGannSection('sq9');
     setAiOpen(false);
-    setAnalysisBoardOpen(false);
     setSolarOpen(false);
   }, [beginGannPicker]);
 
@@ -1117,7 +1127,6 @@ export default function Page() {
     setMorningBrief(brief);
     setModal(null);
     setAiOpen(false);
-    setAnalysisBoardOpen(false);
     setSolarOpen(false);
   }, [lang, ephemeris, symbol, frame, market, aiData.setups, mergedSetups, currentMeta]);
 
@@ -1480,9 +1489,6 @@ export default function Page() {
                       <button type="button" onClick={openAi} className="min-h-9 flex-1 rounded-lg border border-gold/50 bg-gold/10 px-2 py-1.5 text-[10px] font-bold text-gold">
                         {lang === 'en' ? 'Full AI analysis' : 'تحليل AI الكامل'}
                       </button>
-                      <button type="button" onClick={() => setAnalysisBoardOpen(true)} className="min-h-9 flex-1 rounded-lg border border-line px-2 py-1.5 text-[10px] text-slate-300">
-                        {lang === 'en' ? 'Analysis board' : 'لوحة التحليل'}
-                      </button>
                     </div>
                   </div>
                 </div>
@@ -1512,7 +1518,7 @@ export default function Page() {
               layers={layers}
               onToggle={toggleLayer}
               onOpenSettings={openChartSettings}
-              onOpenAnalysis={() => setAnalysisBoardOpen(true)}
+              onOpenAnalysis={openAi}
               onToggleWatchlist={() => setWatchlistOpen((v) => !v)}
               onCustomize={() => setCustomizeOpen(true)}
               onAutoScan={runAutoScanPro}
@@ -1662,23 +1668,6 @@ export default function Page() {
         </div>
       )}
 
-      <AnalysisDashboardDrawer
-        open={analysisBoardOpen}
-        onClose={() => setAnalysisBoardOpen(false)}
-        autoScan={effectiveAutoScan}
-        setups={mergedSetups}
-        onJump={onJumpSetup}
-        insight={insight}
-        trendDirection={trend?.direction || 'flat'}
-        gaugeRotation={gaugeRotation}
-        astroEvents={astroEvents}
-        topProbability={autoScan?.topProbability ?? aiData.setups[0]?.probability ?? 0}
-        onAutoScan={runAutoScanPro}
-        onRunAi={runAi}
-        onOpenAi={openAi}
-        onFrame={onAnalysisFrame}
-        t={t}
-      />
 
       {activeTab === 'chart' && (() => {
         const deck = (
@@ -1829,6 +1818,13 @@ export default function Page() {
         onBack={settingsFromHub ? settingsBack : undefined}
         setups={mergedSetups}
         frameStats={schoolPlan?.byFrame ?? []}
+        trendDirection={trend?.direction || 'flat'}
+        gaugeRotation={gaugeRotation}
+        astroEvents={astroEvents}
+        insight={insight}
+        livePrice={livePrice}
+        livePrices={tickers}
+        currentSymbolKey={symbol}
         config={advanced.ai}
         onConfig={(config) => setAdvanced((c) => ({ ...c, ai: config }))}
         onRescan={retry}

@@ -239,6 +239,7 @@
   "ai.title": "🧠 AI Analyzer (75%–99%)",
   "fusion.chip": "Fusion",
   "ai.frameStats": "Success by timeframe",
+  "ai.staleRef": "reference · old price",
   "ai.symbols": "Currencies",
   "ai.empty": "No AI setups yet. Rescan to analyze confluence.",
   "ai.rescan": "Rescan",

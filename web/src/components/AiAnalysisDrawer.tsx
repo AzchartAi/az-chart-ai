@@ -22,6 +22,13 @@ interface Props {
   focus?: string | { section: string; seq?: number };
   scan?: AutoScanResult | null;
   frameStats?: Array<{ frame: string; setups: number; winRate: number; dominant: string }>;
+  trendDirection?: string;
+  gaugeRotation?: number;
+  astroEvents?: Array<{ pair: string; window: string }>;
+  insight?: string;
+  livePrice?: number;
+  livePrices?: Record<string, number>;
+  currentSymbolKey?: string;
   /** One jump callback is used for both fused cards and Stage 1 signal rows. */
   onJump?: (setup: AiSetup) => void;
 }
@@ -108,7 +115,7 @@ function setupFromSignal(signal: AutoScanSignal): AiSetup {
 }
 
 export default function AiAnalysisDrawer({
-  open, onClose, onBack, t, setups, config, onConfig, onRescan, market, status, focus, scan, onJump, frameStats,
+  open, onClose, onBack, t, setups, config, onConfig, onRescan, market, status, focus, scan, onJump, frameStats, trendDirection, gaugeRotation, astroEvents, insight, livePrice, livePrices, currentSymbolKey,
 }: Props) {
   const effectiveScan = useMemo(() => scan ?? (market ? runAutoScan(market) : null), [scan, market]);
   const scanned = market?.scanned ?? 0;
@@ -137,10 +144,23 @@ export default function AiAnalysisDrawer({
     });
   };
   const [collapsed, setCollapsed] = useState(false);
+  const livePriceOf = (setup: any): number | undefined => {
+    const key = symbolKeyOf(setup);
+    const byTicker = livePrices?.[`${key}USDT`] ?? livePrices?.[key];
+    if (Number.isFinite(byTicker) && (byTicker as number) > 0) return byTicker as number;
+    if (currentSymbolKey && key === currentSymbolKey.toUpperCase() && livePrice && livePrice > 0) return livePrice;
+    return undefined;
+  };
+  const isStaleSetup = (setup: any): boolean => {
+    const live = livePriceOf(setup);
+    const mid = (Number(setup?.entry?.low) + Number(setup?.entry?.high)) / 2;
+    if (!live || !Number.isFinite(mid) || mid <= 0) return false;
+    return Math.abs(mid - live) / live > 0.05;
+  };
   const visibleSetups = (aiTab === 'past'
     ? setups.filter((setup) => setup.range === 'historical')
     : aiTab === 'future'
-      ? setups.filter((setup) => setup.range !== 'historical')
+      ? setups.filter((setup) => setup.range !== 'historical' && !isStaleSetup(setup))
       : cardSetups).filter((setup) => !selectedSymbols || selectedSymbols.includes(symbolKeyOf(setup)));
   const sortedSetups = visibleSetups.slice().sort((a, b) => {
     const ca = assetClassOf(symbolKeyOf(a)); const cb = assetClassOf(symbolKeyOf(b));
@@ -149,6 +169,8 @@ export default function AiAnalysisDrawer({
     if (cr) return cr;
     const sr = CANONICAL_SYMBOLS.indexOf(symbolKeyOf(a)) - CANONICAL_SYMBOLS.indexOf(symbolKeyOf(b));
     if (sr) return sr;
+    const st = Number(isStaleSetup(a)) - Number(isStaleSetup(b));
+    if (st) return st;
     return (b.probability ?? 0) - (a.probability ?? 0);
   });
   const groupKeyOf = (setup: any) => `${assetClassOf(symbolKeyOf(setup))} · ${symbolKeyOf(setup)}`;
@@ -208,6 +230,23 @@ export default function AiAnalysisDrawer({
               ))}
             </span>
           </div>
+          {(trendDirection !== undefined || (astroEvents && astroEvents.length > 0)) && (
+            <div className="flex flex-wrap items-center gap-2 rounded-lg border border-line bg-card/60 p-2" data-ai-market-strip="true">
+              {trendDirection !== undefined && (
+                <span className="flex items-center gap-2 text-[9px] text-slate-400">
+                  <span className="relative inline-block h-4 w-8 overflow-hidden rounded-t-full border border-line bg-ink align-middle">
+                    <span className="absolute bottom-0 left-1/2 h-3.5 w-0.5 origin-bottom rounded-full bg-gradient-to-t from-[#B45309] to-[#FDE68A]"
+                      style={{ transform: `translateX(-50%) rotate(${gaugeRotation ?? 0}deg)` }} />
+                  </span>
+                  {t(trendDirection === 'down' ? 'analysis.down' : trendDirection === 'up' ? 'analysis.up' : 'analysis.flat')}
+                </span>
+              )}
+              {insight && <span className="text-[9px] text-slate-500">{insight}</span>}
+              {astroEvents && astroEvents.slice(0, 3).map((ev, i) => (
+                <span key={i} className="rounded-full border border-line px-1.5 py-0.5 text-[9px] text-gold" translate="no">{ev.pair} · {ev.window}</span>
+              ))}
+            </div>
+          )}
           {status && <p className="text-[10px] leading-4 text-slate-500">{status}</p>}
 
           <Group title={t('tool.ai')} dataKey="ai-setups" section="ai-setups">
@@ -348,6 +387,9 @@ export default function AiAnalysisDrawer({
                         ))}
                       </span>
                     </div>
+                    {isStaleSetup(setup) && (
+                      <span className="mt-1 inline-block rounded border border-amber-400/60 bg-amber-400/10 px-1.5 py-0.5 text-[9px] font-bold text-amber-200" data-ai-stale="true">{t('ai.staleRef')}</span>
+                    )}
                     <div className={`mt-2 text-[10px] ${setup.manipulation === 'none' ? 'text-green-300' : 'text-red-300'}`}>
                       {setup.manipulation === 'none' ? t('ai.confirmed') : t('ai.warning')}
                     </div>
