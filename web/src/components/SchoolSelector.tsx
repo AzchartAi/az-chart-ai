@@ -11,10 +11,6 @@ interface Props {
   /** Per-school future button (path + targets in that school's style). */
   futureVis?: Partial<Record<string, boolean>>;
   onToggleFuture?: (school: SchoolId) => void;
-  /** Planets/astro chip (part of the Gann school family, not a selectable school). */
-  astroOn?: boolean;
-  onToggleAstro?: () => void;
-  onOpenAstroSettings?: () => void;
   t: (key: string) => string;
 }
 
@@ -23,23 +19,9 @@ interface Props {
  * Tap a school once to show it, again to hide it. The AI FUSION button shows
  * every school at once, or clears them all when something is already shown.
  */
-export default function SchoolSelector({ active, onToggle, onToggleAll, onLongPress, futureVis, onToggleFuture, astroOn = false, onToggleAstro, onOpenAstroSettings, t }: Props) {
+export default function SchoolSelector({ active, onToggle, onToggleAll, onLongPress, futureVis, onToggleFuture, t }: Props) {
   const longTimerRef = useRef<number | null>(null);
   const longFiredRef = useRef(false);
-  const astroTimerRef = useRef<number | null>(null);
-  const astroLongFiredRef = useRef(false);
-  const startAstroLongPress = () => {
-    astroLongFiredRef.current = false;
-    if (astroTimerRef.current) window.clearTimeout(astroTimerRef.current);
-    astroTimerRef.current = window.setTimeout(() => {
-      astroLongFiredRef.current = true;
-      onOpenAstroSettings?.();
-      try { navigator.vibrate?.(12); } catch { /* optional */ }
-    }, 480);
-  };
-  const cancelAstroLongPress = () => {
-    if (astroTimerRef.current) { window.clearTimeout(astroTimerRef.current); astroTimerRef.current = null; }
-  };
   const startLongPress = (id: SchoolId) => {
     longFiredRef.current = false;
     if (longTimerRef.current) window.clearTimeout(longTimerRef.current);
@@ -102,29 +84,6 @@ export default function SchoolSelector({ active, onToggle, onToggleAll, onLongPr
               className={`absolute -top-1.5 -end-1.5 z-10 grid h-4 w-4 place-items-center rounded-full border text-[8px] leading-none ${futureVis?.[school.id] ? 'border-gold bg-gold text-ink' : 'border-line bg-panel text-slate-400'}`}
             >
               ◈
-            </button>
-          )}
-          {schoolIndex === 0 && onToggleAstro && (
-            <button
-              type="button"
-              aria-pressed={astroOn}
-              data-astro-chip="true"
-              data-long-press-settings="true"
-              onPointerDown={startAstroLongPress}
-              onPointerUp={cancelAstroLongPress}
-              onPointerLeave={cancelAstroLongPress}
-              onPointerCancel={cancelAstroLongPress}
-              onContextMenu={(event) => event.preventDefault()}
-              onClick={() => {
-                if (astroLongFiredRef.current) { astroLongFiredRef.current = false; return; }
-                onToggleAstro();
-              }}
-              className={`school-tab shrink-0 rounded-lg border px-2.5 py-1.5 text-[10px] font-bold transition ${astroOn ? 'border-gold bg-gold/15 text-gold' : 'border-line text-slate-400 hover:border-gold/50'}`}
-              title={t('tool.gpl')}
-            >
-              <span className="ml-1" translate="no">🪐</span>
-              <span>{t('astro.short')}</span>
-              {astroOn && <span className="ml-1 text-[8px] text-gold" aria-hidden="true">●</span>}
             </button>
           )}
           </span>

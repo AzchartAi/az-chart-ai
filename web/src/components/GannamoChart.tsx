@@ -132,6 +132,7 @@ interface Props {
   daily: DailyMap;
   ephemeris: Ephemeris;
   onToggleLayer: (layer: keyof StrategyLayers) => void;
+  onToggleFlowTool?: (id: string) => void;
   onOpenSettings: (kind: StrategyKind, section?: string) => void;
   onManualPivot: (pivot: ManualPivot) => void;
   onStatus?: (status: string) => void;
@@ -175,7 +176,7 @@ interface Props {
 export default function GannamoChart({
   symbol, frame, mode, cfg, smcCfg, gannCfg, layers, manualPivot, pivotPicker,
   gannPicker, orderFlow, onReplayExit, onAddSq9Pivot, onAddFanPivot, autoAnchorKind, autoAnchorSeq,
-  meta, daily, ephemeris, onToggleLayer, onOpenSettings, onManualPivot, onStatus, onNetworkError, onPrice, onChartBars, retryKey = 0,
+  meta, daily, ephemeris, onToggleLayer, onToggleFlowTool, onOpenSettings, onManualPivot, onStatus, onNetworkError, onPrice, onChartBars, retryKey = 0,
   advanced, market, onAiUpdate, autoScan, schoolPlan = null, schoolTargetExtras = [], institutional = [], target, fitRequest = 0, laserToken = 0, simpleMode = false, disableAstro = false, declutter = false, demoPositions = [], onCloseDemoPosition, onSelectDemoPosition, onModifyDemoPosition, t,
 }: Props) {
   const boxRef = useRef<HTMLDivElement>(null);
@@ -701,7 +702,7 @@ export default function GannamoChart({
 
   const fanPivots = useMemo(() => gannCfg.fanPivots.filter((p) => p.visible), [gannCfg.fanPivots]);
   const fanRays = useMemo<FanRayView[]>(() => {
-    if (!gannCfg.showFan && fanPivots.length === 0) return [];
+    if (!gannCfg.showFan) return [];
     if (mode !== 'ghannamo') return [];
     if (fanPivots.length) {
       return fanPivots.flatMap((fan) => buildFanRays({ bars: cleanBars, fan, cfg: gannCfg, frame, ephemeris }));
@@ -2950,6 +2951,42 @@ export default function GannamoChart({
           ))}
         </div>
       )}
+      {(() => {
+        const chips: Array<{ key: string; label: string; action: () => void }> = [];
+        if (layers.gpl) chips.push({ key: 'gpl', label: 'GPL 🪐', action: () => onToggleLayer('gpl') });
+        const smcKeys = ['structure', 'orderBlocks', 'fvg', 'equal', 'strength'] as const;
+        if (smcKeys.some((k) => layers[k])) chips.push({ key: 'smc', label: 'SMC', action: () => smcKeys.forEach((k) => { if (layers[k]) onToggleLayer(k); }) });
+        if (layers.elliott) chips.push({ key: 'elliott', label: 'Elliott', action: () => onToggleLayer('elliott') });
+        if (layers.harmonic) chips.push({ key: 'harmonic', label: 'Harmonics', action: () => onToggleLayer('harmonic') });
+        if (layers.liquidity) chips.push({ key: 'liquidity', label: 'Liquidity', action: () => onToggleLayer('liquidity') });
+        if (layers.manipulation) chips.push({ key: 'manipulation', label: 'Manipulation', action: () => onToggleLayer('manipulation') });
+        if (orderFlow.sniper) chips.push({ key: 'sniper', label: '🎯 Sniper', action: () => onToggleFlowTool?.('sniper') });
+        if (orderFlow.profile.enabled) chips.push({ key: 'profile', label: 'Profile', action: () => onToggleFlowTool?.('profile') });
+        if (orderFlow.delta.enabled) chips.push({ key: 'delta', label: 'Delta', action: () => onToggleFlowTool?.('delta') });
+        if (orderFlow.sweep.enabled) chips.push({ key: 'sweep', label: 'Sweep', action: () => onToggleFlowTool?.('sweep') });
+        if (orderFlow.replay.enabled) chips.push({ key: 'replay', label: 'Replay', action: () => onToggleFlowTool?.('replay') });
+        if (!chips.length) return null;
+        return (
+          <div
+            data-active-chips="true"
+            dir="ltr"
+            className={`pointer-events-none absolute left-2 z-20 flex max-w-[75%] flex-wrap gap-1 ${institutionalHits.length ? 'top-9' : 'top-1'}`}
+          >
+            {chips.map((chip) => (
+              <button
+                key={chip.key}
+                type="button"
+                data-active-chip={chip.key}
+                onClick={chip.action}
+                className="pointer-events-auto flex items-center gap-1 rounded-full border border-gold/50 bg-panel/85 px-2 py-0.5 text-[9px] font-bold text-slate-200 backdrop-blur-sm"
+              >
+                <span translate="no">{chip.label}</span>
+                <span aria-hidden="true" className="text-slate-400">✕</span>
+              </button>
+            ))}
+          </div>
+        );
+      })()}
       {orderFlow.delta.enabled && orderFlow.delta.netDeltaBar && (
         <div data-delta-bar="true" className="pointer-events-none absolute bottom-6 left-2 z-20 w-44 rounded-md border border-line bg-panel/90 p-1.5 text-[9px]" translate="no">
           <div className="mb-1 flex justify-between text-slate-400"><span>BUY {deltaData.buyPct.toFixed(0)}%</span><span>NET {deltaData.net >= 0 ? '+' : ''}{fmt(deltaData.net, unit)}</span><span>SELL {deltaData.sellPct.toFixed(0)}%</span></div>

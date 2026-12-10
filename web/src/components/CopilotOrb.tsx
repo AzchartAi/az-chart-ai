@@ -188,6 +188,17 @@ export default function CopilotOrb() {
   const movedRef = useRef(false);
   const [open, setOpen] = useState(false);
   const [tool, setTool] = useState<ToolId>('chat');
+  const [clockDeg, setClockDeg] = useState(() => {
+    const now = new Date();
+    return ((now.getSeconds() + now.getMilliseconds() / 1000) / 60) * 360;
+  });
+  useEffect(() => {
+    const id = window.setInterval(() => {
+      const now = new Date();
+      setClockDeg(((now.getSeconds() + now.getMilliseconds() / 1000) / 60) * 360);
+    }, 250);
+    return () => window.clearInterval(id);
+  }, []);
   const [pos, setPos] = useState({ right: 16, bottom: 84 });
   const [symbol, setSymbol] = useState('btc');
   const [frame, setFrame] = useState('4h');
@@ -683,7 +694,7 @@ export default function CopilotOrb() {
         <span className="copilot-orb-halo copilot-orb-halo-b" aria-hidden="true" />
         <svg className="copilot-fingerprint" viewBox="0 0 100 100" aria-hidden="true" data-orb-fingerprint="true">
           <circle cx="50" cy="50" r="46" fill="none" stroke="rgba(253,230,138,.45)" strokeWidth="1" strokeDasharray="2 5" />
-          <g fill="none" stroke="#FDE68A" strokeWidth="2.1" strokeLinecap="round">
+          <g fill="none" stroke="#FDE68A" strokeWidth="2.1" strokeLinecap="round" style={{ transform: `rotate(${clockDeg}deg)`, transformOrigin: '50px 50px', transition: 'transform .25s linear' }}>
             <path d="M50 64 C41 60 39 51 43 44 C47 37 57 36 61 42 C65 48 61 56 55 57 C50 58 47 54 49 50" />
             <path d="M50 70 C36 65 33 52 39 41 C45 30 61 29 69 39 C77 49 72 65 60 71" opacity=".85" />
             <path d="M50 76 C31 70 27 52 35 37 C43 22 65 22 75 36 C85 50 79 72 64 79" opacity=".7" />

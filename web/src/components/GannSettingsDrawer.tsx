@@ -19,6 +19,9 @@ interface Props {
   onChange: (cfg: GannConfig) => void;
   onAddPivot: (kind: 'sq9' | 'fan') => void;
   onAutoAnchor: (kind: 'sq9' | 'fan') => void;
+  gplOn?: boolean;
+  onToggleGpl?: () => void;
+  onOpenGpl?: () => void;
   t: Translator;
   focus?: { section: string; seq: number };
 }
@@ -69,6 +72,7 @@ export default function GannSettingsDrawer({
   onAutoAnchor,
   t,
   focus,
+  gplOn = false, onToggleGpl, onOpenGpl,
 }: Props) {
   const tabFor = (sec?: string): 'sq9' | 'fan' => (sec && sec.includes('sq9') ? 'sq9' : 'fan');
   const [tab, setTab] = useState<'sq9' | 'fan'>(() => tabFor(focus?.section ?? section));
@@ -130,7 +134,23 @@ export default function GannSettingsDrawer({
 
   return (
     <SettingsDrawer open={open} onClose={onClose} onBack={onBack} title={t('tool.gann')} subtitle={t('gann.unifiedHint')} t={t} focusSection={focus?.section} focusSeq={focus?.seq}>
-      <div className="grid grid-cols-2 gap-2" data-group="gann-tabs">
+            {onToggleGpl && (
+        <div className="mb-3 flex items-center gap-2" data-gann-gpl-master="true">
+          <button
+            type="button"
+            aria-pressed={gplOn}
+            onClick={onToggleGpl}
+            className={`flex min-h-11 flex-1 items-center justify-between rounded-xl border px-3 text-[11px] font-bold ${gplOn ? 'border-gold bg-gold/15 text-gold' : 'border-line bg-card text-slate-400'}`}
+          >
+            <span><span translate="no">🪐</span> {t('tool.gpl')}</span>
+            <span translate="no">{gplOn ? t('common.on') : t('common.off')}</span>
+          </button>
+          {onOpenGpl && (
+            <button type="button" aria-label={`${t('tool.gpl')} ⚙️`} onClick={onOpenGpl} className="flex min-h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-line bg-card text-slate-300">⚙️</button>
+          )}
+        </div>
+      )}
+<div className="grid grid-cols-2 gap-2" data-group="gann-tabs">
         <button
           type="button"
           data-group="fan-tab"

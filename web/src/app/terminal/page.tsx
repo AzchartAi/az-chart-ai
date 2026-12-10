@@ -600,6 +600,7 @@ export default function Page() {
           angles: c.angles.length ? [...c.angles] : ['1x1'],
           color: '#FACC15', visible: true,
         }],
+        showFan: true,
         selectedFanId: id,
       };
     });
@@ -1300,19 +1301,15 @@ export default function Page() {
                 onLongPress={openFamilySettings}
                 futureVis={schoolTargetVis}
                 onToggleFuture={(school) => toggleSchoolTarget(school)}
-                astroOn={layers.gpl && cfg.showPlanetLines}
-                onToggleAstro={() => toggleControl('gplLines')}
-                onOpenAstroSettings={() => openSettingsFor('gplLines')}
                 t={t}
               />
               <div className="no-scrollbar flex gap-1.5 overflow-x-auto px-1 pb-1.5 md:hidden" data-quick-tools="true" dir="ltr">
                 {([
                   ['sniper', '🎯', t('tool.sniper'), Boolean(toolsActive.sniper), () => toggleControl('sniper')],
-                  ['aiComplete', '🤖', t('tool.aiComplete'), Boolean(toolsActive.aiComplete), () => toggleControl('aiComplete')],
                   ['ai', '🧠', t('tool.ai'), Boolean(toolsActive.ai), () => openAi()],
                   ['autoscan', '🔍', lang === 'en' ? 'Auto-Scan' : 'الماسح الذكي', Boolean(autoScan), () => runAutoScanPro()],
-                  ['fullscreen', '⛶', t('tool.fullscreen'), false, () => fullScreen()],
                   ['indicators', '∿', t('settings.indicators'), (gannCfg.showMacd || gannCfg.showRsi), () => toggleControl('indicators')],
+                  ['fullscreen', '⛶', t('tool.fullscreen'), false, () => fullScreen()],
                   ['customize', '⚙', t('customize.title'), false, () => setCustomizeOpen(true)],
                 ] as const).map(([id, glyph, label, pressed, onClick]) => (
                   <button
@@ -1322,7 +1319,7 @@ export default function Page() {
                     aria-pressed={pressed}
                     onClick={onClick}
                     className={id === 'indicators'
-                      ? 'flex min-h-9 shrink-0 items-center gap-1 rounded-lg border border-transparent bg-gradient-to-r from-fuchsia-500 via-sky-400 to-emerald-400 px-2.5 text-[10px] font-black text-ink shadow-[0_0_14px_rgba(56,189,248,.45)]'
+                      ? 'flex min-h-8 shrink-0 items-center gap-1 rounded-lg border border-white/20 bg-gradient-to-r from-violet-300/70 via-sky-200/70 to-emerald-200/70 px-2 text-[9px] font-bold text-slate-800'
                       : `flex min-h-9 shrink-0 items-center gap-1 rounded-lg border px-2.5 text-[10px] font-bold ${pressed ? 'border-gold bg-gold/15 text-gold' : 'border-line bg-panel text-slate-300'}`}
                   >
                     <span translate="no">{glyph}</span>
@@ -1357,7 +1354,7 @@ export default function Page() {
                     orderFlow={orderFlow} onReplayExit={() => toggleFlow('replay')}
                     autoAnchorKind={autoAnchorKind} autoAnchorSeq={autoAnchorSeq}
                     meta={meta} daily={daily} ephemeris={ephemeris}
-                    onToggleLayer={toggleLayer} onOpenSettings={openChartSettings}
+                    onToggleLayer={toggleLayer} onOpenSettings={openChartSettings} onToggleFlowTool={(id) => toggleFlow(id as FlowToolId)}
                     advanced={advanced} market={market} onAiUpdate={onAiUpdate} autoScan={autoScan}
                     schoolPlan={schoolPlan}
                     schoolTargetExtras={schoolTargetExtras}
@@ -1510,7 +1507,7 @@ export default function Page() {
           className="fixed inset-x-2 bottom-[calc(var(--bottom-dock-height,148px)+8px)] z-[65] md:left-auto md:right-4 md:w-[380px]"
           data-demo-order-sheet="true"
         >
-          <div className="relative rounded-2xl border border-gold/40 bg-[rgba(11,15,26,.62)] backdrop-blur-md p-3 shadow-2xl">
+          <div className="relative rounded-2xl border border-gold/40 bg-[rgba(11,15,26,.85)] backdrop-blur-md p-3 shadow-2xl">
             <button
               type="button"
               aria-label={lang === 'en' ? 'Close order details' : 'إغلاق تفاصيل الصفقة'}
@@ -1560,7 +1557,7 @@ export default function Page() {
           className="fixed inset-x-2 bottom-[calc(var(--bottom-dock-height,148px)+8px)] z-[80] max-h-[62dvh] overflow-y-auto md:left-auto md:right-4 md:w-[380px]"
           data-demo-modify-sheet="true"
         >
-          <div className="relative rounded-2xl border border-gold/40 bg-[rgba(11,15,26,.62)] backdrop-blur-md p-3 shadow-2xl">
+          <div className="relative rounded-2xl border border-gold/40 bg-[rgba(11,15,26,.85)] backdrop-blur-md p-3 shadow-2xl">
             <button
               type="button"
               aria-label={lang === 'en' ? 'Close modify' : 'إغلاق التعديل'}
@@ -1616,7 +1613,7 @@ export default function Page() {
           className="fixed inset-x-2 bottom-[calc(var(--bottom-dock-height,148px)+8px)] z-[70] max-h-[54dvh] overflow-y-auto md:left-auto md:right-4 md:w-[380px]"
           data-demo-manage-window="true"
         >
-          <div className="relative rounded-2xl border border-gold/40 bg-[rgba(11,15,26,.62)] backdrop-blur-md p-2 shadow-2xl">
+          <div className="relative rounded-2xl border border-gold/40 bg-[rgba(11,15,26,.85)] backdrop-blur-md p-2 shadow-2xl">
             <button
               type="button"
               data-demo-manage-close="true"
@@ -1767,7 +1764,8 @@ export default function Page() {
         focus={focus?.modal === 'smc' ? { section: focus.section, seq: focus.seq } : undefined} />
       <IndicatorsDrawer open={modal === 'indicators'} onClose={closeModal} cfg={gannCfg} onChange={setGannCfg} t={t} />
       <GannSettingsDrawer open={modal === 'gann'} onClose={closeModal} onBack={settingsFromHub ? settingsBack : undefined} cfg={gannCfg} pivot={pivot} section={gannSection} onChange={setGannCfg} onAddPivot={beginGannPicker} onAutoAnchor={autoAnchor} t={t}
-        focus={focus?.modal === 'gann' ? { section: focus.section, seq: focus.seq } : undefined} />
+        focus={focus?.modal === 'gann' ? { section: focus.section, seq: focus.seq } : undefined}
+        gplOn={layers.gpl && cfg.showPlanetLines} onToggleGpl={() => toggleControl('gplLines')} onOpenGpl={() => openSettingsFor('gplLines')} />
       <OrderFlowSettingsDrawer
         open={modal === 'flow'} onClose={closeModal} onBack={settingsFromHub ? settingsBack : undefined}
         section={flowSection} onSection={setFlowSection}

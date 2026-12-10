@@ -52,15 +52,7 @@ const TOOLS: { id: ToolbarTool; glyph: string; labelKey: string }[] = [
   { id: 'profile', glyph: '📊', labelKey: 'tool.profile' },
   { id: 'delta', glyph: '⚖️', labelKey: 'tool.delta' },
   { id: 'sweep', glyph: '⚡', labelKey: 'tool.sweep' },
-  { id: 'replay', glyph: '⏪', labelKey: 'tool.replay' },
   { id: 'presets', glyph: '▤', labelKey: 'tool.presets' },
-  { id: 'fullScreen', glyph: '⛶', labelKey: 'tool.fullscreen' },
-  { id: 'elliott', glyph: '🌊', labelKey: 'tool.elliott' },
-  { id: 'harmonic', glyph: '🌀', labelKey: 'tool.harmonic' },
-  { id: 'liquidity', glyph: '💧', labelKey: 'tool.liquidity' },
-  { id: 'manipulation', glyph: '🚨', labelKey: 'tool.manipulation' },
-  { id: 'aiComplete', glyph: '🤖', labelKey: 'tool.aiComplete' },
-  { id: 'ai', glyph: '🧠', labelKey: 'tool.ai' },
 ];
 
 interface Props {
