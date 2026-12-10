@@ -10,8 +10,6 @@ interface Props {
   onLongPress?: (id: SchoolId) => void;
   /** Per-school future button (path + targets in that school's style). */
   futureVis?: Partial<Record<string, boolean>>;
-  fusionActive?: boolean;
-  onToggleFusion?: () => void;
   onToggleFuture?: (school: SchoolId) => void;
   t: (key: string) => string;
 }
@@ -21,7 +19,7 @@ interface Props {
  * Tap a school once to show it, again to hide it. The AI FUSION button shows
  * every school at once, or clears them all when something is already shown.
  */
-export default function SchoolSelector({ active, onToggle, onToggleAll, onLongPress, futureVis, onToggleFuture, fusionActive = false, onToggleFusion, t }: Props) {
+export default function SchoolSelector({ active, onToggle, onToggleAll, onLongPress, futureVis, onToggleFuture, t }: Props) {
   const longTimerRef = useRef<number | null>(null);
   const longFiredRef = useRef(false);
   const startLongPress = (id: SchoolId) => {
@@ -91,20 +89,6 @@ export default function SchoolSelector({ active, onToggle, onToggleAll, onLongPr
           </span>
         );
       })}
-      {onToggleFusion && (
-        <button
-          type="button"
-          data-fusion-chip="true"
-          aria-pressed={fusionActive}
-          onClick={onToggleFusion}
-          className={`school-tab shrink-0 rounded-lg border px-2.5 py-1.5 text-[10px] font-bold transition ${fusionActive ? 'border-gold bg-gold/20 text-gold' : 'border-gold/50 text-slate-200'}`}
-          title={t('fusion.chip')}
-        >
-          <span className="ml-1" translate="no">✦</span>
-          <span>{t('fusion.chip')}</span>
-          {fusionActive && <span className="ml-1 text-[8px] text-gold" aria-hidden="true">●</span>}
-        </button>
-      )}
     </div>
   );
 }

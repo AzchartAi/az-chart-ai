@@ -18,6 +18,7 @@ import YAxisCountdown from '@/components/YAxisCountdown';
 import GannamoChart, { type AiChartUpdate } from '@/components/GannamoChart';
 import GannSettingsDrawer, { type GannSection } from '@/components/GannSettingsDrawer';
 import IndicatorsDrawer from '@/components/IndicatorsDrawer';
+import SchoolAtomPanel, { type AtomRow } from '@/components/SchoolAtomPanel';
 import GplDrawer from '@/components/GplDrawer';
 import InstitutionalSettingsDrawer, { DEFAULT_INSTITUTIONAL, migrateInstitutionalConfig, type InstitutionalConfig } from '@/components/InstitutionalSettingsDrawer';
 import SmcSettingsDrawer from '@/components/SmcSettingsDrawer';
@@ -30,7 +31,7 @@ import type { StrategyKind, StrategyLayers } from '@/components/StrategyPills';
 import { buildFusionSetups, chartFrameFor, DEFAULT_AI_CONFIG, mergeAiSetups, migrateAiConfig, type AiSetup } from '@/lib/aiConfluence';
 import { runAutoScan, scanInstitutional, type AutoScanResult } from '@/lib/autoScan';
 import { signInDemo, signOut, useAuth, type AuthMode, type AuthUser } from '@/lib/auth';
-import { CONTROL_SETTINGS, type ControlId, type SettingsModal } from '@/lib/controls';
+import { CONTROL_GLYPHS, CONTROL_LABELS, CONTROL_SETTINGS, type ControlId, type SettingsModal } from '@/lib/controls';
 import type { DailyMap, MarketMeta, MetaMap } from '@/lib/data';
 import { isBinanceLiveSymbol, loadDaily, loadMeta, loadPlanets } from '@/lib/data';
 import { DEFAULT_ELLIOTT, migrateElliottConfig } from '@/lib/elliott';
@@ -427,6 +428,7 @@ export default function Page() {
   const chartPlan: SchoolPlan | null = schoolAudit.combined ?? schoolAudit.members[0] ?? null;
   const schoolPlan: SchoolPlan | null = chartPlan;
   const [schoolTargetVis, setSchoolTargetVis] = useState<Partial<Record<string, boolean>>>({});
+  const [atomSchool, setAtomSchool] = useState<SchoolId | null>(null);
   const toggleSchoolTarget = useCallback((school: string) => {
     setSchoolTargetVis((prev) => {
       const nextOn = !prev[school];
@@ -758,6 +760,60 @@ export default function Page() {
   }, []);
 
   const openSettingsFor = useCallback((id: ControlId) => doOpenSettings(id, false), [doOpenSettings]);
+
+  const atomRowsFor = (school: SchoolId | null): AtomRow[] => {
+    if (!school) return [];
+    const gear = (id: ControlId) => () => { setAtomSchool(null); openSettingsFor(id); };
+    const row = (key: string, label: string, icon: string, on: boolean, onToggle: () => void, onGear?: () => void, onAction?: () => void, actionLabel?: string): AtomRow =>
+      ({ key, label, icon, on, onToggle, onGear, onAction, actionLabel });
+    if (school === 'gann') return [
+      row('gpl', t('tool.gpl'), '🪐', layers.gpl && cfg.showPlanetLines, () => toggleControl('gplLines'), gear('gplLines')),
+      row('fan', t('tool.fan'), '◢', gannCfg.showFan, () => toggleControl('fan'), gear('fan'), () => { setAtomSchool(null); beginGannPicker('fan'); }, lang === 'en' ? 'Draw' : 'رسم'),
+      row('sq9', t('settings.sq9'), '📐', gannCfg.showSq9, () => toggleControl('gann'), gear('gann'), () => { setAtomSchool(null); beginGannPicker('sq9'); }, lang === 'en' ? 'Draw' : 'رسم'),
+      row('solar', t('tool.solar'), '☉', gannCfg.sq9SolarEnabled, () => toggleControl('solarTiming'), gear('solarTiming')),
+    ];
+    if (school === 'smc') return (['structure', 'orderBlocks', 'fvg', 'equal', 'strength'] as const).map((id) =>
+      row(id, t(CONTROL_LABELS[id]), CONTROL_GLYPHS[id], layers[id], () => toggleControl(id), gear(id)));
+    if (school === 'elliott') return [
+      row('elliott', t('tool.elliott'), '🌊', layers.elliott, () => toggleControl('elliott'), gear('elliott')),
+      row('aiComplete', t('tool.aiComplete'), '🤖', Boolean(advanced.elliott.aiAutoComplete), () => toggleControl('aiComplete'), gear('aiComplete')),
+    ];
+    if (school === 'harmonics') return [
+      row('harmonic', t('tool.harmonic'), '🌀', layers.harmonic, () => toggleControl('harmonic'), gear('harmonic')),
+    ];
+    if (school === 'volume') return [
+      row('sniper', t('tool.sniper'), '🎯', orderFlow.sniper, () => toggleControl('sniper'), gear('sniper')),
+      row('profile', t('tool.profile'), '📊', orderFlow.profile.enabled, () => toggleControl('profile'), gear('profile')),
+      row('delta', t('tool.delta'), '⚖️', orderFlow.delta.enabled, () => toggleControl('delta'), gear('delta')),
+      row('sweep', t('tool.sweep'), '⚡', orderFlow.sweep.enabled, () => toggleControl('sweep'), gear('sweep')),
+      row('replay', t('tool.replay'), '⏪', orderFlow.replay.enabled, () => toggleControl('replay'), gear('replay')),
+      row('liquidity', t('tool.liquidity'), '💧', layers.liquidity, () => toggleControl('liquidity'), gear('liquidity')),
+      row('manipulation', t('tool.manipulation'), '🚨', layers.manipulation, () => toggleControl('manipulation'), gear('manipulation')),
+    ];
+    if (school === 'priceAction') return [
+      row('structure', t('pill.structure'), '⌁', layers.structure, () => toggleControl('structure'), gear('structure')),
+      row('strength', t('pill.strength'), '⇅', layers.strength, () => toggleControl('strength'), gear('strength')),
+    ];
+    if (school === 'quant') return [
+      row('ai', t('tool.ai'), '🧠', aiOpen, () => { setAtomSchool(null); openAi(); }, gear('ai')),
+      row('autoscan', lang === 'en' ? 'Auto-Scan' : 'الماسح الذكي', '🔍', Boolean(autoScan), () => runAutoScanPro()),
+    ];
+    return [];
+  };
+  const atomTitle = (school: SchoolId | null): string => {
+    const names: Record<string, [string, string]> = {
+      gann: ['Gann & Astro', 'جان والفلك'],
+      smc: ['Smart Money Concepts', 'مفاهيم السيولة الذكية'],
+      elliott: ['Elliott Waves', 'موجات إليوت'],
+      harmonics: ['Harmonic Patterns', 'الأنماط التوافقية'],
+      priceAction: ['Classical Price Action', 'البرايس أكشن الكلاسيكي'],
+      quant: ['Quant & Algorithmic', 'كوانت والخوارزميات'],
+      volume: ['Volume & Order Flow', 'الحجم وتدفق الأوامر'],
+    };
+    if (!school) return '';
+    const pair = names[school];
+    return pair ? (lang === 'en' ? pair[0] : pair[1]) : school;
+  };
   const openSettingsFromHub = useCallback((id: ControlId) => doOpenSettings(id, true), [doOpenSettings]);
   const settingsBack = useCallback(() => {
     setModal(null);
@@ -1326,13 +1382,11 @@ export default function Page() {
               <div className="mobile-top-frame">
               <SchoolSelector
                 active={selectedSchools}
-                onToggle={applySchool}
+                onToggle={(id) => { applySchool(id); setAtomSchool((prev) => (prev === id ? null : id)); }}
                 onToggleAll={applyAllSchools}
                 onLongPress={openFamilySettings}
                 futureVis={schoolTargetVis}
                 onToggleFuture={(school) => toggleSchoolTarget(school)}
-                fusionActive={selectedSchools.includes('omni')}
-                onToggleFusion={toggleFusionSheet}
                 t={t}
               />
               <div className="no-scrollbar flex gap-1.5 overflow-x-auto px-1 pb-1.5 md:hidden" data-quick-tools="true" dir="ltr">
@@ -1835,6 +1889,14 @@ export default function Page() {
         focus={focus?.modal === 'ai' ? { section: focus.section, seq: focus.seq } : undefined}
         t={t}
       />
+      {atomSchool && (
+        <SchoolAtomPanel
+          title={atomTitle(atomSchool)}
+          rows={atomRowsFor(atomSchool)}
+          onClose={() => setAtomSchool(null)}
+          closeLabel={lang === 'en' ? 'Close' : 'إغلاق'}
+        />
+      )}
       {alertToast && (
         <div
           dir="ltr"
