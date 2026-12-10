@@ -133,6 +133,7 @@ interface Props {
   ephemeris: Ephemeris;
   onToggleLayer: (layer: keyof StrategyLayers) => void;
   onToggleFlowTool?: (id: string) => void;
+  onToggleFan?: () => void;
   onOpenSettings: (kind: StrategyKind, section?: string) => void;
   onManualPivot: (pivot: ManualPivot) => void;
   onStatus?: (status: string) => void;
@@ -176,7 +177,7 @@ interface Props {
 export default function GannamoChart({
   symbol, frame, mode, cfg, smcCfg, gannCfg, layers, manualPivot, pivotPicker,
   gannPicker, orderFlow, onReplayExit, onAddSq9Pivot, onAddFanPivot, autoAnchorKind, autoAnchorSeq,
-  meta, daily, ephemeris, onToggleLayer, onToggleFlowTool, onOpenSettings, onManualPivot, onStatus, onNetworkError, onPrice, onChartBars, retryKey = 0,
+  meta, daily, ephemeris, onToggleLayer, onToggleFlowTool, onToggleFan, onOpenSettings, onManualPivot, onStatus, onNetworkError, onPrice, onChartBars, retryKey = 0,
   advanced, market, onAiUpdate, autoScan, schoolPlan = null, schoolTargetExtras = [], institutional = [], target, fitRequest = 0, laserToken = 0, simpleMode = false, disableAstro = false, declutter = false, demoPositions = [], onCloseDemoPosition, onSelectDemoPosition, onModifyDemoPosition, t,
 }: Props) {
   const boxRef = useRef<HTMLDivElement>(null);
@@ -2954,6 +2955,7 @@ export default function GannamoChart({
       {(() => {
         const chips: Array<{ key: string; label: string; action: () => void }> = [];
         if (layers.gpl) chips.push({ key: 'gpl', label: 'GPL 🪐', action: () => onToggleLayer('gpl') });
+        if (gannCfg.showFan) chips.push({ key: 'fan', label: 'Fan ◢', action: () => onToggleFan?.() });
         const smcKeys = ['structure', 'orderBlocks', 'fvg', 'equal', 'strength'] as const;
         if (smcKeys.some((k) => layers[k])) chips.push({ key: 'smc', label: 'SMC', action: () => smcKeys.forEach((k) => { if (layers[k]) onToggleLayer(k); }) });
         if (layers.elliott) chips.push({ key: 'elliott', label: 'Elliott', action: () => onToggleLayer('elliott') });

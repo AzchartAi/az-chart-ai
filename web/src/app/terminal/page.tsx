@@ -1369,7 +1369,7 @@ export default function Page() {
                     orderFlow={orderFlow} onReplayExit={() => toggleFlow('replay')}
                     autoAnchorKind={autoAnchorKind} autoAnchorSeq={autoAnchorSeq}
                     meta={meta} daily={daily} ephemeris={ephemeris}
-                    onToggleLayer={toggleLayer} onOpenSettings={openChartSettings} onToggleFlowTool={(id) => toggleFlow(id as FlowToolId)}
+                    onToggleLayer={toggleLayer} onOpenSettings={openChartSettings} onToggleFlowTool={(id) => toggleFlow(id as FlowToolId)} onToggleFan={() => toggleControl('fan')}
                     advanced={advanced} market={market} onAiUpdate={onAiUpdate} autoScan={autoScan}
                     schoolPlan={schoolPlan}
                     schoolTargetExtras={schoolTargetExtras}

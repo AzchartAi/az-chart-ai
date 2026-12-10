@@ -436,7 +436,7 @@ interface PulseItem {
   key: string;
   code: string;
   frame: string;
-  source: 'DATA' | 'DEMO';
+  source: 'LIVE' | 'DEMO';
   priceText: string;
   change: number;
   closes: number[];
@@ -734,6 +734,29 @@ export default function Page() {
     window.location.assign(TERMINAL);
   }, [refreshAuth]);
 
+  const [liveTickers, setLiveTickers] = useState<Record<string, { price: number; change: number }>>({});
+  useEffect(() => {
+    let cancelled = false;
+    const loadTickers = async () => {
+      try {
+        const res = await fetch('https://api.binance.com/api/v3/ticker/24hr', { cache: 'no-store' });
+        if (!res.ok) return;
+        const rows = await res.json() as Array<{ symbol: string; lastPrice: string; priceChangePercent: string }>;
+        if (cancelled || !Array.isArray(rows)) return;
+        const map: Record<string, { price: number; change: number }> = {};
+        for (const row of rows) {
+          const price = Number(row.lastPrice);
+          const change = Number(row.priceChangePercent);
+          if (Number.isFinite(price) && Number.isFinite(change)) map[row.symbol] = { price, change };
+        }
+        if (Object.keys(map).length) setLiveTickers(map);
+      } catch { /* keep indicative fallback, labeled honestly */ }
+    };
+    void loadTickers();
+    const id = window.setInterval(loadTickers, 60000);
+    return () => { cancelled = true; window.clearInterval(id); };
+  }, []);
+
   const pulseItems = useMemo<PulseItem[]>(() => PULSE_CODES.map((code) => {
     const normalized = code.toUpperCase().replace(/[^A-Z0-9]/g, '');
     const key = PULSE_KEYS[code]
@@ -742,14 +765,16 @@ export default function Page() {
     const info = meta[key];
     const bars = daily[key] ?? [];
     const hasData = Boolean(info || bars.length);
-    const price = hasData
+    const binanceSymbol = code === 'GOLD XAUUSD' ? 'PAXGUSDT' : normalized;
+    const live = liveTickers[binanceSymbol];
+    const price = live?.price ?? (hasData
       ? (info?.last ?? bars[bars.length - 1].c)
-      : fallbackPrice(key, code);
+      : fallbackPrice(key, code));
     const closes = bars.length > 1
       ? bars.slice(-24).map((bar) => bar.c)
       : fallbackCloses(price, code);
     const prev = closes.length > 1 ? closes[closes.length - 2] : price;
-    const change = prev > 0 ? ((price - prev) / prev) * 100 : 0;
+    const change = live?.change ?? (prev > 0 ? ((price - prev) / prev) * 100 : 0);
     const unit = effectiveUnit(DEFAULT_GPL, info?.unit ?? 10, price);
     const trend = findTrend(market, key, code);
     const trendKey = trend?.direction === 'up' ? 'pulse.trendUp'
@@ -761,7 +786,7 @@ export default function Page() {
       key,
       code,
       frame: PULSE_FRAMES[key] ?? '1h',
-      source: hasData ? 'DATA' : 'DEMO',
+      source: live ? 'LIVE' : 'DEMO',
       priceText: price.toFixed(2),
       change,
       closes,
@@ -769,7 +794,7 @@ export default function Page() {
       unitText: unit >= 1 ? String(Math.round(unit)) : unit.toFixed(2),
       trendKey,
     };
-  }), [meta, daily, market]);
+  }), [meta, daily, market, liveTickers]);
 
   const heroTilt = useTilt(8);
   const role = user?.role ?? '';
@@ -869,7 +894,8 @@ export default function Page() {
 
         </section>
 
-        <section className="obsidian-section" id="pulse">
+        <section className="obsidian-section has-bg-art" id="pulse">
+          <img className="section-bg-art" src={`${BASE}/brand/inspiration/insp-02.jpg`} alt="" aria-hidden="true" loading="lazy" />
           <div className="obsidian-section-head" data-reveal="true">
             <span className="obsidian-kicker"><i className="pulse-dot" />{t('pulse.live')}</span>
             <h2>{t('pulse.title')}</h2>
@@ -897,15 +923,8 @@ export default function Page() {
           </div>
         </section>
 
-        <section className="eye-band-section" aria-label={lang === 'ar' ? 'عين التحليل' : 'Analysis Eye'}>
-          <img className="eye-band-img" src={`${BASE}/brand/inspiration/insp-02.jpg`} alt="" aria-hidden="true" loading="lazy" />
-          <div className="eye-band-copy">
-            <span className="obsidian-kicker"><i className="pulse-dot" />{lang === 'ar' ? 'عين التحليل' : 'Analysis Eye'}</span>
-            <p className="mt-1 text-[11px] text-slate-400">{lang === 'ar' ? 'رؤية واحدة شاملة للسوق — سعر وزمن ومخاطر في لقطة واحدة.' : 'One complete market view — price, time and risk in a single frame.'}</p>
-          </div>
-        </section>
-
-        <section className="obsidian-section obsidian-schools">
+        <section className="obsidian-section obsidian-schools has-bg-art">
+          <img className="section-bg-art" src={`${BASE}/brand/inspiration/insp-03.jpg`} alt="" aria-hidden="true" loading="lazy" />
           <div className="obsidian-section-head" data-reveal="true">
             <span className="obsidian-kicker">07</span>
             <h2>{t('schools.title')}</h2>
@@ -984,10 +1003,6 @@ export default function Page() {
             </div>
             <button type="button" className="obsidian-cta gold-3d" onClick={handleInstall}>{t('install.action')}</button>
           </div>
-          <figure className="install-showcase" data-install-showcase="true">
-            <img src={`${BASE}/brand/inspiration/insp-03.jpg`} alt="" aria-hidden="true" loading="lazy" />
-            <figcaption>{lang === 'ar' ? 'شموع رقمية — واجهة التداول أينما كنت' : 'Digital candles — your trading desk anywhere'}</figcaption>
-          </figure>
         </section>
 
         <RevenueSections t={t} />
