@@ -21,6 +21,7 @@ interface Props {
   status: string;
   focus?: string | { section: string; seq?: number };
   scan?: AutoScanResult | null;
+  frameStats?: Array<{ frame: string; setups: number; winRate: number; dominant: string }>;
   /** One jump callback is used for both fused cards and Stage 1 signal rows. */
   onJump?: (setup: AiSetup) => void;
 }
@@ -107,7 +108,7 @@ function setupFromSignal(signal: AutoScanSignal): AiSetup {
 }
 
 export default function AiAnalysisDrawer({
-  open, onClose, onBack, t, setups, config, onConfig, onRescan, market, status, focus, scan, onJump,
+  open, onClose, onBack, t, setups, config, onConfig, onRescan, market, status, focus, scan, onJump, frameStats,
 }: Props) {
   const effectiveScan = useMemo(() => scan ?? (market ? runAutoScan(market) : null), [scan, market]);
   const scanned = market?.scanned ?? 0;
@@ -122,12 +123,35 @@ export default function AiAnalysisDrawer({
   const fusionCount = effectiveScan?.stageSummary?.fusion ?? (effectiveScan?.signals ?? []).filter((signal) => signal?.stage === 'fusion').length;
   const stageFrames = effectiveScan?.stageSummary?.frames?.length ? effectiveScan.stageSummary.frames : FRAME_ORDER;
   const [aiTab, setAiTab] = useState<'past' | 'future' | 'omni'>('omni');
+  const [selectedSymbols, setSelectedSymbols] = useState<string[] | null>(null);
+  const symbolKeyOf = (row: any) => String(row?.symbolKey || row?.symbol || '').toUpperCase().replace(/(USDT|USD)$/, '');
+  const CANONICAL_SYMBOLS = ['BTC', 'ETH', 'SOL', 'BNB', 'XRP', 'ADA', 'AVAX', 'LINK', 'DOT', 'GOLD', 'XAU', 'SILVER', 'XAG', 'US500', 'NAS100'];
+  const presentSymbols = CANONICAL_SYMBOLS.filter((sym) =>
+    setups.some((st) => symbolKeyOf(st) === sym) || independentSignals.some((sg) => symbolKeyOf(sg) === sym));
+  const assetClassOf = (sym: string) => (sym === 'GOLD' || sym === 'XAU' || sym === 'SILVER' || sym === 'XAG' ? 'Gold/Metals' : sym === 'US500' || sym === 'NAS100' ? 'US Indices' : 'Crypto');
+  const toggleSymbolFilter = (sym: string) => {
+    setSelectedSymbols((prev) => {
+      const base = prev ?? presentSymbols;
+      const next = base.includes(sym) ? base.filter((x) => x !== sym) : [...base, sym];
+      return next.length === presentSymbols.length ? null : next;
+    });
+  };
   const [collapsed, setCollapsed] = useState(false);
   const visibleSetups = (aiTab === 'past'
     ? setups.filter((setup) => setup.range === 'historical')
     : aiTab === 'future'
       ? setups.filter((setup) => setup.range !== 'historical')
-      : cardSetups).slice().sort((a, b) => (b.probability ?? 0) - (a.probability ?? 0));
+      : cardSetups).filter((setup) => !selectedSymbols || selectedSymbols.includes(symbolKeyOf(setup)));
+  const sortedSetups = visibleSetups.slice().sort((a, b) => {
+    const ca = assetClassOf(symbolKeyOf(a)); const cb = assetClassOf(symbolKeyOf(b));
+    const classRank = (c: string) => (c === 'Crypto' ? 0 : c === 'Gold/Metals' ? 1 : 2);
+    const cr = classRank(ca) - classRank(cb);
+    if (cr) return cr;
+    const sr = CANONICAL_SYMBOLS.indexOf(symbolKeyOf(a)) - CANONICAL_SYMBOLS.indexOf(symbolKeyOf(b));
+    if (sr) return sr;
+    return (b.probability ?? 0) - (a.probability ?? 0);
+  });
+  const groupKeyOf = (setup: any) => `${assetClassOf(symbolKeyOf(setup))} · ${symbolKeyOf(setup)}`;
 
   const toggleList = (key: 'frames' | 'classes', value: string) => {
     const current = config[key];
@@ -226,6 +250,13 @@ export default function AiAnalysisDrawer({
                 <Pill key={assetClass} active={config.classes.includes(assetClass)} onClick={() => toggleList('classes', assetClass)}>{assetClass}</Pill>
               ))}
             </div>
+            <div className="mt-3 text-[10px] text-slate-500">{t('ai.symbols')}</div>
+            <div className="mt-2 flex flex-wrap gap-2" dir="ltr" data-ai-symbols-filter="true">
+              <Pill active={selectedSymbols === null} onClick={() => setSelectedSymbols(null)}>ALL</Pill>
+              {presentSymbols.map((sym) => (
+                <Pill key={sym} active={selectedSymbols === null || selectedSymbols.includes(sym)} onClick={() => toggleSymbolFilter(sym)}>{sym}</Pill>
+              ))}
+            </div>
           </Group>
 
           <div className="ai-tab-bar" data-ai-tab-bar="true" role="tablist" aria-label="AI analysis">
@@ -249,18 +280,32 @@ export default function AiAnalysisDrawer({
             ))}
           </div>
           <p className="text-[9px] text-slate-500" data-ai-tab-hint="true">{t(aiTab === 'past' ? 'analysis.pastHint' : aiTab === 'future' ? 'analysis.futureHint' : 'analysis.omniHint')}</p>
+          {frameStats && frameStats.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5" data-ai-frame-stats="true">
+              <span className="text-[9px] text-slate-500">{t('ai.frameStats')}:</span>
+              {frameStats.map((fs) => (
+                <span key={fs.frame} className="rounded-full border border-line bg-card/70 px-1.5 py-0.5 text-[9px] text-slate-300" translate="no">{fs.frame} · {fs.winRate}% · n={fs.setups}</span>
+              ))}
+            </div>
+          )}
 
           <Group title={t('tool.ai')} dataKey="ai-results" section="ai-results">
             {visibleSetups.length === 0 ? (
               <p data-ai-empty className="rounded-lg border border-line bg-card/60 p-3 text-[11px] text-slate-500">{t('ai.empty')}</p>
             ) : (
               <div className="space-y-2">
-                {visibleSetups.map((setup) => {
+                {sortedSetups.map((setup, setupIdx) => {
                   const timeframe = setup.timeframe ?? displayFrame(setup.frame);
                   const confirming = setup.confirmingSchools?.length
                     ? setup.confirmingSchools
                     : setup.schools.map((school) => school.label);
+                  const gk = groupKeyOf(setup);
+                  const showGroupHeader = setupIdx === 0 || groupKeyOf(sortedSetups[setupIdx - 1]) !== gk;
                   return (
+                  <>
+                  {showGroupHeader && (
+                    <div className="pt-1 text-[10px] font-bold tracking-wide text-gold" data-ai-group={gk} translate="no">{gk} · {sortedSetups.filter((x) => groupKeyOf(x) === gk).length}</div>
+                  )}
                   <button
                     type="button"
                     key={setup.id}
@@ -310,6 +355,7 @@ export default function AiAnalysisDrawer({
                     {setup.warningText && <p className="mt-1 text-[9px] leading-4 text-amber-200/80" translate="no">{setup.warningText}</p>}
                     <p className="mt-1 text-[10px] leading-4 text-slate-400">{setup.note}</p>
                   </button>
+                  </>
                   );
                 })}
               </div>
@@ -320,7 +366,7 @@ export default function AiAnalysisDrawer({
             <div data-ai-independent className="space-y-2">
               {FRAME_ORDER.map((frame) => {
                 const rows = independentSignals
-                  .filter((signal) => (signal.timeframe ?? displayFrame(signal.frame)) === frame)
+                  .filter((signal) => (!selectedSymbols || selectedSymbols.includes(symbolKeyOf(signal))) && (signal.timeframe ?? displayFrame(signal.frame)) === frame)
                   .slice()
                   .sort((a, b) => (b.probability ?? 0) - (a.probability ?? 0))
                   .slice(0, 3);

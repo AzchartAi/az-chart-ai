@@ -234,6 +234,8 @@
   "tool.ai": "AI Analyzer",
   "hub.advanced": "Advanced Strategies",
   "ai.title": "🧠 AI Analyzer (75%–99%)",
+  "ai.frameStats": "Success by timeframe",
+  "ai.symbols": "Currencies",
   "ai.empty": "No AI setups yet. Rescan to analyze confluence.",
   "ai.rescan": "Rescan",
   "ai.completeNow": "Complete now",

@@ -1321,7 +1321,9 @@ export default function Page() {
                     data-quick-tool={id}
                     aria-pressed={pressed}
                     onClick={onClick}
-                    className={`flex min-h-9 shrink-0 items-center gap-1 rounded-lg border px-2.5 text-[10px] font-bold ${pressed ? 'border-gold bg-gold/15 text-gold' : 'border-line bg-panel text-slate-300'}`}
+                    className={id === 'indicators'
+                      ? 'flex min-h-9 shrink-0 items-center gap-1 rounded-lg border border-transparent bg-gradient-to-r from-fuchsia-500 via-sky-400 to-emerald-400 px-2.5 text-[10px] font-black text-ink shadow-[0_0_14px_rgba(56,189,248,.45)]'
+                      : `flex min-h-9 shrink-0 items-center gap-1 rounded-lg border px-2.5 text-[10px] font-bold ${pressed ? 'border-gold bg-gold/15 text-gold' : 'border-line bg-panel text-slate-300'}`}
                   >
                     <span translate="no">{glyph}</span>
                     <span>{label}</span>
@@ -1799,6 +1801,7 @@ export default function Page() {
         onClose={() => { setAiOpen(false); setModal(null); setSettingsFromHub(false); }}
         onBack={settingsFromHub ? settingsBack : undefined}
         setups={mergedSetups}
+        frameStats={schoolPlan?.byFrame ?? []}
         config={advanced.ai}
         onConfig={(config) => setAdvanced((c) => ({ ...c, ai: config }))}
         onRescan={retry}

@@ -282,8 +282,8 @@ export default function CopilotOrb() {
     setProviderStatus('local:cleared');
   }, []);
 
-  const runWebSearch = useCallback(async () => {
-    const query = webQuery.trim();
+  const runWebSearch = useCallback(async (queryOverride?: string) => {
+    const query = (queryOverride ?? webQuery).trim();
     if (!query) return;
     setBusy(true);
     setWebResults([]);
@@ -333,6 +333,7 @@ export default function CopilotOrb() {
       }
       setWebResults(rows.slice(0, 8));
       setWebSearched(true);
+      return rows.slice(0, 8);
     } catch {
       setWebResults([{ title: 'بحث غير متاح', url: '', snippet: 'ما قدرتش أوصل لمصدر البحث. تحقق من الاتصال ثم أعد المحاولة.', source: 'خطأ' }]);
       setWebSearched(true);
@@ -502,6 +503,43 @@ export default function CopilotOrb() {
     const chartPriceNow = Number(document.querySelector('[data-top-price]')?.getAttribute('data-top-price') || 0);
     const staleScan = !matchedSignal && chartPriceNow > 0 && effectiveResult && Math.abs(effectiveResult.entry - chartPriceNow) / chartPriceNow > 0.05;
     const safeResult = staleScan ? null : effectiveResult;
+    // Free-chat intents: capabilities are spoken, not boxed (no tool grid).
+    const webMatch = question.match(/(?:ابحث عن|دور على|ابحث في الويب عن|search(?: for)?)\s+(.+)/i);
+    if (webMatch) {
+      try {
+        const rows = await runWebSearch(webMatch[1].trim());
+        const lines = (rows || []).slice(0, 5).map((r) => `• ${r.title} — ${r.url}`);
+        setChatMessages((messages) => [...messages, { role: 'az', text: lines.length ? `نتائج البحث عن «${webMatch[1].trim()}»:\n${lines.join('\n')}` : 'لم أجد نتائج مطابقة.' }]);
+      } catch {
+        setChatMessages((messages) => [...messages, { role: 'az', text: 'البحث غير متاح الآن. تحقق من الاتصال.' }]);
+      }
+      setBusy(false);
+      setPendingLevel(null);
+      return;
+    }
+    if (/شارك|مشاركة|رابط الشارت|share/i.test(question)) {
+      const url = `${window.location.origin}/app-next/terminal/?symbol=${encodeURIComponent(symbol)}&tf=${encodeURIComponent(frame)}&school=omni`;
+      setChatMessages((messages) => [...messages, { role: 'az', text: `رابط الشارت الحالي (${symbol} ${frame}):\n${url}` }]);
+      setBusy(false);
+      setPendingLevel(null);
+      return;
+    }
+    if (/بوست|محتوى|انشر|صانع محتوى|social/i.test(question)) {
+      const txt = safeResult
+        ? `${symbol.toUpperCase()} · ${frame.toUpperCase()} — ${safeResult.direction} بثقة ${safeResult.confluence}%\nالمدرسة المهيمنة: ${safeResult.school}\nEntry ${fmt(safeResult.entry)} | SL ${fmt(safeResult.sl)}\nTP1 ${fmt(safeResult.tp1)} · TP2 ${fmt(safeResult.tp2)} · TP3 ${fmt(safeResult.tp3)}\n⚠️ تحليل تعليمي وليس نصيحة مالية. #AZChartAI`
+        : 'شغّل القناص أولاً بكتابة «قنص» لتوليد التحليل ثم اطلب البوست.';
+      setChatMessages((messages) => [...messages, { role: 'az', text: txt }]);
+      setBusy(false);
+      setPendingLevel(null);
+      return;
+    }
+    if (/قنص|قناص|أعلى احتمال|اعلى احتمال|snipe|scan/i.test(question) && safeResult) {
+      const r = safeResult;
+      setChatMessages((messages) => [...messages, { role: 'az', text: `🎯 القناص الفوري: ${r.direction} بثقة ${r.confluence}% · المدرسة: ${r.school}\nEntry ${fmt(r.entry)} | SL ${fmt(r.sl)}\nTP1 ${fmt(r.tp1)} · TP2 ${fmt(r.tp2)} · TP3 ${fmt(r.tp3)}` }]);
+      setBusy(false);
+      setPendingLevel(null);
+      return;
+    }
     let answer: string;
     let providerLabel = 'local';
     try {
@@ -531,7 +569,7 @@ export default function CopilotOrb() {
     setChatMessages((messages) => [...messages, { role: 'az', text: answer }]);
     setPendingLevel(null);
     setBusy(false);
-  }, [chatInput, chatImage, imagePrompt, chartContext, runScan, symbol, frame, byok, cfAccountId, proxyEndpoint, isAdmin, liveSignal, pendingLevel]);
+  }, [chatInput, chatImage, imagePrompt, chartContext, runScan, runWebSearch, symbol, frame, byok, cfAccountId, proxyEndpoint, isAdmin, liveSignal, pendingLevel]);
 
   const riskAmount = balance * Math.max(0, riskPct) / 100;
   const slDistancePct = card ? Math.abs(card.entry - card.sl) / Math.max(card.entry, 1) * 100 : 1.2;
@@ -664,34 +702,9 @@ export default function CopilotOrb() {
             <strong translate="no">AZ AI Chat · محرك الذكاء</strong>
             <span className="az-provider-status" data-provider-live="true">{providerStatus.startsWith('local') ? 'وضع محلي' : providerStatus}</span>
             <button type="button" data-copilot-minimize="true" aria-label={minimized ? 'توسيع الشات' : 'تصغير الشات'} onClick={() => setMinimized((v) => !v)}>{minimized ? '⤢' : '−'}</button>
+            <button type="button" data-copilot-providers-gear="true" aria-label="مصادر الذكاء" title="مصادر الذكاء" onClick={() => setTool('providers')}>🔌</button>
             <button type="button" onClick={() => setOpen(false)} aria-label="close">✕</button>
           </div>
-          <div className="copilot-tool-grid">
-            {TOOLS.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                data-copilot-tool={item.id}
-                className={tool === item.id ? 'copilot-tool copilot-tool-on' : 'copilot-tool'}
-                onClick={() => setTool(item.id)}
-              >
-                <span aria-hidden="true">{item.icon}</span>
-                <small>{item.label}</small>
-              </button>
-            ))}
-            {isAdmin && (
-              <button
-                type="button"
-                data-copilot-tool="admin"
-                className={tool === 'admin' ? 'copilot-tool copilot-tool-on' : 'copilot-tool'}
-                onClick={() => setTool('admin')}
-              >
-                <span aria-hidden="true">🔐</span>
-                <small>Vault</small>
-              </button>
-            )}
-          </div>
-
           <div className="copilot-body" data-copilot-panel={tool}>
             {tool === 'chat' && (
               <>
