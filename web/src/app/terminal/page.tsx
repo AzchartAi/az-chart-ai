@@ -264,7 +264,12 @@ export default function Page() {
     // GPL layer when the user had planet lines on.
     if (storedCfg.showPlanetLines) setLayers((c) => ({ ...c, gpl: true }));
     setSmcCfg(readStored<SmcConfig>('ghannamo-smc-v1', DEFAULT_SMC));
-    setGannCfg(migrateGannConfig(readStored<Partial<GannConfig>>('ghannamo-gann-v2', {})));
+    // Session-only activations: settings/pivots/params persist, but drawings
+    // start OFF each load until the user enables them in this session.
+    setGannCfg((prev) => {
+      const migrated = migrateGannConfig(readStored<Partial<GannConfig>>('ghannamo-gann-v2', {}));
+      return { ...migrated, showFan: false, showSq9: false, showMacd: false, showRsi: false };
+    });
     const storedAdvanced = readStored<Partial<AdvancedConfig>>('ghannamo-advanced-v1', {});
     setAdvanced({
       elliott: {
@@ -277,7 +282,17 @@ export default function Page() {
       liquidity: migrateLiquidityConfig(storedAdvanced.liquidity ?? DEFAULT_LIQUIDITY),
       ai: migrateAiConfig(storedAdvanced.ai ?? DEFAULT_AI_CONFIG),
     });
-    setOrderFlow(migrateOrderFlowConfig(readStored<OrderFlowConfig>('ghannamo-orderflow-v1', DEFAULT_ORDER_FLOW)));
+    setOrderFlow((prev) => {
+      const migrated = migrateOrderFlowConfig(readStored<OrderFlowConfig>('ghannamo-orderflow-v1', DEFAULT_ORDER_FLOW));
+      return {
+        ...migrated,
+        sniper: false,
+        profile: { ...migrated.profile, enabled: false },
+        delta: { ...migrated.delta, enabled: false },
+        sweep: { ...migrated.sweep, enabled: false },
+        replay: { enabled: false },
+      };
+    });
     setInstitutional(migrateInstitutionalConfig(readStored<InstitutionalConfig>('az-institutional-v1', DEFAULT_INSTITUTIONAL)));
     setLang((window.localStorage.getItem('ghannamo-lang-v1') as Lang) || 'ar');
     setToolbar(readStored<ToolbarVisibility>('ghannamo-toolbar-v1', DEFAULT_VISIBILITY));

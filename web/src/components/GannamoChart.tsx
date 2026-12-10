@@ -1291,7 +1291,7 @@ export default function GannamoChart({
       }
     }
 
-    if (layers.gpl) {
+    if (layers.gpl && gannCfg.showSq9) {
       const sq9Badges = new Map<string, BadgeItem>();
       const solarSeen = new Set<string>();
       const anchorTs = gannCfg.sq9SolarEnabled && gannCfg.sq9SolarDate
