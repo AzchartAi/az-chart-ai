@@ -8,6 +8,9 @@ interface Props {
   onToggle: (id: SchoolId) => void;
   onToggleAll: () => void;
   onLongPress?: (id: SchoolId) => void;
+  /** Per-school future button (path + targets in that school's style). */
+  futureVis?: Partial<Record<string, boolean>>;
+  onToggleFuture?: (school: SchoolId) => void;
   /** Planets/astro chip (part of the Gann school family, not a selectable school). */
   astroOn?: boolean;
   onToggleAstro?: () => void;
@@ -20,7 +23,7 @@ interface Props {
  * Tap a school once to show it, again to hide it. The AI FUSION button shows
  * every school at once, or clears them all when something is already shown.
  */
-export default function SchoolSelector({ active, onToggle, onToggleAll, onLongPress, astroOn = false, onToggleAstro, onOpenAstroSettings, t }: Props) {
+export default function SchoolSelector({ active, onToggle, onToggleAll, onLongPress, futureVis, onToggleFuture, astroOn = false, onToggleAstro, onOpenAstroSettings, t }: Props) {
   const longTimerRef = useRef<number | null>(null);
   const longFiredRef = useRef(false);
   const astroTimerRef = useRef<number | null>(null);
@@ -64,7 +67,7 @@ export default function SchoolSelector({ active, onToggle, onToggleAll, onLongPr
       {SCHOOLS.filter((school) => school.id !== 'omni').map((school, schoolIndex) => {
         const selected = active.includes(school.id);
         return (
-          <span key={school.id} className="contents">
+          <span key={school.id} className="relative inline-flex shrink-0">
           <button
             key={school.id}
             type="button"
@@ -87,6 +90,20 @@ export default function SchoolSelector({ active, onToggle, onToggleAll, onLongPr
             <span className="ml-1" translate="no">{school.icon}</span>
             <span translate="no">{school.short}</span>
           </button>
+          {onToggleFuture && (
+            <button
+              type="button"
+              data-school-future={school.id}
+              aria-pressed={Boolean(futureVis?.[school.id])}
+              aria-label={`${school.short} future`}
+              title={`${school.short} future + targets`}
+              onClick={(e) => { e.stopPropagation(); onToggleFuture(school.id); }}
+              onPointerDown={(e) => e.stopPropagation()}
+              className={`absolute -top-1.5 -end-1.5 z-10 grid h-4 w-4 place-items-center rounded-full border text-[8px] leading-none ${futureVis?.[school.id] ? 'border-gold bg-gold text-ink' : 'border-line bg-panel text-slate-400'}`}
+            >
+              ◈
+            </button>
+          )}
           {schoolIndex === 0 && onToggleAstro && (
             <button
               type="button"

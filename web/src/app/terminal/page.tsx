@@ -1285,6 +1285,8 @@ export default function Page() {
                 onToggle={applySchool}
                 onToggleAll={applyAllSchools}
                 onLongPress={openFamilySettings}
+                futureVis={schoolTargetVis}
+                onToggleFuture={(school) => toggleSchoolTarget(school)}
                 astroOn={layers.gpl && cfg.showPlanetLines}
                 onToggleAstro={() => toggleControl('gplLines')}
                 onOpenAstroSettings={() => openSettingsFor('gplLines')}
@@ -1419,8 +1421,6 @@ export default function Page() {
                     onCustomize={() => setCustomizeOpen(true)}
                     onAutoDraw={runAi}
                     t={t}
-                    schoolTargetVis={schoolTargetVis}
-                    onToggleSchoolTarget={toggleSchoolTarget}
                   />
                   {schoolPlan && <SchoolPerformanceCard plan={schoolPlan} onJump={onJumpSchoolSetup} />}
                 </div>

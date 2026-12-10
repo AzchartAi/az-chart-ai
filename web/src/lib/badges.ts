@@ -17,6 +17,7 @@ export interface BadgeOptions {
   rowHeight?: number;
   minGapPx?: number;
   maxVisible?: number;
+  pillH?: number;
   /** Optional display-only transform. Canonical item.text is never modified. */
   display?: (text: string) => string;
 }
@@ -108,7 +109,7 @@ export function placeBadges(ctx: CanvasRenderingContext2D, items: BadgeItem[], o
     const shown = opts.display ? opts.display(item.text) : item.text;
     const textWidth = ctx.measureText(shown).width;
     const pillW = Math.ceil(textWidth) + 18;
-    const pillH = 16;
+    const pillH = opts.pillH ?? 16;
     const edgeX = Math.max(4, opts.width - opts.axisWidth - 10 - pillW);
     let x = edgeX;
     const inlineX = item.x;

@@ -1705,14 +1705,17 @@ export default function GannamoChart({
         const mid = (pattern.prz.low + pattern.prz.high) / 2;
         const dY = yOf(mid);
         if (dX != null && dY != null && inView(dX)) {
+          const histWin = forecastStats?.byPattern?.[`${pattern.name}|D`];
+          const winPct = histWin && histWin.n >= 15 ? histWin.hitRate : forecastStats?.overall?.D?.hitRate;
+          const weakPattern = pattern.tier === 'C' || pattern.score < 50;
           badges.push({
             id: `harmonic-${pattern.id}`,
-            text: `${pattern.direction === 'bull' ? '▲' : '▼'} ${pattern.name} مطابقة ${Math.round(pattern.score)}% (${pattern.passCount}/${pattern.checkCount} · ${pattern.tier}) · PRZ $${fmt(mid, unit)}`,
-            color: pattern.direction === 'bull' ? '#34d399' : '#fb7185',
+            text: `${pattern.direction === 'bull' ? '▲' : '▼'} ${pattern.name} مطابقة ${Math.round(pattern.score)}% (${pattern.passCount}/${pattern.checkCount} · ${pattern.tier})${winPct != null ? ` · نجاح ${Math.round(winPct)}%` : ''}${weakPattern ? ' · ضعيف' : ''} · PRZ $${fmt(mid, unit)}`,
+            color: weakPattern ? '#94a3b8' : pattern.direction === 'bull' ? '#34d399' : '#fb7185',
             y: dY,
             x: dX,
             anchor: 'center',
-            priority: 14,
+            priority: weakPattern ? 8 : 14,
             info: {
               source: `${pattern.name} PRZ`,
               price: mid,
@@ -2306,7 +2309,7 @@ export default function GannamoChart({
           const y = yOf(row.value);
           if (y == null) return;
           const x = originX < chartRight * 0.55
-            ? chartRight - 72
+            ? originX + (chartRight - originX) * 0.16 * (index + 1)
             : Math.min(chartRight - 8, originX + barWidth * (2 + index * 3));
           ctx.save();
           ctx.setLineDash([6, 4]);
@@ -2334,7 +2337,7 @@ export default function GannamoChart({
           });
         });
         const placedFuture = placeBadges(ctx, futureBadges, {
-          width: w, height: h, axisWidth, minGapPx: 18, maxVisible: 8, display: arabicDisplayLabel,
+          width: w, height: h, axisWidth, minGapPx: 14, maxVisible: 8, display: arabicDisplayLabel, font: '9px Tahoma, Arial', pillH: 13,
         });
         schoolFuturePills = placedFuture.length;
 
@@ -2362,6 +2365,7 @@ export default function GannamoChart({
 
     // Per-school extra targets (◎ toggles): each enabled school draws its own
     // future setup (filtered TP1-TP3) so all-on never stacks unfiltered pills.
+    root?.setAttribute('data-school-target-extras', String(schoolTargetExtras.length));
     if (schoolTargetExtras.length) {
       const chartRight = Math.max(40, w - axisWidth);
       const lastIndex = bars.length - 1;
@@ -2390,7 +2394,7 @@ export default function GannamoChart({
         entries.forEach((row, index) => {
           const y = yOf(row.value);
           if (y == null) return;
-          const x = originX < chartRight * 0.55 ? chartRight - 72 : Math.min(chartRight - 8, originX + barWidth * (2 + index * 3));
+          const x = originX < chartRight * 0.55 ? originX + (chartRight - originX) * 0.16 * (index + 1) : Math.min(chartRight - 8, originX + barWidth * (2 + index * 3));
           pathPts.push({ x, y });
           ctx.save();
           ctx.setLineDash([6, 4]);
@@ -2432,7 +2436,7 @@ export default function GannamoChart({
         }
       }
       if (extraBadges.length) {
-        const placedExtras = placeBadges(ctx, extraBadges, { width: w, height: h, axisWidth, minGapPx: 18, maxVisible: 12, display: arabicDisplayLabel });
+        const placedExtras = placeBadges(ctx, extraBadges, { width: w, height: h, axisWidth, minGapPx: 14, maxVisible: 12, display: arabicDisplayLabel, font: '9px Tahoma, Arial', pillH: 13 });
         ctx.font = '11px Tahoma, Arial';
         for (const item of placedExtras) {
           const pillW = Math.ceil(ctx.measureText(item.text).width) + 18;
