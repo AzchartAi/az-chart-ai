@@ -17,7 +17,7 @@ const result = {};
 result.title = await page.title();
 result.notranslate = await page.locator('html').getAttribute('translate');
 const bodyText = await page.locator('body').innerText();
-result.hasArabicNav = bodyText.includes('فلك');
+result.hasArabicNav = bodyText.includes('بيع');
 result.forbiddenText = ['Institutional rules', 'OFF = visible', '60fps', 'اضغط رسم ذكي', 'Charting Library requires', 'native drawing tools'].filter((s) => bodyText.includes(s));
 result.tvProGone = !bodyText.includes('📈') && !bodyText.includes('🔒');
 
@@ -82,6 +82,9 @@ result.cleanBootBadges = result.badges === 0 && badgeTexts.length === 0;
 result.badgeExactPrices = badgeTexts.every((text) => /\$[\d,]+\.\d{2}$/.test(text));
 
 // Activating one SMC layer must surface only the latest 3 signal badges on exact candles.
+// Unified zones: the strategies sheet is floating (closed by default) on all sizes.
+await page.locator('[data-deck-btn="strategies"]').first().click();
+await page.waitForTimeout(800);
 await page.locator('[data-strategy-dock] button[data-control="structure"]').click();
 await page.waitForTimeout(350);
 const activeBadgeTexts = JSON.parse(await chartRoot.getAttribute('data-badge-texts') || '[]');
@@ -91,6 +94,8 @@ result.signalBadgeCap = result.signalBadgesVisible <= 3;
 result.activeBadgeExactPrices = activeBadgeTexts.length > 0 && activeBadgeTexts.every((text) => /\$[\d,]+\.\d{2}$/.test(text));
 await page.locator('[data-strategy-dock] button[data-control="structure"]').click();
 await page.waitForTimeout(250);
+await page.locator('[data-sheet-close="true"]').click().catch(() => {});
+await page.waitForTimeout(400);
 
 // Line Inspector: click a planetary price line.
 // Toggling dock layers scrolls the deck into view; return to the chart first.
@@ -118,6 +123,9 @@ const zoomAfter = Number(await chartRoot.getAttribute('data-visible-from') || 0)
 result.zoomButtonWorks = Math.abs(zoomAfter - zoomBefore) > 1;
 
 // Pill body toggles the layer in place; gear opens the exact settings section
+// Unified zones: bottom dock content mounts only while its sheet is open.
+await page.locator('[data-deck-btn="strategies"]').first().click();
+await page.waitForTimeout(800);
 result.strategyPills = await page.locator('[data-strategy-dock] button[data-control]').count();
 result.pillGears = await page.locator('[data-strategy-dock] button[data-settings]').count();
 result.pillCloseButtons = await page.locator('#chart-canvas button[aria-label^="إغلاق ·"]').count();
@@ -140,6 +148,8 @@ await page.locator('[role="dialog"] button:has-text("إغلاق ✕")').click();
 result.pillAfterClose = await gplPill.getAttribute('aria-pressed');
 await gplPill.click();
 result.pillRestored = await gplPill.getAttribute('aria-pressed');
+await page.locator('[data-sheet-close="true"]').click().catch(() => {});
+await page.waitForTimeout(400);
 
 // Tool button toggles layer; gear opens settings + GPL modes are independent
 const headerGpl = page.locator('header button[aria-label="خطوط الكواكب"]').first();
@@ -313,7 +323,7 @@ await page.locator('[data-more-panel="true"] button:has-text("تغيير الل�
 result.englishNav = (await page.locator('body').innerText()).includes('Chart');
 await page.locator('header button[aria-label="More"]').click();
 await page.locator('[data-more-panel="true"] button:has-text("Switch language")').click();
-result.arabicRestored = (await page.locator('body').innerText()).includes('فلك');
+result.arabicRestored = (await page.locator('body').innerText()).includes('بيع');
 
 await page.setViewportSize({ width: 390, height: 844 });
 await page.waitForTimeout(1200);

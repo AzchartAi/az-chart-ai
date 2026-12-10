@@ -2886,7 +2886,7 @@ body { background: var(--obsidian); }
 .mobile-home-frame { position: relative; }
 .sheet-close-bar { position: sticky; top: 8px; z-index: 60; display: flex; justify-content: flex-end; height: 0; pointer-events: none; }
 .sheet-close-btn { position: relative; transform: translateY(-18px); pointer-events: auto; width: 34px; height: 34px; border-radius: 999px; border: 1px solid rgba(245,192,66,.55); background: rgba(8,10,16,.92); color: #FDE68A; font-size: 13px; font-weight: 900; display: grid; place-items: center; box-shadow: 0 4px 14px rgba(0,0,0,.5); cursor: pointer; }
-@media (min-width: 768px) { .sheet-close-btn { display: none; } }
+/* sheet close stays visible at every size: sheets float everywhere now */
 @media (max-width: 767px) {
   [data-split-pane="top"] { height: calc(100dvh - var(--bottom-dock-height, 148px) - 44px) !important; }
   [data-split-divider] { display: none !important; }
@@ -2973,4 +2973,43 @@ body { background: var(--obsidian); }
   .obsidian-terminal.sheet-closed [data-split-pane="bottom"] { display: none !important; }
   .obsidian-terminal .mobile-home-frame > div:not(.sheet-close-bar) { display: none !important; }
   .obsidian-terminal .mobile-home-frame > div.block { display: block !important; }
+}
+
+/* ---------- Unified rigid zones on every screen (Proposal 1) ---------- */
+.obsidian-terminal [data-split-divider] { display: none !important; }
+.obsidian-terminal.sheet-closed [data-split-pane="bottom"] { display: none !important; }
+.obsidian-terminal:not(.sheet-closed) [data-split-pane="bottom"] {
+  position: fixed !important;
+  left: 8px !important;
+  right: 8px !important;
+  bottom: calc(var(--bottom-dock-height, 148px) + 6px) !important;
+  top: auto !important;
+  height: auto !important;
+  min-height: 0 !important;
+  max-height: min(56dvh, calc(100dvh - var(--bottom-dock-height, 148px) - 150px)) !important;
+  overflow-y: auto !important;
+  -webkit-overflow-scrolling: touch !important;
+  overscroll-behavior: contain !important;
+  z-index: 38 !important;
+  border-radius: 16px !important;
+  background: rgba(11,15,26,.88) !important;
+  backdrop-filter: blur(10px) !important;
+  -webkit-backdrop-filter: blur(10px) !important;
+}
+@media (min-width: 768px) {
+  .obsidian-terminal [data-split-pane="top"] { height: calc(100dvh - var(--bottom-dock-height, 148px)) !important; }
+  .obsidian-terminal .mobile-home-frame > div:not(.sheet-close-bar) { display: none !important; }
+  .obsidian-terminal .mobile-home-frame > div.block { display: block !important; }
+}
+@media (min-width: 1100px) {
+  .obsidian-terminal:not(.sheet-closed) [data-split-pane="bottom"] {
+    left: 50% !important;
+    right: auto !important;
+    transform: translateX(-50%);
+    width: min(760px, calc(100vw - 24px));
+  }
+  [data-mobile-deck="true"] > div {
+    max-width: 1100px;
+    margin-inline: auto !important;
+  }
 }

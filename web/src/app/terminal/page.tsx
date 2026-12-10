@@ -1051,6 +1051,12 @@ export default function Page() {
       : (lang === 'en' ? 'All schools shown' : 'تم إظهار كل المدارس'));
     setActiveTab('chart');
   }, [selectedSchools, applySchoolUnion, lang]);
+  const toggleFusionSheet = useCallback(() => {
+    if (dockTab === 'trade') { setDockTab('none'); return; }
+    if (!selectedSchools.includes('omni')) applyAllSchools();
+    setDockTab('trade');
+    setActiveTab('chart');
+  }, [dockTab, selectedSchools, applyAllSchools]);
 
   const onJumpSchoolSetup = useCallback((setup: SchoolSetup) => {
     const price = setup.entry > 0 ? setup.entry : (livePrice || currentMeta?.last || 1);
@@ -1316,6 +1322,8 @@ export default function Page() {
                 onLongPress={openFamilySettings}
                 futureVis={schoolTargetVis}
                 onToggleFuture={(school) => toggleSchoolTarget(school)}
+                fusionActive={selectedSchools.includes('omni')}
+                onToggleFusion={toggleFusionSheet}
                 t={t}
               />
               <div className="no-scrollbar flex gap-1.5 overflow-x-auto px-1 pb-1.5 md:hidden" data-quick-tools="true" dir="ltr">
@@ -1674,7 +1682,7 @@ export default function Page() {
 
       {activeTab === 'chart' && (() => {
         const deck = (
-          <div className="pointer-events-none fixed inset-x-0 bottom-0 z-40 md:hidden" data-mobile-deck="true" data-wheel-dock="true" dir="ltr">
+          <div className="pointer-events-none fixed inset-x-0 bottom-0 z-40" data-mobile-deck="true" data-wheel-dock="true" dir="ltr">
             <div className="mobile-deck-square pointer-events-auto mx-2 mb-1 rounded-2xl border border-gold/35 bg-panel/95 p-2 shadow-2xl backdrop-blur">
               <div className="flex items-center gap-2">
                 <WheelPicker symbol={symbol} frame={frame} meta={meta} onSymbol={setSymbol} onFrame={setFrame} />
@@ -1709,9 +1717,12 @@ export default function Page() {
                     ['strategies', '⚙', t('nav.strategies'), 54],
                     ['analysis', '✦', t('nav.analysis'), 126],
                     ['lists', '★', t('nav.watchlists'), 198],
+                    ['fusion', '✦', t('fusion.chip'), 270],
                   ] as const).map(([id, icon, label, angle]) => {
                     const rad = (angle * Math.PI) / 180;
-                    const active = id === 'trade' ? (dockTab === 'none' || dockTab === 'trade') : id === dockTab;
+                    const active = id === 'fusion'
+                      ? dockTab === 'trade' && selectedSchools.includes('omni')
+                      : id === 'trade' ? (dockTab === 'none' || dockTab === 'trade') : id === dockTab;
                     return (
                       <button
                         key={id}
@@ -1728,6 +1739,9 @@ export default function Page() {
                             setDockTab('none');
                             window.scrollTo(0, 0);
                             window.location.assign('/app-next/?from=chart');
+                          }
+                          else if (id === 'fusion') {
+                            toggleFusionSheet();
                           }
                           else if (id === 'trade') {
                             setDockTab('none');
