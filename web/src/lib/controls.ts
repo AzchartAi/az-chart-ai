@@ -1,11 +1,13 @@
-export const CONTROL_IDS = ['gplLines','smc','gann','solarTiming','sniper','profile','delta','sweep','replay','structure','orderBlocks','fvg','equal','strength','elliott','harmonic','liquidity','manipulation','aiComplete','ai','smt','powerOfThree','unicorn'] as const;
+export const CONTROL_IDS = ['gplLines','smc','fan','gann','solarTiming','indicators','sniper','profile','delta','sweep','replay','structure','orderBlocks','fvg','equal','strength','elliott','harmonic','liquidity','manipulation','aiComplete','ai','smt','powerOfThree','unicorn'] as const;
 export type ControlId = typeof CONTROL_IDS[number];
-export type SettingsModal = 'gpl' | 'smc' | 'gann' | 'flow' | 'advanced' | 'ai' | 'institutional';
+export type SettingsModal = 'gpl' | 'smc' | 'gann' | 'flow' | 'advanced' | 'ai' | 'institutional' | 'indicators';
 export interface SettingsTarget { modal: SettingsModal; section: string }
 export const CONTROL_SETTINGS: Record<ControlId, SettingsTarget> = {
   gplLines: { modal: 'gpl', section: 'gpl-modes' },
   smc: { modal: 'smc', section: 'smc-structure' },
   gann: { modal: 'gann', section: 'gann-sq9' },
+  fan: { modal: 'gann', section: 'gann-fan' },
+  indicators: { modal: 'indicators', section: 'indicators' },
   solarTiming: { modal: 'gann', section: 'gann-sq9' },
   sniper: { modal: 'flow', section: 'flow-profile' },
   profile: { modal: 'flow', section: 'flow-profile' },
@@ -28,7 +30,7 @@ export const CONTROL_SETTINGS: Record<ControlId, SettingsTarget> = {
   unicorn: { modal: 'institutional', section: 'unicorn-zones' },
 };
 export const CONTROL_LABELS: Record<ControlId, string> = {
-  gplLines:'tool.gpl', smc:'tool.smc', gann:'tool.gann', solarTiming:'tool.solar',
+  gplLines:'tool.gpl', smc:'tool.smc', gann:'tool.gann', fan:'tool.fan', solarTiming:'tool.solar', indicators:'settings.indicators',
   sniper:'tool.sniper', profile:'tool.profile', delta:'tool.delta', sweep:'tool.sweep', replay:'tool.replay',
   structure:'pill.structure', orderBlocks:'pill.orderBlocks', fvg:'pill.fvg', equal:'pill.equal', strength:'pill.strength',
   elliott:'tool.elliott', harmonic:'tool.harmonic', liquidity:'tool.liquidity', manipulation:'tool.manipulation',
@@ -36,7 +38,7 @@ export const CONTROL_LABELS: Record<ControlId, string> = {
   smt:'institution.smtShort', powerOfThree:'institution.powerOfThreeShort', unicorn:'institution.unicornShort',
 };
 export const CONTROL_GLYPHS: Record<ControlId, string> = {
-  gplLines:'🪐', smc:'📊', gann:'📐', solarTiming:'☉', sniper:'🎯', profile:'📊', delta:'⚖️', sweep:'⚡', replay:'⏪',
+  gplLines:'🪐', smc:'📊', gann:'📐', fan:'✧', solarTiming:'☉', indicators:'∿', sniper:'🎯', profile:'📊', delta:'⚖️', sweep:'⚡', replay:'⏪',
   structure:'⌁', orderBlocks:'▣', fvg:'◇', equal:'═', strength:'⇅',
   elliott:'🌊', harmonic:'🌀', liquidity:'💧', manipulation:'🚨', aiComplete:'🤖', ai:'🧠',
   smt:'🔀', powerOfThree:'🕒', unicorn:'🦄',

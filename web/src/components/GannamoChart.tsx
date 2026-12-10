@@ -569,6 +569,78 @@ export default function GannamoChart({
       }
     }
     if (!nearest) {
+      // Expanded hit-tests: setup levels, SQ9 levels, SMC zones, liquidity
+      // pools — nearest wins over the candle fallback below.
+      const touchInfo = (price: number) => {
+        const tol = Math.max(price * 0.002, unit * 0.5);
+        let count = 0; let lastT = '';
+        for (const b of cleanBars) {
+          if (b.h >= price - tol && b.l <= price + tol) { count++; lastT = String(b.t || '').slice(0, 10); }
+        }
+        return count ? ` · Touches ×${count} (last ${lastT})` : '';
+      };
+      const levelHit = (() => {
+        type Cand = { price: number; source: string; detail: string; dist: number };
+        let best: Cand | null = null;
+        const consider = (price: number, source: string, detail: string) => {
+          if (!Number.isFinite(price) || price <= 0) return;
+          const ly = candle.priceToCoordinate(price);
+          if (ly == null) return;
+          const dist = Math.abs(ly - y);
+          if (dist <= 18 && (!best || dist < best.dist)) best = { price, source, detail, dist };
+        };
+        const fut = schoolPlan?.futureSetup;
+        if (fut) {
+          consider(fut.entry, `${schoolPlan?.label || ''} Entry`, `${fut.direction} · Entry $${fmt(fut.entry, unit)} · SL $${fmt(fut.sl, unit)}${touchInfo(fut.entry)}`);
+          consider(fut.sl, `${schoolPlan?.label || ''} SL`, `${fut.direction} · SL $${fmt(fut.sl, unit)} · Entry $${fmt(fut.entry, unit)}${touchInfo(fut.sl)}`);
+          for (const t of (fut.targets?.length ? fut.targets : [{ label: 'TP1', price: fut.tp1 }, { label: 'TP2', price: fut.tp2 }, { label: 'TP3', price: fut.tp3 }])) {
+            consider(t.price, `${schoolPlan?.label || ''} ${t.label}`, `${fut.direction} · ${t.label} $${fmt(t.price, unit)}${touchInfo(t.price)}`);
+          }
+        }
+        for (const piv of renderSq9Pivots) {
+          for (const lv of sq9Levels(piv.price, gannCfg)) {
+            consider(lv.price, `SQ9 ${lv.degree}°`, `Square of 9 · $${fmt(lv.price, unit)}${touchInfo(lv.price)}`);
+          }
+        }
+        for (const pool of liquidityData.pools || []) {
+          consider(pool.price, pool.side === 'BSL' ? 'BSL Pool' : 'SSL Pool', `Liquidity pool $${fmt(pool.price, unit)}${touchInfo(pool.price)}`);
+        }
+        for (const lvl of liquidityData.ironclad || []) {
+          consider(lvl.price, lvl.type === 'SUPPORT' ? 'Support' : 'Resistance', `${lvl.type} $${fmt(lvl.price, unit)}${touchInfo(lvl.price)}`);
+        }
+        // SMC zones: point inside the rect wins outright.
+        const zoneHit = (top: number, bottom: number, x1: number | null, x2: number | null) => {
+          if (x1 == null || x2 == null || y < Math.min(top, bottom) || y > Math.max(top, bottom) || x < Math.min(x1, x2) || x > Math.max(x1, x2)) return false;
+          return true;
+        };
+        for (const ob of smc.orderBlocks || []) {
+          const zy1 = candle.priceToCoordinate(ob.top); const zy2 = candle.priceToCoordinate(ob.bottom);
+          const zx1 = (() => { try { return chartRef.current?.timeScale().timeToCoordinate(chartTime(bars[ob.startIndex], frame) as any); } catch { return null; } })();
+          const zx2 = (() => { try { return chartRef.current?.timeScale().timeToCoordinate(chartTime(bars[ob.endIndex], frame) as any); } catch { return null; } })();
+          if (zy1 != null && zy2 != null && zoneHit(zy1, zy2, zx1, zx2)) {
+            const mid = (ob.top + ob.bottom) / 2;
+            return { price: mid, source: ob.type === 'demand' ? 'Demand Order Block' : 'Supply Order Block', detail: `SMC zone $${fmt(ob.top, unit)} – $${fmt(ob.bottom, unit)} · ${ob.mitigated ? 'mitigated' : 'fresh'}${touchInfo(mid)}`, dist: 0 } as Cand;
+          }
+        }
+        for (const g of smc.fvgs || []) {
+          const zy1 = candle.priceToCoordinate(g.top); const zy2 = candle.priceToCoordinate(g.bottom);
+          const zx1 = (() => { try { return chartRef.current?.timeScale().timeToCoordinate(chartTime(bars[g.startIndex], frame) as any); } catch { return null; } })();
+          const zx2 = (() => { try { return chartRef.current?.timeScale().timeToCoordinate(chartTime(bars[g.endIndex], frame) as any); } catch { return null; } })();
+          if (zy1 != null && zy2 != null && zoneHit(zy1, zy2, zx1, zx2)) {
+            const mid = (g.top + g.bottom) / 2;
+            return { price: mid, source: 'FVG', detail: `Fair Value Gap $${fmt(g.top, unit)} – $${fmt(g.bottom, unit)}${g.filled ? ' · filled' : ''}${touchInfo(mid)}`, dist: 0 } as Cand;
+          }
+        }
+        return best;
+      })();
+      if (levelHit) {
+        setInspector({
+          badge: { source: levelHit.source, price: levelHit.price, time: last?.t || '', detail: levelHit.detail },
+          distance: last?.c ? ((levelHit.price - last.c) / last.c * 100) : 0,
+          anchor: { x, y },
+        });
+        return;
+      }
       // Any tap anywhere opens details for that exact place (candle OHLC +
       // nearest level distance), so crowded charts stay tappable.
       try {
@@ -587,7 +659,12 @@ export default function GannamoChart({
               const d = Math.abs(ly - y);
               if (d < bestDist) { bestDist = d; bestLine = line; }
             }
-            if (bestLine) nearestTxt = ` · Nearest ${bestLine.name} ${bestLine.aspect} $${fmt(bestLine.price, unit)} (${((bestLine.price - bar.c) / bar.c * 100).toFixed(2)}%)`;
+            if (bestLine) {
+              const tol = Math.max(bestLine.price * 0.002, unit * 0.5);
+              let tc = 0; let lt = '';
+              for (const b of cleanBars) { if (b.h >= bestLine.price - tol && b.l <= bestLine.price + tol) { tc++; lt = String(b.t || '').slice(0, 10); } }
+              nearestTxt = ` · Nearest ${bestLine.name} ${bestLine.aspect} $${fmt(bestLine.price, unit)} (${((bestLine.price - bar.c) / bar.c * 100).toFixed(2)}%)${tc ? ` · Touches ×${tc} (last ${lt})` : ''}`;
+            }
             setInspector({
               badge: {
                 source: `${symbol} ${frame}`,
@@ -615,7 +692,7 @@ export default function GannamoChart({
     const equation = `${lon.toFixed(2)}° ${sign} (${lon.toFixed(2)}°) + ${cyclesUsed}×360° = ${(lon + cyclesUsed * 360).toFixed(2)}° × $${unit} = $${priceText}`;
     const distance = last?.c ? ((line.price - last.c) / last.c * 100) : 0;
     setInspector({ line, sign, degInSign, lon, span, equation, distance, anchor: { x, y } });
-  }, [aspectLines, unit, last?.c, last?.t]);
+  }, [aspectLines, unit, last?.c, last?.t, bars, cleanBars, frame, symbol, schoolPlan, smc, liquidityData, renderSq9Pivots, gannCfg]);
   clickInspectorRef.current = inspectAt;
 
   useEffect(() => {
@@ -2125,9 +2202,10 @@ export default function GannamoChart({
       ctx.moveTo(0, top + 0.5);
       ctx.lineTo(w, top + 0.5);
       ctx.stroke();
-      const start = Math.max(0, from);
+      let start = Math.max(0, from);
       if (pane === 'rsi') {
-        const end = Math.min(to, bars.length - 1, rsiSeries.length - 1);
+        let end = Math.min(to, bars.length - 1, rsiSeries.length - 1);
+        if (end < start) { end = rsiSeries.length - 1; start = Math.max(0, end - 499); }
         const stride = Math.max(1, Math.ceil(Math.max(1, end - start + 1) / 500));
         const yForRsi = (v: number) => top + indPaneH - 6 - (Math.max(0, Math.min(100, v)) / 100) * (indPaneH - 12);
         ctx.setLineDash([4, 4]);
@@ -2153,7 +2231,8 @@ export default function GannamoChart({
         ctx.textAlign = 'left';
         ctx.fillText(`RSI ${gannCfg.rsiPeriod}`, 8, top + 12);
       } else {
-        const end = Math.min(to, bars.length - 1, macd.histogram.length - 1);
+        let end = Math.min(to, bars.length - 1, macd.histogram.length - 1);
+        if (end < start) { end = macd.histogram.length - 1; start = Math.max(0, end - 499); }
         const stride = Math.max(1, Math.ceil(Math.max(1, end - start + 1) / 500));
         let maxAbs = 0;
         for (let i = start; i <= end; i += stride) {
@@ -2229,7 +2308,7 @@ export default function GannamoChart({
           }
           return best;
         };
-        const buckets = new Map<number, { count: number; x: number; y: number; latest: (typeof schoolPlan.pastSetups)[number]; latestIdx: number }>();
+        const buckets = new Map<number, { count: number; x: number; y: number; latest: (typeof schoolPlan.pastSetups)[number]; latestIdx: number; setups: Array<{ idx: number; setup: (typeof schoolPlan.pastSetups)[number] }> }>();
         for (const setup of schoolPlan.pastSetups || []) {
           if (setup.targetsHit <= 0) continue;
           const idx = setup.anchorTime > 0
@@ -2251,8 +2330,8 @@ export default function GannamoChart({
           ctx.restore();
           const key = Math.floor(x / 56);
           const bucket = buckets.get(key);
-          if (bucket) { bucket.count += 1; bucket.latest = setup; bucket.latestIdx = idx; }
-          else buckets.set(key, { count: 1, x, y, latest: setup, latestIdx: idx });
+          if (bucket) { bucket.count += 1; bucket.latest = setup; bucket.latestIdx = idx; bucket.setups.push({ idx, setup }); }
+          else buckets.set(key, { count: 1, x, y, latest: setup, latestIdx: idx, setups: [{ idx, setup }] });
           schoolPastHits++;
         }
         buckets.forEach((bucket, key) => {
@@ -2272,7 +2351,7 @@ export default function GannamoChart({
               source: lt.label,
               price: lt.entry,
               time: cleanBars[bucket.latestIdx]?.t || '',
-              detail: `${bucket.count} achieved trade(s) here · ${lt.direction} · Entry $${fmt(lt.entry, unit)} · SL $${fmt(lt.sl, unit)} · Targets ${ltTargets.map((t) => `$${fmt(t.price, unit)}`).join(' / ') || '—'} · Hit TP${Math.max(1, lt.targetsHit)} · R ${lt.rMultiple.toFixed(2)}`,
+              detail: `${bucket.count} achieved trade(s) here · ${lt.direction} · Entry $${fmt(lt.entry, unit)} · SL $${fmt(lt.sl, unit)} · Targets ${ltTargets.map((t) => `$${fmt(t.price, unit)}`).join(' / ') || '—'} · Hit TP${Math.max(1, lt.targetsHit)} · R ${lt.rMultiple.toFixed(2)} · Trades: ${bucket.setups.slice(-5).map((e) => `${String(cleanBars[e.idx]?.t || '').slice(0, 10)} $${fmt(e.setup.entry, unit)} TP${Math.max(1, e.setup.targetsHit)}`).join(' · ')}`,
             },
           });
         });
@@ -2337,7 +2416,7 @@ export default function GannamoChart({
           });
         });
         const placedFuture = placeBadges(ctx, futureBadges, {
-          width: w, height: h, axisWidth, minGapPx: 14, maxVisible: 8, display: arabicDisplayLabel, font: '9px Tahoma, Arial', pillH: 13,
+          width: w, height: h, axisWidth, minGapPx: 16, maxVisible: 8, display: arabicDisplayLabel, font: '10px Tahoma, Arial', pillH: 15,
         });
         schoolFuturePills = placedFuture.length;
 
@@ -2436,7 +2515,7 @@ export default function GannamoChart({
         }
       }
       if (extraBadges.length) {
-        const placedExtras = placeBadges(ctx, extraBadges, { width: w, height: h, axisWidth, minGapPx: 14, maxVisible: 12, display: arabicDisplayLabel, font: '9px Tahoma, Arial', pillH: 13 });
+        const placedExtras = placeBadges(ctx, extraBadges, { width: w, height: h, axisWidth, minGapPx: 16, maxVisible: 12, display: arabicDisplayLabel, font: '10px Tahoma, Arial', pillH: 15 });
         ctx.font = '11px Tahoma, Arial';
         for (const item of placedExtras) {
           const pillW = Math.ceil(ctx.measureText(item.text).width) + 18;
@@ -2926,7 +3005,7 @@ export default function GannamoChart({
         <div
           dir="ltr"
           data-inspector="true"
-          className="chart-setup-card absolute z-30 w-64 rounded-xl border border-gold/40 bg-panel/95 p-3 text-[10px] shadow-2xl"
+          className="chart-setup-card absolute z-30 max-h-[62%] w-64 overflow-y-auto rounded-xl border border-gold/40 bg-panel/95 p-3 text-[10px] shadow-2xl"
           style={(() => {
             const anchorPt = (inspector as { anchor?: { x: number; y: number } }).anchor;
             if (!anchorPt) return { right: 40, top: 64 };

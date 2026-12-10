@@ -13,8 +13,8 @@ interface Props {
   settingsBadges?: Partial<Record<ControlId, string>>;
 }
 
-const QUICK: ControlId[] = ['sniper'];
-const GANN: ControlId[] = ['gplLines', 'gann'];
+const QUICK: ControlId[] = ['sniper', 'indicators'];
+const GANN: ControlId[] = ['gplLines', 'fan', 'gann', 'solarTiming'];
 const SMC: ControlId[] = ['structure', 'orderBlocks', 'fvg', 'equal', 'strength'];
 const FLOW: ControlId[] = ['profile', 'delta', 'sweep', 'replay'];
 const ADVANCED: ControlId[] = ['elliott', 'harmonic', 'liquidity', 'manipulation', 'aiComplete', 'ai'];
@@ -24,7 +24,7 @@ const GEAR_CLASS = 'flex h-11 min-h-11 w-11 min-w-11 shrink-0 items-center justi
 
 /** Professional identity glyphs for the settings gear badges. */
 const SETTING_GLYPHS: Partial<Record<ControlId, string>> = {
-  gplLines: '◎', gann: '✧', solarTiming: '☉', sniper: '⌖',
+  gplLines: '◎', fan: '◢', gann: '✧', solarTiming: '☉', sniper: '⌖', indicators: '∿',
   profile: '◉', delta: 'Δ', sweep: '≋', replay: '↺',
   elliott: '∿', harmonic: '◇', liquidity: '◈', manipulation: '⚠',
   aiComplete: '✦', ai: '✧', smt: '⇄', powerOfThree: '◭', unicorn: '✵',

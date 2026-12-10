@@ -217,12 +217,6 @@ result.sq9SolarPills = await page.locator('[role="dialog"] [data-group="sq9-sola
 result.sq9Hint = (await page.locator('[role="dialog"]').innerText()).includes('الخطوط الأساسية صلبة');
 result.sq9TableButton = await page.locator('[role="dialog"] [data-group="sq9-table"] button[aria-expanded]').count();
 result.showSq9AfterOpen = await chartRoot.getAttribute('data-show-sq9');
-result.macdToggle = await page.locator('[role="dialog"] [data-group="macd"] button[aria-pressed]').count();
-await page.locator('[role="dialog"] [data-group="macd"] button[aria-pressed]').click();
-await page.waitForFunction(() => Number(document.querySelector('#chart-canvas > div')?.getAttribute('data-macd-bars') || 0) > 0, null, { timeout: 5000 });
-result.macdBars = Number(await chartRoot.getAttribute('data-macd-bars') || 0);
-await page.locator('[role="dialog"] [data-group="macd"] button[aria-pressed]').click();
-await page.waitForTimeout(250);
 
 // Auto-anchor major swing high + low on the visible chart
 await page.locator('[role="dialog"] [data-group="sq9-actions"] button:has-text("تحديد القمم والقيعان تلقائياً")').click();
@@ -353,6 +347,28 @@ await page.waitForSelector('[role="dialog"]');
 result.mobileGearFocus = await page.locator('[role="dialog"] [data-section="smc-fvg"]').count() === 1;
 await page.locator('[role="dialog"] button:has-text("إغلاق ✕")').click();
 
+// Indicators live in their own drawer now (decoupled from Gann/schools).
+// Normalize the visible range first (earlier pan/zoom steps can park it off-data).
+await page.locator('[data-sheet-close="true"]').click();
+await page.waitForTimeout(600);
+await page.locator('[data-zoom="all"]').click().catch(() => {});
+await page.waitForTimeout(1800);
+await page.locator('[data-deck-btn="strategies"]').first().click();
+await page.waitForTimeout(700);
+await mobileHub.locator('button[data-control="indicators"]').click();
+await page.waitForSelector('[role="dialog"] [data-group="macd"]');
+result.macdToggle = await page.locator('[role="dialog"] [data-group="macd"] button[aria-pressed]').count();
+for (let attempt = 0; attempt < 4; attempt++) {
+  await page.locator('[role="dialog"] [data-group="macd"] button[aria-pressed]').click();
+  await page.waitForTimeout(1200);
+  const panesNow = await chartRoot.getAttribute('data-indicator-panes');
+  if (panesNow && panesNow.includes('macd')) break;
+}
+await page.waitForFunction(() => Number(document.querySelector('#chart-canvas > div')?.getAttribute('data-macd-bars') || 0) > 0, null, { timeout: 8000 });
+result.macdBars = Number(await chartRoot.getAttribute('data-macd-bars') || 0);
+await page.locator('[role="dialog"] button:has-text("إغلاق ✕")').click();
+await page.waitForTimeout(250);
+
 // Watchlist tab inside the same frame; selecting a coin switches back to chart
 await page.locator('[data-deck-btn="lists"]').click();
 await page.waitForTimeout(600);
@@ -455,7 +471,7 @@ const ok = !errors.length &&
   result.englishNav && result.arabicRestored &&
   result.mobileToolbarScrollable && result.bottomNavVisible &&
   result.chartWidthRatio >= 0.99 && result.chartViewportRatio >= 0.49 &&
-  result.mobileHubVisible && result.mobileHubSections === 7 && result.mobileHubControls === 21 && result.mobileHubGears === 21 && result.mobileHubNoSolar &&
+  result.mobileHubVisible && result.mobileHubSections === 7 && result.mobileHubControls === 24 && result.mobileHubGears === 24 &&
   result.mobileStructureBefore !== result.mobileStructureAfter && result.mobileGearFocus &&
   result.watchlistMarkets === 13 && result.symbolAfterSelect === 'sol' && result.backToChart &&
   result.solUnit === 0.1 && result.solCycleSpan === 36 && result.solActiveCycle === 1 && result.solCycle0 === 0 && result.solCycle1 > 0 && result.solCycle2 > 0 &&

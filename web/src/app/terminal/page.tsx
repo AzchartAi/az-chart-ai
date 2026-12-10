@@ -18,6 +18,7 @@ import { demoOrderPnl, useDemoAccount } from '@/lib/useDemoAccount';
 import YAxisCountdown from '@/components/YAxisCountdown';
 import GannamoChart, { type AiChartUpdate } from '@/components/GannamoChart';
 import GannSettingsDrawer, { type GannSection } from '@/components/GannSettingsDrawer';
+import IndicatorsDrawer from '@/components/IndicatorsDrawer';
 import GplDrawer from '@/components/GplDrawer';
 import InstitutionalSettingsDrawer, { DEFAULT_INSTITUTIONAL, migrateInstitutionalConfig, type InstitutionalConfig } from '@/components/InstitutionalSettingsDrawer';
 import SmcSettingsDrawer from '@/components/SmcSettingsDrawer';
@@ -119,6 +120,8 @@ function controlIsOn(id: ControlId, layers: StrategyLayers, gannCfg: GannConfig,
   if (id === 'gplLines') return layers.gpl;
   if (id === 'smc') return SMC_LAYERS.some((key) => layers[key]);
   if (id === 'gann') return gannCfg.showSq9 || gannCfg.sq9Pivots.length > 0 || gannCfg.fanPivots.length > 0 || gannCfg.showFan;
+  if (id === 'fan') return gannCfg.showFan || gannCfg.fanPivots.length > 0;
+  if (id === 'indicators') return gannCfg.showMacd || gannCfg.showRsi;
   if (id === 'solarTiming') return gannCfg.sq9SolarEnabled;
   if (id === 'sniper') return orderFlow.sniper;
   if (id === 'profile') return orderFlow.profile.enabled;
@@ -475,6 +478,8 @@ export default function Page() {
     smc: SMC_LAYERS.some((key) => layers[key]),
     gann: gannCfg.showSq9 || gannCfg.sq9Pivots.length > 0 || gannCfg.fanPivots.length > 0 || gannCfg.showFan,
     solarTiming: gannCfg.sq9SolarEnabled,
+    fan: gannCfg.showFan || gannCfg.fanPivots.length > 0,
+    indicators: gannCfg.showMacd || gannCfg.showRsi,
     sniper: orderFlow.sniper,
     profile: orderFlow.profile.enabled,
     delta: orderFlow.delta.enabled,
@@ -674,6 +679,14 @@ export default function Page() {
       setLayers((c) => SMC_LAYERS.some((k) => c[k])
         ? { ...c, ...Object.fromEntries(SMC_LAYERS.map((k) => [k, false])) } as StrategyLayers
         : { ...c, ...Object.fromEntries(SMC_LAYERS.map((k) => [k, true])) } as StrategyLayers);
+      return;
+    }
+    if (id === 'indicators') {
+      setModal('indicators');
+      return;
+    }
+    if (id === 'fan') {
+      setGannCfg((c) => ({ ...c, showFan: !c.showFan }));
       return;
     }
     if (id === 'gann') {
@@ -1299,6 +1312,7 @@ export default function Page() {
                   ['ai', '🧠', t('tool.ai'), Boolean(toolsActive.ai), () => openAi()],
                   ['autoscan', '🔍', lang === 'en' ? 'Auto-Scan' : 'الماسح الذكي', Boolean(autoScan), () => runAutoScanPro()],
                   ['fullscreen', '⛶', t('tool.fullscreen'), false, () => fullScreen()],
+                  ['indicators', '∿', t('settings.indicators'), (gannCfg.showMacd || gannCfg.showRsi), () => toggleControl('indicators')],
                   ['customize', '⚙', t('customize.title'), false, () => setCustomizeOpen(true)],
                 ] as const).map(([id, glyph, label, pressed, onClick]) => (
                   <button
@@ -1494,7 +1508,7 @@ export default function Page() {
           className="fixed inset-x-2 bottom-[calc(var(--bottom-dock-height,148px)+8px)] z-[65] md:left-auto md:right-4 md:w-[380px]"
           data-demo-order-sheet="true"
         >
-          <div className="relative rounded-2xl border border-gold/40 bg-[#0B0F1A] p-3 shadow-2xl">
+          <div className="relative rounded-2xl border border-gold/40 bg-[rgba(11,15,26,.88)] backdrop-blur-md p-3 shadow-2xl">
             <button
               type="button"
               aria-label={lang === 'en' ? 'Close order details' : 'إغلاق تفاصيل الصفقة'}
@@ -1544,7 +1558,7 @@ export default function Page() {
           className="fixed inset-x-2 bottom-[calc(var(--bottom-dock-height,148px)+8px)] z-[80] max-h-[62dvh] overflow-y-auto md:left-auto md:right-4 md:w-[380px]"
           data-demo-modify-sheet="true"
         >
-          <div className="relative rounded-2xl border border-gold/40 bg-[#0B0F1A] p-3 shadow-2xl">
+          <div className="relative rounded-2xl border border-gold/40 bg-[rgba(11,15,26,.88)] backdrop-blur-md p-3 shadow-2xl">
             <button
               type="button"
               aria-label={lang === 'en' ? 'Close modify' : 'إغلاق التعديل'}
@@ -1600,7 +1614,7 @@ export default function Page() {
           className="fixed inset-x-2 bottom-[calc(var(--bottom-dock-height,148px)+8px)] z-[70] max-h-[54dvh] overflow-y-auto md:left-auto md:right-4 md:w-[380px]"
           data-demo-manage-window="true"
         >
-          <div className="relative rounded-2xl border border-gold/40 bg-[#0B0F1A] p-2 shadow-2xl">
+          <div className="relative rounded-2xl border border-gold/40 bg-[rgba(11,15,26,.88)] backdrop-blur-md p-2 shadow-2xl">
             <button
               type="button"
               data-demo-manage-close="true"
@@ -1749,6 +1763,7 @@ export default function Page() {
         focus={focus?.modal === 'gpl' ? { section: focus.section, seq: focus.seq } : undefined} />
       <SmcSettingsDrawer open={modal === 'smc'} onClose={closeModal} onBack={settingsFromHub ? settingsBack : undefined} cfg={smcCfg} onChange={setSmcCfg} t={t}
         focus={focus?.modal === 'smc' ? { section: focus.section, seq: focus.seq } : undefined} />
+      <IndicatorsDrawer open={modal === 'indicators'} onClose={closeModal} cfg={gannCfg} onChange={setGannCfg} t={t} />
       <GannSettingsDrawer open={modal === 'gann'} onClose={closeModal} onBack={settingsFromHub ? settingsBack : undefined} cfg={gannCfg} pivot={pivot} section={gannSection} onChange={setGannCfg} onAddPivot={beginGannPicker} onAutoAnchor={autoAnchor} t={t}
         focus={focus?.modal === 'gann' ? { section: focus.section, seq: focus.seq } : undefined} />
       <OrderFlowSettingsDrawer
