@@ -58,8 +58,8 @@ export default function SettingsDrawer({ open, onClose, title, subtitle, t, chil
   return createPortal(
     <div className="fixed inset-0 z-[80] flex justify-end" role="dialog" data-drawer-root="true" aria-modal="true" aria-label={title}>
       <button className="absolute inset-0 bg-black/70 backdrop-blur-sm" aria-label={t('common.close')} onClick={onClose} />
-      <aside ref={asideRef} className="relative z-10 h-full w-full max-w-[460px] overflow-y-auto border-l border-line bg-[rgba(11,15,26,.5)] backdrop-blur-[18px] text-slate-100 shadow-2xl">
-        <header className="sticky top-0 z-10 flex items-center justify-between border-b border-line bg-[rgba(11,15,26,.5)] px-4 py-3 backdrop-blur-[18px]">
+      <aside ref={asideRef} className="relative z-10 h-full w-full max-w-[460px] overflow-y-auto border-l border-line bg-[rgba(71,85,105,.38)] backdrop-blur-[22px] text-slate-100 shadow-2xl">
+        <header className="sticky top-0 z-10 flex items-center justify-between border-b border-line bg-[rgba(71,85,105,.38)] px-4 py-3 backdrop-blur-[22px]">
           <div>
             <h2 className="text-sm font-bold text-gold">{title}</h2>
             {subtitle && <p className="text-[10px] text-slate-500">{subtitle}</p>}
@@ -86,7 +86,7 @@ export default function SettingsDrawer({ open, onClose, title, subtitle, t, chil
 
 export function Group({ title, children, dataKey, section }: { title: string; children: React.ReactNode; dataKey?: string; section?: string }) {
   return (
-    <div className="rounded-xl border border-line bg-card/25 p-3" data-group={dataKey} data-section={section}>
+    <div className="rounded-xl border border-[rgba(255,255,255,.14)] bg-[rgba(255,255,255,.05)] p-3" data-group={dataKey} data-section={section}>
       <h3 className="mb-2 text-[11px] font-bold text-slate-300">{title}</h3>
       {children}
     </div>

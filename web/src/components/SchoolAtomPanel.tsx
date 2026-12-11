@@ -28,7 +28,7 @@ export default function SchoolAtomPanel({ title, rows, onClose, closeLabel }: Pr
   return (
     <div
       data-school-atom-panel="true"
-      className="fixed inset-x-2 top-[196px] z-40 max-h-[52dvh] overflow-y-auto rounded-2xl border border-gold/35 bg-[rgba(11,15,26,.5)] p-3 shadow-2xl backdrop-blur-[18px] md:left-4 md:right-auto md:top-[210px] md:w-[400px]"
+      className="fixed inset-x-2 top-[196px] z-40 max-h-[52dvh] overflow-y-auto rounded-2xl border border-gold/35 bg-[rgba(71,85,105,.38)] p-3 shadow-2xl backdrop-blur-[22px] md:left-4 md:right-auto md:top-[210px] md:w-[400px]"
     >
       <div className="mb-2 flex items-center justify-between">
         <strong className="text-[12px] font-black text-gold">{title}</strong>

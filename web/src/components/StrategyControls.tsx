@@ -22,7 +22,7 @@ const HARMONICS: ControlId[] = ['harmonic'];
 const QUANT: ControlId[] = ['ai'];
 const INSTITUTIONAL: ControlId[] = ['smt', 'powerOfThree', 'unicorn'];
 
-const GEAR_CLASS = 'flex h-11 min-h-11 w-11 min-w-11 shrink-0 items-center justify-center rounded-lg border border-line bg-[rgba(255,255,255,.05)] text-[10px] text-slate-400 hover:border-gold hover:text-gold';
+const GEAR_CLASS = 'flex h-11 min-h-11 w-11 min-w-11 shrink-0 items-center justify-center rounded-lg border border-[rgba(255,255,255,.16)] bg-[rgba(255,255,255,.09)] text-[10px] text-slate-400 hover:border-gold hover:text-gold';
 
 /** Professional identity glyphs for the settings gear badges. */
 const SETTING_GLYPHS: Partial<Record<ControlId, string>> = {
@@ -47,7 +47,7 @@ export default function StrategyControls({
           aria-label={label}
           aria-pressed={isActive}
           onClick={() => onToggle(id)}
-          className={`flex flex-1 items-center gap-1 rounded-lg border px-2 text-[10px] transition ${compact ? 'min-h-11 px-1.5 text-[9px]' : 'min-h-11 px-2 text-[11px]'} ${isActive ? 'border-gold/60 bg-gold/10 text-gold shadow-[0_0_10px_rgba(240,185,48,.25)]' : 'border-line bg-[rgba(255,255,255,.04)] text-slate-500 hover:border-gold/60 hover:text-slate-300'}`}
+          className={`flex flex-1 items-center gap-1 rounded-lg border px-2 text-[10px] transition ${compact ? 'min-h-11 px-1.5 text-[9px]' : 'min-h-11 px-2 text-[11px]'} ${isActive ? 'border-gold/60 bg-gold/10 text-gold shadow-[0_0_10px_rgba(240,185,48,.25)]' : 'border-[rgba(255,255,255,.16)] bg-[rgba(255,255,255,.07)] text-slate-500 hover:border-gold/60 hover:text-slate-300'}`}
         >
           <span translate="no">{CONTROL_GLYPHS[id]}</span>
           <span>{label}</span>
@@ -104,7 +104,7 @@ export default function StrategyControls({
       <footer data-section="hub-footer" className="grid grid-cols-2 gap-1">
         <button
           onClick={onCustomize}
-          className="flex min-h-9 items-center gap-1 rounded-lg border border-line bg-[rgba(255,255,255,.04)] px-2 text-[10px] text-slate-300 hover:border-gold hover:text-gold"
+          className="flex min-h-9 items-center gap-1 rounded-lg border border-[rgba(255,255,255,.16)] bg-[rgba(255,255,255,.07)] px-2 text-[10px] text-slate-300 hover:border-gold hover:text-gold"
         >
           <span translate="no">...</span><span>{t('customize.title')}</span>
         </button>

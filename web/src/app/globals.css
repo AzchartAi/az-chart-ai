@@ -2,7 +2,7 @@
 @tailwind components;
 @tailwind utilities;
 
-:root { color-scheme: dark; --glass-bg: rgba(11,15,26,.5); --glass-blur: blur(18px) saturate(1.3); }
+:root { color-scheme: dark; --glass-bg: rgba(71,85,105,.38); --glass-blur: blur(22px) saturate(1.6) brightness(1.25); }
 html, body { background: #070a16; }
 body { margin: 0; font-family: Tahoma, Arial, sans-serif; }
 .no-scrollbar::-webkit-scrollbar { display: none; }
@@ -783,7 +783,7 @@ canvas { display: block; }
   border-radius: 16px;
   background:
     radial-gradient(120% 80% at 100% 0%, rgba(245, 158, 11, .12), transparent 62%),
-    linear-gradient(165deg, rgba(16, 20, 30, .55) 0%, rgba(6, 8, 13, .55) 100%);
+    linear-gradient(165deg, rgba(71, 85, 105, .42) 0%, rgba(30, 41, 59, .48) 100%);
   -webkit-backdrop-filter: blur(16px);
   backdrop-filter: var(--glass-blur);
   box-shadow:
@@ -1409,7 +1409,7 @@ canvas { display: block; }
 .mobile-home-frame {
   border: 1px solid rgba(245, 158, 11, .35);
   border-radius: 16px;
-  background: rgba(11, 15, 26, .5);
+  background: var(--glass-bg);
   -webkit-backdrop-filter: blur(18px);
   backdrop-filter: var(--glass-blur);
   box-shadow: 0 -8px 30px rgba(0, 0, 0, .45);
@@ -2668,8 +2668,8 @@ button[data-settings] em[data-settings-badge] {
 /* ---------- Phase 2: obsidian glass system, ambient art, rim-lit actives ---------- */
 :root {
   --obsidian: #050508;
-  --glass-bg: rgba(15, 18, 28, .65);
-  --glass-border: rgba(255, 255, 255, .08);
+  /* --glass-bg / --glass-blur defined once at the top (:root line 5) — do not redefine here */
+  --glass-border: rgba(255, 255, 255, .14);
   --rim-blue: #0066FF;
   --rim-gold: #FFB300;
 }
@@ -2681,8 +2681,8 @@ body { background: var(--obsidian); }
   border: 1px solid var(--glass-border);
 }
 .copilot-hub {
-  background: rgba(10, 12, 18, .5);
-  -webkit-backdrop-filter: blur(18px) saturate(1.3);
+  background: var(--glass-bg);
+  -webkit-backdrop-filter: blur(22px) saturate(1.6) brightness(1.25);
   backdrop-filter: var(--glass-blur);
   border: 1px solid var(--glass-border);
 }
@@ -2914,7 +2914,7 @@ body { background: var(--obsidian); }
 /* ---------- Fixed zones: chart size never changes when sheets open ---------- */
 .mobile-home-frame { position: relative; }
 .sheet-close-bar { position: sticky; top: 8px; z-index: 60; display: flex; justify-content: flex-end; height: 0; pointer-events: none; }
-.sheet-close-btn { position: relative; transform: translateY(-18px); pointer-events: auto; width: 34px; height: 34px; border-radius: 999px; border: 1px solid rgba(245,192,66,.55); background: rgba(8,10,16,.5); -webkit-backdrop-filter: blur(18px); backdrop-filter: var(--glass-blur); color: #FDE68A; font-size: 13px; font-weight: 900; display: grid; place-items: center; box-shadow: 0 4px 14px rgba(0,0,0,.5); cursor: pointer; }
+.sheet-close-btn { position: relative; transform: translateY(-18px); pointer-events: auto; width: 34px; height: 34px; border-radius: 999px; border: 1px solid rgba(245,192,66,.55); background: var(--glass-bg); -webkit-backdrop-filter: blur(22px) saturate(1.6) brightness(1.25); backdrop-filter: var(--glass-blur); color: #FDE68A; font-size: 13px; font-weight: 900; display: grid; place-items: center; box-shadow: 0 4px 14px rgba(0,0,0,.5); cursor: pointer; }
 /* sheet close stays visible at every size: sheets float everywhere now */
 @media (max-width: 767px) {
   [data-split-pane="top"] { height: calc(100dvh - var(--bottom-dock-height, 148px) - 44px) !important; }
@@ -2924,11 +2924,11 @@ body { background: var(--obsidian); }
 
 /* Glass floating sheets: unified 50% everywhere (single source of truth) */
 @media (max-width: 767px) {
-  [data-split-pane="bottom"] { background: rgba(11,15,26,.5) !important; -webkit-backdrop-filter: blur(18px) saturate(1.3) !important; backdrop-filter: var(--glass-blur) !important; border: 1px solid rgba(245,192,66,.28); box-shadow: 0 -10px 34px rgba(0,0,0,.55); }
+  [data-split-pane="bottom"] { background: var(--glass-bg) !important; -webkit-backdrop-filter: blur(22px) saturate(1.6) brightness(1.25) !important; backdrop-filter: var(--glass-blur) !important; border: 1px solid rgba(245,192,66,.28); box-shadow: 0 -10px 34px rgba(0,0,0,.55); }
 }
 
 /* ---------- Demo position tags + raised fingerprint orb ---------- */
-.demo-position-tag { position: absolute; left: 46px; transform: translateY(-50%); z-index: 25; display: inline-flex; align-items: center; gap: 6px; padding: 3px 6px 3px 9px; border-radius: 999px; border: 1.5px solid; background: rgba(8,10,16,.55); -webkit-backdrop-filter: blur(12px); backdrop-filter: var(--glass-blur); font-size: 10px; font-weight: 800; pointer-events: auto; box-shadow: 0 4px 14px rgba(0,0,0,.5); }
+.demo-position-tag { position: absolute; left: 46px; transform: translateY(-50%); z-index: 25; display: inline-flex; align-items: center; gap: 6px; padding: 3px 6px 3px 9px; border-radius: 999px; border: 1.5px solid; background: rgba(30,41,59,.55); -webkit-backdrop-filter: blur(12px); backdrop-filter: var(--glass-blur); font-size: 10px; font-weight: 800; pointer-events: auto; box-shadow: 0 4px 14px rgba(0,0,0,.5); }
 .demo-position-tag button { width: 20px; height: 20px; border-radius: 999px; border: 1px solid rgba(148,163,184,.4); background: transparent; color: inherit; font-size: 10px; line-height: 1; cursor: pointer; display: grid; place-items: center; }
 @media (max-width: 767px) {
   .obsidian-terminal .copilot-orb { bottom: calc(var(--bottom-dock-height, 148px) - 31px) !important; z-index: 45 !important; }
@@ -2945,7 +2945,7 @@ body { background: var(--obsidian); }
 }
 
 /* ---------- AI hub glass + minimized peek ---------- */
-.copilot-hub { background: rgba(10,12,18,.5) !important; -webkit-backdrop-filter: blur(18px) saturate(1.3) !important; backdrop-filter: var(--glass-blur) !important; }
+.copilot-hub { background: var(--glass-bg) !important; -webkit-backdrop-filter: blur(22px) saturate(1.6) brightness(1.25) !important; backdrop-filter: var(--glass-blur) !important; }
 .copilot-minimized { max-height: 64px !important; overflow: hidden !important; }
 .copilot-minimized .copilot-tool-grid, .copilot-minimized .copilot-body { display: none !important; }
 
@@ -2996,7 +2996,7 @@ body { background: var(--obsidian); }
     height: auto !important; min-height: 0 !important;
     max-height: min(56dvh, calc(100dvh - var(--bottom-dock-height, 148px) - 150px)) !important;
     overflow-y: auto !important; z-index: 38 !important; border-radius: 16px !important;
-    background: rgba(11,15,26,.5) !important; -webkit-backdrop-filter: blur(18px) saturate(1.3) !important; backdrop-filter: var(--glass-blur) !important;
+    background: var(--glass-bg) !important; -webkit-backdrop-filter: blur(22px) saturate(1.6) brightness(1.25) !important; backdrop-filter: var(--glass-blur) !important;
   }
   .obsidian-terminal.sheet-closed [data-split-pane="bottom"] { display: none !important; }
   .obsidian-terminal .mobile-home-frame > div:not(.sheet-close-bar) { display: none !important; }
@@ -3020,8 +3020,8 @@ body { background: var(--obsidian); }
   overscroll-behavior: contain !important;
   z-index: 38 !important;
   border-radius: 16px !important;
-  background: rgba(11,15,26,.5) !important;
-  -webkit-backdrop-filter: blur(18px) saturate(1.3) !important;
+  background: var(--glass-bg) !important;
+  -webkit-backdrop-filter: blur(22px) saturate(1.6) brightness(1.25) !important;
   backdrop-filter: var(--glass-blur) !important;
 }
 @media (min-width: 768px) {
