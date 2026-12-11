@@ -280,7 +280,7 @@ export default function AiAnalysisDrawer({
             <span>{t('ai.scanned')}: <b className="text-gold" data-ai-scanned={scanned}>{scanned}</b></span>
             <span>{t('ai.analogs')}: <b className="text-gold" data-ai-analogs={analogs}>{analogs}</b></span>
           </div>
-          <div className="flex flex-wrap items-center gap-2 rounded-lg border border-line bg-card/60 p-2 text-[9px] text-slate-400" data-ai-stage-summary>
+          <div className="flex flex-wrap items-center gap-2 rounded-lg border border-line bg-card/25 p-2 text-[9px] text-slate-400" data-ai-stage-summary>
             <span className="text-slate-200" translate="no">
               {t('analysis.stage1')}:
               <b className="mx-1 text-gold" data-ai-stage1-count={independentCount}>{independentCount}</b>
@@ -300,7 +300,7 @@ export default function AiAnalysisDrawer({
             </span>
           </div>
           {(trendDirection !== undefined || (astroEvents && astroEvents.length > 0)) && (
-            <div className="flex flex-wrap items-center gap-2 rounded-lg border border-line bg-card/60 p-2" data-ai-market-strip="true">
+            <div className="flex flex-wrap items-center gap-2 rounded-lg border border-line bg-card/25 p-2" data-ai-market-strip="true">
               {trendDirection !== undefined && (
                 <span className="flex items-center gap-2 text-[9px] text-slate-400">
                   <span className="relative inline-block h-4 w-8 overflow-hidden rounded-t-full border border-line bg-ink align-middle">
@@ -343,7 +343,7 @@ export default function AiAnalysisDrawer({
                 step="0.05"
                 value={config.tolerancePct}
                 onChange={(event) => onConfig({ ...config, tolerancePct: Math.max(0.05, Math.min(3, Number(event.target.value) || DEFAULT_AI_CONFIG.tolerancePct)) })}
-                className="mt-1 w-full rounded-lg border border-line bg-card px-3 py-2 text-[11px] text-slate-100"
+                className="mt-1 w-full rounded-lg border border-line bg-[rgba(255,255,255,.06)] px-3 py-2 text-[11px] text-slate-100"
               />
             </label>
             <div className="mt-4 space-y-3" data-ai-filter-chain="true">
@@ -404,14 +404,14 @@ export default function AiAnalysisDrawer({
             <div className="flex flex-wrap items-center gap-1.5" data-ai-frame-stats="true" data-ai-frame-stats-scope={frameStatsSchools.length > 1 ? 'fusion' : (frameStatsSchools[0] ?? 'single')}>
               <span className="text-[9px] font-bold text-slate-400">{frameStatsTitle}:</span>
               {frameStatsRows.map((fs) => (
-                <span key={fs.frame} data-frame-stat={fs.frame} className="rounded-full border border-line bg-card/70 px-1.5 py-0.5 text-[9px] text-slate-300" translate="no">{fs.frame} · {fs.winRate}% · n={fs.setups}</span>
+                <span key={fs.frame} data-frame-stat={fs.frame} className="rounded-full border border-line bg-card/35 px-1.5 py-0.5 text-[9px] text-slate-300" translate="no">{fs.frame} · {fs.winRate}% · n={fs.setups}</span>
               ))}
             </div>
           )}
 
           <Group title={t('tool.ai')} dataKey="ai-results" section="ai-results">
             {visibleSetups.length === 0 ? (
-              <p data-ai-empty className="rounded-lg border border-line bg-card/60 p-3 text-[11px] text-slate-500">{t('ai.empty')}</p>
+              <p data-ai-empty className="rounded-lg border border-line bg-card/25 p-3 text-[11px] text-slate-500">{t('ai.empty')}</p>
             ) : (
               <div className="space-y-2">
                 {sortedSetups.map((setup, setupIdx) => {
@@ -443,7 +443,7 @@ export default function AiAnalysisDrawer({
                     data-symbol-key={setup.symbolKey ?? setup.symbol}
                     data-target-index={setup.targetIndex ?? 0}
                     data-trade-date={tradeDate?.value ?? ''}
-                    className="block w-full rounded-lg border border-line bg-card/70 p-3 text-right hover:border-gold"
+                    className="block w-full rounded-lg border border-line bg-card/35 p-3 text-right hover:border-gold"
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="text-[11px] font-bold text-gold">
@@ -520,7 +520,7 @@ export default function AiAnalysisDrawer({
                         data-scan-school={signal.school}
                         data-scan-range={signal.range ?? 'live'}
                         data-stage="independent"
-                        className="mb-1 block w-full rounded border border-line bg-card/50 px-2 py-1 text-right text-[9px] text-slate-300 hover:border-gold"
+                        className="mb-1 block w-full rounded border border-line bg-card/25 px-2 py-1 text-right text-[9px] text-slate-300 hover:border-gold"
                       >
                         <span className="font-semibold text-gold" translate="no">{schoolLabel(signal.school, t)} · {signal.probability}%</span>
                         <span className="mx-1 text-slate-500" translate="no">{signal.range} · {priceText(signal.price)}</span>

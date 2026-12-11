@@ -2906,7 +2906,7 @@ export default function GannamoChart({
             <span
               key={`${signal.id}-${index}`}
               data-institutional-chip={String(signal.module ?? '')}
-              className="rounded border border-gold/50 bg-panel/85 px-1.5 py-0.5 text-[9px] font-bold text-gold shadow-[0_0_8px_rgba(240,185,48,.2)]"
+              className="rounded border border-gold/50 bg-[rgba(11,15,26,.55)] px-1.5 py-0.5 text-[9px] font-bold text-gold shadow-[0_0_8px_rgba(240,185,48,.2)]"
             >
               {String(signal.moduleLabel ?? signal.title ?? signal.module ?? '')} · {signal.probability}%
             </span>
@@ -2941,7 +2941,7 @@ export default function GannamoChart({
                 type="button"
                 data-active-chip={chip.key}
                 onClick={chip.action}
-                className="pointer-events-auto flex items-center gap-1 rounded-full border border-gold/50 bg-panel/85 px-2 py-0.5 text-[9px] font-bold text-slate-200 backdrop-blur-sm"
+                className="pointer-events-auto flex items-center gap-1 rounded-full border border-gold/50 bg-[rgba(11,15,26,.55)] px-2 py-0.5 text-[9px] font-bold text-slate-200 backdrop-blur-sm"
               >
                 <span translate="no">{chip.label}</span>
                 <span aria-hidden="true" className="text-slate-400">✕</span>
@@ -2951,7 +2951,7 @@ export default function GannamoChart({
         );
       })()}
       {orderFlow.delta.enabled && orderFlow.delta.netDeltaBar && (
-        <div data-delta-bar="true" className="pointer-events-none absolute bottom-6 left-2 z-20 w-44 rounded-md border border-line bg-panel/90 p-1.5 text-[9px]" translate="no">
+        <div data-delta-bar="true" className="pointer-events-none absolute bottom-6 left-2 z-20 w-44 rounded-md border border-line bg-[rgba(11,15,26,.55)] p-1.5 text-[9px]" translate="no">
           <div className="mb-1 flex justify-between text-slate-400"><span>BUY {deltaData.buyPct.toFixed(0)}%</span><span>NET {deltaData.net >= 0 ? '+' : ''}{fmt(deltaData.net, unit)}</span><span>SELL {deltaData.sellPct.toFixed(0)}%</span></div>
           <div className="flex h-1.5 overflow-hidden rounded">
             <div className="bg-emerald-500" style={{ width: `${deltaData.buyPct}%` }} />
@@ -2964,7 +2964,7 @@ export default function GannamoChart({
           dir="ltr"
           data-flow-alert-toast="true"
           translate="no"
-          className="pointer-events-none absolute right-10 top-14 z-30 rounded-md border border-gold/60 bg-panel/95 px-2 py-1 text-[11px] font-bold text-gold shadow-lg"
+          className="pointer-events-none absolute right-10 top-14 z-30 rounded-md border border-gold/60 bg-[rgba(11,15,26,.55)] px-2 py-1 text-[11px] font-bold text-gold shadow-lg"
         >
           {flowAlert}
         </div>
@@ -2973,7 +2973,7 @@ export default function GannamoChart({
         <div
           dir="ltr"
           data-replay-bar="true"
-          className="absolute bottom-16 left-1/2 z-30 flex -translate-x-1/2 items-center gap-1 rounded-lg border border-line bg-panel/95 px-2 py-1.5 text-[10px] text-slate-200 shadow-xl"
+          className="absolute bottom-16 left-1/2 z-30 flex -translate-x-1/2 items-center gap-1 rounded-lg border border-line bg-[rgba(11,15,26,.55)] px-2 py-1.5 text-[10px] text-slate-200 shadow-xl"
         >
           <button
             type="button"
@@ -3026,7 +3026,7 @@ export default function GannamoChart({
         <div
           dir="ltr"
           data-inspector="true"
-          className="chart-setup-card absolute z-30 max-h-[62%] w-64 overflow-y-auto rounded-xl border border-gold/40 bg-[rgba(11,15,26,.6)] p-3 text-[10px] shadow-2xl backdrop-blur-md"
+          className="chart-setup-card absolute z-30 max-h-[62%] w-64 overflow-y-auto rounded-xl border border-gold/40 bg-[rgba(11,15,26,.5)] p-3 text-[10px] shadow-2xl backdrop-blur-[18px]"
           style={(() => {
             const anchorPt = (inspector as { anchor?: { x: number; y: number } }).anchor;
             if (!anchorPt) return { right: 40, top: 64 };
@@ -3113,7 +3113,7 @@ export default function GannamoChart({
           </button>
         </div>
       )}
-      <div className="pointer-events-none absolute bottom-2 left-2 z-20 rounded-md border border-line bg-panel/80 px-2 py-1 text-[10px] text-slate-400" translate="no">
+      <div className="pointer-events-none absolute bottom-2 left-2 z-20 rounded-md border border-line bg-[rgba(11,15,26,.55)] px-2 py-1 text-[10px] text-slate-400" translate="no">
         {status}
       </div>
       <div
@@ -3156,7 +3156,7 @@ export default function GannamoChart({
               requestAnimationFrame(() => drawRef.current());
             } catch { fitAllRef.current = false; /* keep current view */ }
           }}
-          className="flex h-8 min-w-8 items-center justify-center rounded-lg border border-line bg-panel/90 px-1 text-[8px] font-bold text-slate-200 hover:border-gold"
+          className="flex h-8 min-w-8 items-center justify-center rounded-lg border border-line bg-[rgba(11,15,26,.55)] px-1 text-[8px] font-bold text-slate-200 hover:border-gold"
           translate="no"
         >
           الكل
@@ -3168,7 +3168,7 @@ export default function GannamoChart({
           aria-label="Toggle achieved trades markers"
           title="الصفقات المحققة"
           onClick={() => setShowPastHits((value) => !value)}
-          className={`flex h-8 w-8 items-center justify-center rounded-lg border text-sm ${showPastHits ? 'border-emerald-500/60 bg-emerald-500/15 text-emerald-300' : 'border-line bg-panel/90 text-slate-500 hover:border-gold'}`}
+          className={`flex h-8 w-8 items-center justify-center rounded-lg border text-sm ${showPastHits ? 'border-emerald-500/60 bg-emerald-500/15 text-emerald-300' : 'border-line bg-[rgba(11,15,26,.55)] text-slate-500 hover:border-gold'}`}
         >
           ✓
         </button>
@@ -3177,7 +3177,7 @@ export default function GannamoChart({
           data-zoom="in"
           aria-label="Zoom in"
           onClick={() => zoom('in')}
-          className="flex h-8 w-8 items-center justify-center rounded-lg border border-line bg-panel/90 text-sm text-slate-200 hover:border-gold"
+          className="flex h-8 w-8 items-center justify-center rounded-lg border border-line bg-[rgba(11,15,26,.55)] text-sm text-slate-200 hover:border-gold"
         >
           +
         </button>
@@ -3186,7 +3186,7 @@ export default function GannamoChart({
           data-zoom="out"
           aria-label="Zoom out"
           onClick={() => zoom('out')}
-          className="flex h-8 w-8 items-center justify-center rounded-lg border border-line bg-panel/90 text-sm text-slate-200 hover:border-gold"
+          className="flex h-8 w-8 items-center justify-center rounded-lg border border-line bg-[rgba(11,15,26,.55)] text-sm text-slate-200 hover:border-gold"
         >
           −
         </button>

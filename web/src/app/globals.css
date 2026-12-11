@@ -2,7 +2,7 @@
 @tailwind components;
 @tailwind utilities;
 
-:root { color-scheme: dark; }
+:root { color-scheme: dark; --glass-bg: rgba(11,15,26,.5); --glass-blur: blur(18px) saturate(1.3); }
 html, body { background: #070a16; }
 body { margin: 0; font-family: Tahoma, Arial, sans-serif; }
 .no-scrollbar::-webkit-scrollbar { display: none; }
@@ -92,8 +92,8 @@ canvas { display: block; }
   background: linear-gradient(145deg, rgba(14, 18, 26, .92) 0%, rgba(7, 9, 13, .74) 100%);
   border: 1px solid rgba(245, 158, 11, .24);
   box-shadow: inset 0 1px 0 rgba(253, 230, 138, .1), 0 24px 60px rgba(7, 9, 13, .72);
-  backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: var(--glass-blur);
 }
 
 .tilt-card {
@@ -115,8 +115,8 @@ canvas { display: block; }
   z-index: 50;
   border-bottom: 1px solid rgba(245, 158, 11, .2);
   background: rgba(14, 18, 26, .78);
-  backdrop-filter: blur(22px);
   -webkit-backdrop-filter: blur(22px);
+  backdrop-filter: var(--glass-blur);
 }
 
 .obsidian-nav-inner {
@@ -662,8 +662,8 @@ canvas { display: block; }
   border-top-color: rgba(254, 240, 138, .7);
   border-radius: 16px;
   background: linear-gradient(180deg, rgba(14, 18, 26, .92) 0%, rgba(6, 8, 12, .86) 100%);
-  backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: var(--glass-blur);
   box-shadow: inset 0 1px 0 rgba(254, 240, 138, .45), 0 10px 25px rgba(0,0,0,.85);
   scrollbar-width: thin;
   scrollbar-color: rgba(245, 158, 11, .45) transparent;
@@ -784,8 +784,8 @@ canvas { display: block; }
   background:
     radial-gradient(120% 80% at 100% 0%, rgba(245, 158, 11, .12), transparent 62%),
     linear-gradient(165deg, rgba(16, 20, 30, .55) 0%, rgba(6, 8, 13, .55) 100%);
-  backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: var(--glass-blur);
   box-shadow:
     inset 0 1px 0 rgba(254, 240, 138, .38),
     inset 0 -2px 0 rgba(146, 64, 14, .55),
@@ -1410,8 +1410,8 @@ canvas { display: block; }
   border: 1px solid rgba(245, 158, 11, .35);
   border-radius: 16px;
   background: rgba(11, 15, 26, .5);
-  backdrop-filter: blur(18px);
   -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: var(--glass-blur);
   box-shadow: 0 -8px 30px rgba(0, 0, 0, .45);
   padding: 10px;
   margin-bottom: 6px;
@@ -2676,14 +2676,14 @@ button[data-settings] em[data-settings-badge] {
 body { background: var(--obsidian); }
 .glass-surface {
   background: var(--glass-bg);
-  backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: var(--glass-blur);
   border: 1px solid var(--glass-border);
 }
 .copilot-hub {
-  background: rgba(15, 18, 28, .82);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
+  background: rgba(10, 12, 18, .5);
+  -webkit-backdrop-filter: blur(18px) saturate(1.3);
+  backdrop-filter: var(--glass-blur);
   border: 1px solid var(--glass-border);
 }
 .mobile-deck-square {
@@ -2837,7 +2837,6 @@ body { background: var(--obsidian); }
 @media (max-width: 767px) {
   .mode-switch { display: none !important; }
 }
-.copilot-hub { background: #0B0F1A !important; opacity: 1 !important; }
 .az-chat-thumb { display: block; width: 100%; max-width: 190px; border-radius: 10px; margin-bottom: 6px; border: 1px solid rgba(245,192,66,.3); }
 .az-chat-preview { display: flex; align-items: center; gap: 8px; margin-top: 8px; padding: 6px; border-radius: 10px; border: 1px solid rgba(245,192,66,.35); background: rgba(245,192,66,.07); font-size: 9px; color: #FDE68A; }
 .az-chat-preview img { width: 56px; height: 38px; object-fit: cover; border-radius: 7px; }
@@ -2915,7 +2914,7 @@ body { background: var(--obsidian); }
 /* ---------- Fixed zones: chart size never changes when sheets open ---------- */
 .mobile-home-frame { position: relative; }
 .sheet-close-bar { position: sticky; top: 8px; z-index: 60; display: flex; justify-content: flex-end; height: 0; pointer-events: none; }
-.sheet-close-btn { position: relative; transform: translateY(-18px); pointer-events: auto; width: 34px; height: 34px; border-radius: 999px; border: 1px solid rgba(245,192,66,.55); background: rgba(8,10,16,.92); color: #FDE68A; font-size: 13px; font-weight: 900; display: grid; place-items: center; box-shadow: 0 4px 14px rgba(0,0,0,.5); cursor: pointer; }
+.sheet-close-btn { position: relative; transform: translateY(-18px); pointer-events: auto; width: 34px; height: 34px; border-radius: 999px; border: 1px solid rgba(245,192,66,.55); background: rgba(8,10,16,.5); -webkit-backdrop-filter: blur(18px); backdrop-filter: var(--glass-blur); color: #FDE68A; font-size: 13px; font-weight: 900; display: grid; place-items: center; box-shadow: 0 4px 14px rgba(0,0,0,.5); cursor: pointer; }
 /* sheet close stays visible at every size: sheets float everywhere now */
 @media (max-width: 767px) {
   [data-split-pane="top"] { height: calc(100dvh - var(--bottom-dock-height, 148px) - 44px) !important; }
@@ -2923,14 +2922,13 @@ body { background: var(--obsidian); }
   #chart-canvas { flex: 1 1 auto; min-height: 0; }
 }
 
-/* Solid floating sheets (no backdrop blur dependency) */
+/* Glass floating sheets: unified 50% everywhere (single source of truth) */
 @media (max-width: 767px) {
-  [data-split-pane="bottom"] { background: rgba(11,15,26,.88) !important; backdrop-filter: blur(10px) saturate(1.15) !important; -webkit-backdrop-filter: blur(10px) saturate(1.15) !important; border: 1px solid rgba(245,192,66,.28); box-shadow: 0 -10px 34px rgba(0,0,0,.55); }
-  .copilot-hub { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+  [data-split-pane="bottom"] { background: rgba(11,15,26,.5) !important; -webkit-backdrop-filter: blur(18px) saturate(1.3) !important; backdrop-filter: var(--glass-blur) !important; border: 1px solid rgba(245,192,66,.28); box-shadow: 0 -10px 34px rgba(0,0,0,.55); }
 }
 
 /* ---------- Demo position tags + raised fingerprint orb ---------- */
-.demo-position-tag { position: absolute; left: 46px; transform: translateY(-50%); z-index: 25; display: inline-flex; align-items: center; gap: 6px; padding: 3px 6px 3px 9px; border-radius: 999px; border: 1.5px solid; background: rgba(8,10,16,.92); font-size: 10px; font-weight: 800; pointer-events: auto; box-shadow: 0 4px 14px rgba(0,0,0,.5); }
+.demo-position-tag { position: absolute; left: 46px; transform: translateY(-50%); z-index: 25; display: inline-flex; align-items: center; gap: 6px; padding: 3px 6px 3px 9px; border-radius: 999px; border: 1.5px solid; background: rgba(8,10,16,.55); -webkit-backdrop-filter: blur(12px); backdrop-filter: var(--glass-blur); font-size: 10px; font-weight: 800; pointer-events: auto; box-shadow: 0 4px 14px rgba(0,0,0,.5); }
 .demo-position-tag button { width: 20px; height: 20px; border-radius: 999px; border: 1px solid rgba(148,163,184,.4); background: transparent; color: inherit; font-size: 10px; line-height: 1; cursor: pointer; display: grid; place-items: center; }
 @media (max-width: 767px) {
   .obsidian-terminal .copilot-orb { bottom: calc(var(--bottom-dock-height, 148px) - 31px) !important; z-index: 45 !important; }
@@ -2947,7 +2945,7 @@ body { background: var(--obsidian); }
 }
 
 /* ---------- AI hub glass + minimized peek ---------- */
-.copilot-hub { background: rgba(10,12,18,.55) !important; backdrop-filter: blur(18px) !important; -webkit-backdrop-filter: blur(18px) !important; }
+.copilot-hub { background: rgba(10,12,18,.5) !important; -webkit-backdrop-filter: blur(18px) saturate(1.3) !important; backdrop-filter: var(--glass-blur) !important; }
 .copilot-minimized { max-height: 64px !important; overflow: hidden !important; }
 .copilot-minimized .copilot-tool-grid, .copilot-minimized .copilot-body { display: none !important; }
 
@@ -2998,7 +2996,7 @@ body { background: var(--obsidian); }
     height: auto !important; min-height: 0 !important;
     max-height: min(56dvh, calc(100dvh - var(--bottom-dock-height, 148px) - 150px)) !important;
     overflow-y: auto !important; z-index: 38 !important; border-radius: 16px !important;
-    background: rgba(11,15,26,.88) !important; backdrop-filter: blur(10px) !important; -webkit-backdrop-filter: blur(10px) !important;
+    background: rgba(11,15,26,.5) !important; -webkit-backdrop-filter: blur(18px) saturate(1.3) !important; backdrop-filter: var(--glass-blur) !important;
   }
   .obsidian-terminal.sheet-closed [data-split-pane="bottom"] { display: none !important; }
   .obsidian-terminal .mobile-home-frame > div:not(.sheet-close-bar) { display: none !important; }
@@ -3023,8 +3021,8 @@ body { background: var(--obsidian); }
   z-index: 38 !important;
   border-radius: 16px !important;
   background: rgba(11,15,26,.5) !important;
-  backdrop-filter: blur(18px) saturate(1.3) !important;
-  -webkit-backdrop-filter: blur(10px) !important;
+  -webkit-backdrop-filter: blur(18px) saturate(1.3) !important;
+  backdrop-filter: var(--glass-blur) !important;
 }
 @media (min-width: 768px) {
   .obsidian-terminal [data-split-pane="top"] { height: calc(100dvh - var(--bottom-dock-height, 148px)) !important; }
