@@ -1870,6 +1870,34 @@ canvas { display: block; }
 }
 .ai-drawer-collapsed { padding: 0; }
 
+/* ---------- AI analyzer tabs: short labels, one scrollable row ---------- */
+.ai-tab-bar {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+.ai-tab-bar::-webkit-scrollbar { display: none; }
+.ai-tab {
+  flex: 0 0 auto;
+  white-space: nowrap;
+  min-height: 36px;
+  padding: 7px 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(148, 163, 184, .28);
+  background: rgba(255, 255, 255, .04);
+  color: #cbd5e1;
+  font-size: 11px;
+  font-weight: 700;
+}
+.ai-tab-on {
+  border-color: rgba(245, 158, 11, .75);
+  background: rgba(245, 158, 11, .14);
+  color: #fbbf24;
+}
+
 /* ---------- Simple ⇄ Advanced Pro switch ---------- */
 
 .mode-switch {

@@ -21,7 +21,7 @@ interface Props {
   status: string;
   focus?: string | { section: string; seq?: number };
   scan?: AutoScanResult | null;
-  frameStats?: Array<{ frame: string; setups: number; winRate: number; dominant: string }>;
+  frameStats?: Array<{ frame: string; setups: number; winRate: number; dominant: string; school?: string; schoolLabel?: string }>;
   trendDirection?: string;
   gaugeRotation?: number;
   astroEvents?: Array<{ pair: string; window: string }>;
@@ -43,8 +43,10 @@ const FRAME_ORDER = ['15m', '1H', '4H', '1D', '1W'] as const;
 
 const SCHOOL_LABEL_KEYS: Record<string, string> = {
   gann: 'tool.gann',
-  elliott: 'tool.elliott',
+  smc: 'tool.smc',
+  harmonics: 'tool.harmonic',
   harmonic: 'tool.harmonic',
+  elliott: 'tool.elliott',
   liquidity: 'tool.liquidity',
   manipulation: 'tool.manipulation',
   momentum: 'tool.liquidity',
@@ -120,8 +122,7 @@ export default function AiAnalysisDrawer({
   const effectiveScan = useMemo(() => scan ?? (market ? runAutoScan(market) : null), [scan, market]);
   const scanned = market?.scanned ?? 0;
   const analogs = market?.analogs?.length ?? 0;
-  const frameOptions = Array.from(new Set([...DEFAULT_AI_CONFIG.frames, ...config.frames]));
-  const classOptions = Array.from(new Set([...DEFAULT_AI_CONFIG.classes, ...config.classes]));
+  const normDisp = (value: unknown) => String(value ?? '').trim().toUpperCase().replace(/\s+/g, '');
   const fusedSetups = setups.filter((setup) => setup?.stage === 'fusion'
     || /^(auto-)?fusion-/.test(String(setup?.id ?? '')));
   const cardSetups = fusedSetups.length ? fusedSetups : setups;
@@ -130,18 +131,34 @@ export default function AiAnalysisDrawer({
   const fusionCount = effectiveScan?.stageSummary?.fusion ?? (effectiveScan?.signals ?? []).filter((signal) => signal?.stage === 'fusion').length;
   const stageFrames = effectiveScan?.stageSummary?.frames?.length ? effectiveScan.stageSummary.frames : FRAME_ORDER;
   const [aiTab, setAiTab] = useState<'past' | 'future' | 'omni'>('omni');
-  const [selectedSymbols, setSelectedSymbols] = useState<string[] | null>(null);
+  // Unified filter chain: type -> symbol -> frame (single-select each step,
+  // ALL by default). Results below re-filter instantly on every pick.
+  const [chainClass, setChainClass] = useState<string>('ALL');
+  const [chainSymbol, setChainSymbol] = useState<string>('ALL');
+  const [chainFrame, setChainFrame] = useState<string>('ALL');
   const symbolKeyOf = (row: any) => String(row?.symbolKey || row?.symbol || '').toUpperCase().replace(/(USDT|USD)$/, '');
   const CANONICAL_SYMBOLS = ['BTC', 'ETH', 'SOL', 'BNB', 'XRP', 'ADA', 'AVAX', 'LINK', 'DOT', 'GOLD', 'XAU', 'SILVER', 'XAG', 'US500', 'NAS100'];
   const presentSymbols = CANONICAL_SYMBOLS.filter((sym) =>
     setups.some((st) => symbolKeyOf(st) === sym) || independentSignals.some((sg) => symbolKeyOf(sg) === sym));
   const assetClassOf = (sym: string) => (sym === 'GOLD' || sym === 'XAU' || sym === 'SILVER' || sym === 'XAG' ? 'Gold/Metals' : sym === 'US500' || sym === 'NAS100' ? 'US Indices' : 'Crypto');
-  const toggleSymbolFilter = (sym: string) => {
-    setSelectedSymbols((prev) => {
-      const base = prev ?? presentSymbols;
-      const next = base.includes(sym) ? base.filter((x) => x !== sym) : [...base, sym];
-      return next.length === presentSymbols.length ? null : next;
-    });
+  const symbolsForClass = (cls: string) =>
+    presentSymbols.filter((sym) => cls === 'ALL' || assetClassOf(sym) === cls);
+  const pickChainClass = (cls: string) => {
+    setChainClass(cls);
+    setChainSymbol((prev) => (prev !== 'ALL' && cls !== 'ALL' && assetClassOf(prev) !== cls ? 'ALL' : prev));
+    onConfig({ ...config, classes: cls === 'ALL' ? [...DEFAULT_AI_CONFIG.classes] : [cls] });
+  };
+  const pickChainFrame = (frame: string) => {
+    setChainFrame(frame);
+    onConfig({ ...config, frames: frame === 'ALL' ? [...FRAME_ORDER] : [frame] });
+  };
+  const frameOfSetup = (setup: any) => normDisp(setup?.timeframe ?? displayFrame(setup?.frame));
+  const matchesChain = (row: any): boolean => {
+    const sym = symbolKeyOf(row);
+    if (chainClass !== 'ALL' && assetClassOf(sym) !== chainClass) return false;
+    if (chainSymbol !== 'ALL' && sym !== chainSymbol) return false;
+    if (chainFrame !== 'ALL' && frameOfSetup(row) !== normDisp(chainFrame)) return false;
+    return true;
   };
   const [collapsed, setCollapsed] = useState(false);
   const livePriceOf = (setup: any): number | undefined => {
@@ -161,7 +178,7 @@ export default function AiAnalysisDrawer({
     ? setups.filter((setup) => setup.range === 'historical')
     : aiTab === 'future'
       ? setups.filter((setup) => setup.range !== 'historical' && !isStaleSetup(setup))
-      : cardSetups).filter((setup) => !selectedSymbols || selectedSymbols.includes(symbolKeyOf(setup)));
+      : cardSetups).filter((setup) => matchesChain(setup));
   const sortedSetups = visibleSetups.slice().sort((a, b) => {
     const ca = assetClassOf(symbolKeyOf(a)); const cb = assetClassOf(symbolKeyOf(b));
     const classRank = (c: string) => (c === 'Crypto' ? 0 : c === 'Gold/Metals' ? 1 : 2);
@@ -175,13 +192,65 @@ export default function AiAnalysisDrawer({
   });
   const groupKeyOf = (setup: any) => `${assetClassOf(symbolKeyOf(setup))} · ${symbolKeyOf(setup)}`;
 
-  const toggleList = (key: 'frames' | 'classes', value: string) => {
-    const current = config[key];
-    onConfig({
-      ...config,
-      [key]: current.includes(value) ? current.filter((entry) => entry !== value) : [...current, value],
-    });
+  // --- Trade date: prominent, honest source per setup ---------------------
+  const extractDates = (value: unknown): string[] => String(value ?? '').match(/\d{4}-\d{2}-\d{2}/g) ?? [];
+  const formatStamp = (raw: unknown): string | null => {
+    const n = Number(raw);
+    if (!Number.isFinite(n) || n <= 0) return null;
+    const ms = n > 1e11 ? n : n * 1000;
+    const d = new Date(ms);
+    return Number.isNaN(d.getTime()) ? null : d.toISOString().slice(0, 16).replace('T', ' ');
   };
+  const lastBarStampFor = (setup: any): string | null => {
+    const key = symbolKeyOf(setup);
+    const tf = frameOfSetup(setup);
+    const series = (market?.series ?? []).find((item: any) => symbolKeyOf(item) === key
+      && (normDisp(displayFrame(item.frame)) === tf || normDisp(item.frame) === tf || normDisp(item.frame) === normDisp(setup?.frame)));
+    const bars: any[] = series?.bars ?? [];
+    const bar = bars[bars.length - 1];
+    return bar ? formatStamp(bar.ts ?? bar.t) : null;
+  };
+  const tradeDateOf = (setup: any): { labelKey: string; value: string } | null => {
+    const range = setup?.range ?? 'live';
+    const hd = extractDates(setup?.historicalRange);
+    if (range === 'historical' && hd.length >= 2) return { labelKey: 'ai.tradeWindow', value: `${hd[0]} → ${hd[hd.length - 1]}` };
+    if (range === 'historical' && hd.length === 1) return { labelKey: 'ai.entryDate', value: hd[0] };
+    if (range !== 'historical') {
+      const latest = lastBarStampFor(setup);
+      if (latest) return { labelKey: 'ai.latestBar', value: latest };
+    }
+    const fromTime = formatStamp(setup?.time);
+    if (fromTime) return { labelKey: 'ai.entryDate', value: fromTime };
+    const pd = extractDates(setup?.timeProjection);
+    if (pd.length) return { labelKey: range === 'historical' ? 'ai.tradeWindow' : 'ai.entryDate', value: pd.length >= 2 ? `${pd[0]} → ${pd[pd.length - 1]}` : pd[0] };
+    const latest2 = lastBarStampFor(setup);
+    if (latest2) return { labelKey: 'ai.latestBar', value: latest2 };
+    return null;
+  };
+
+  // --- Per-frame success: weighted aggregate, one chip per frame ----------
+  const frameStatsRows = (() => {
+    const rows = frameStats ?? [];
+    const byFrame = new Map<string, { frame: string; setups: number; weightedWin: number; dominant: string; best: number }>();
+    rows.forEach((fs) => {
+      const key = normDisp(fs.frame);
+      const n = Math.max(0, Number(fs.setups) || 0);
+      const row = byFrame.get(key) ?? { frame: fs.frame, setups: 0, weightedWin: 0, dominant: fs.dominant, best: -1 };
+      row.setups += n;
+      row.weightedWin += (Number(fs.winRate) || 0) * n;
+      if (n > row.best) { row.best = n; row.dominant = fs.dominant; }
+      byFrame.set(key, row);
+    });
+    const rank = (f: string) => { const i = FRAME_ORDER.findIndex((x) => normDisp(x) === normDisp(f)); return i < 0 ? 99 : i; };
+    return [...byFrame.values()].sort((a, b) => rank(a.frame) - rank(b.frame))
+      .map((row) => ({ frame: row.frame, setups: row.setups, winRate: row.setups > 0 ? Math.round(row.weightedWin / row.setups) : 0, dominant: row.dominant }));
+  })();
+  const frameStatsSchools = Array.from(new Set((frameStats ?? []).map((fs) => String(fs.school ?? '').trim()).filter(Boolean)));
+  const frameStatsTitle = frameStatsSchools.length > 1
+    ? `${t('ai.frameStats')} · ${t('ai.frameStatsAll')}`
+    : frameStatsSchools.length === 1
+      ? `${t('ai.frameStats')} · ${SCHOOL_LABEL_KEYS[frameStatsSchools[0].toLowerCase().replace(/[\s_-]/g, '')] ? t(SCHOOL_LABEL_KEYS[frameStatsSchools[0].toLowerCase().replace(/[\s_-]/g, '')]) : (frameStats?.find((fs) => fs.school === frameStatsSchools[0])?.schoolLabel || frameStatsSchools[0])}`
+      : t('ai.frameStats');
 
   return (
     <div className="ai-drawer-slim [&_aside]:max-w-[420px]" data-ai-drawer-slim="true">
@@ -277,32 +346,44 @@ export default function AiAnalysisDrawer({
                 className="mt-1 w-full rounded-lg border border-line bg-card px-3 py-2 text-[11px] text-slate-100"
               />
             </label>
-            <div className="mt-3 text-[10px] text-slate-500" dir="ltr">{t('ai.frames')}</div>
-            <div className="mt-2 flex flex-wrap gap-2" dir="ltr">
-              {frameOptions.map((frame) => (
-                <Pill key={frame} active={config.frames.includes(frame)} onClick={() => toggleList('frames', frame)}>{frame}</Pill>
-              ))}
-            </div>
-            <div className="mt-3 text-[10px] text-slate-500" dir="ltr">{t('ai.classes')}</div>
-            <div className="mt-2 flex flex-wrap gap-2" dir="ltr">
-              {classOptions.map((assetClass) => (
-                <Pill key={assetClass} active={config.classes.includes(assetClass)} onClick={() => toggleList('classes', assetClass)}>{assetClass}</Pill>
-              ))}
-            </div>
-            <div className="mt-3 text-[10px] text-slate-500">{t('ai.symbols')}</div>
-            <div className="mt-2 flex flex-wrap gap-2" dir="ltr" data-ai-symbols-filter="true">
-              <Pill active={selectedSymbols === null} onClick={() => setSelectedSymbols(null)}>ALL</Pill>
-              {presentSymbols.map((sym) => (
-                <Pill key={sym} active={selectedSymbols === null || selectedSymbols.includes(sym)} onClick={() => toggleSymbolFilter(sym)}>{sym}</Pill>
-              ))}
+            <div className="mt-4 space-y-3" data-ai-filter-chain="true">
+              <div data-filter-step="class">
+                <div className="text-[10px] font-bold text-slate-300">1) {t('ai.filterType')}</div>
+                <div className="mt-1.5 flex flex-wrap gap-2" dir="ltr">
+                  <Pill active={chainClass === 'ALL'} onClick={() => pickChainClass('ALL')}>{t('ai.classAll')}</Pill>
+                  {(['Crypto', 'Gold/Metals', 'US Indices'] as const).map((cls) => (
+                    <Pill key={cls} active={chainClass === cls} onClick={() => pickChainClass(cls)}>
+                      {cls === 'Crypto' ? t('ai.classCrypto') : cls === 'Gold/Metals' ? t('ai.classGold') : t('ai.classIndices')}
+                    </Pill>
+                  ))}
+                </div>
+              </div>
+              <div data-filter-step="symbol">
+                <div className="text-[10px] font-bold text-slate-300">2) {t('ai.symbols')}</div>
+                <div className="mt-1.5 flex flex-wrap gap-2" dir="ltr" data-ai-symbols-filter="true">
+                  <Pill active={chainSymbol === 'ALL'} onClick={() => setChainSymbol('ALL')}>{t('ai.classAll')}</Pill>
+                  {symbolsForClass(chainClass).map((sym) => (
+                    <Pill key={sym} active={chainSymbol === sym} onClick={() => setChainSymbol(sym)}>{sym}</Pill>
+                  ))}
+                </div>
+              </div>
+              <div data-filter-step="frame">
+                <div className="text-[10px] font-bold text-slate-300">3) {t('ai.frames')}</div>
+                <div className="mt-1.5 flex flex-wrap gap-2" dir="ltr" data-ai-frames-filter="true">
+                  <Pill active={chainFrame === 'ALL'} onClick={() => pickChainFrame('ALL')}>{t('ai.classAll')}</Pill>
+                  {FRAME_ORDER.map((frame) => (
+                    <Pill key={frame} active={chainFrame === frame} onClick={() => pickChainFrame(frame)}>{frame}</Pill>
+                  ))}
+                </div>
+              </div>
             </div>
           </Group>
 
           <div className="ai-tab-bar" data-ai-tab-bar="true" role="tablist" aria-label="AI analysis">
             {([
-              ['past', 'analysis.past', 'analysis.pastHint'],
-              ['future', 'analysis.future', 'analysis.futureHint'],
-              ['omni', 'analysis.omni', 'analysis.omniHint'],
+              ['past', 'analysis.pastShort', 'analysis.pastHint'],
+              ['future', 'analysis.futureShort', 'analysis.futureHint'],
+              ['omni', 'analysis.omniShort', 'analysis.omniHint'],
             ] as const).map(([id, labelKey, hintKey]) => (
               <button
                 key={id}
@@ -319,11 +400,11 @@ export default function AiAnalysisDrawer({
             ))}
           </div>
           <p className="text-[9px] text-slate-500" data-ai-tab-hint="true">{t(aiTab === 'past' ? 'analysis.pastHint' : aiTab === 'future' ? 'analysis.futureHint' : 'analysis.omniHint')}</p>
-          {frameStats && frameStats.length > 0 && (
-            <div className="flex flex-wrap items-center gap-1.5" data-ai-frame-stats="true">
-              <span className="text-[9px] text-slate-500">{t('ai.frameStats')}:</span>
-              {frameStats.map((fs) => (
-                <span key={fs.frame} className="rounded-full border border-line bg-card/70 px-1.5 py-0.5 text-[9px] text-slate-300" translate="no">{fs.frame} · {fs.winRate}% · n={fs.setups}</span>
+          {frameStatsRows.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5" data-ai-frame-stats="true" data-ai-frame-stats-scope={frameStatsSchools.length > 1 ? 'fusion' : (frameStatsSchools[0] ?? 'single')}>
+              <span className="text-[9px] font-bold text-slate-400">{frameStatsTitle}:</span>
+              {frameStatsRows.map((fs) => (
+                <span key={fs.frame} data-frame-stat={fs.frame} className="rounded-full border border-line bg-card/70 px-1.5 py-0.5 text-[9px] text-slate-300" translate="no">{fs.frame} · {fs.winRate}% · n={fs.setups}</span>
               ))}
             </div>
           )}
@@ -339,6 +420,7 @@ export default function AiAnalysisDrawer({
                     ? setup.confirmingSchools
                     : setup.schools.map((school) => school.label);
                   const gk = groupKeyOf(setup);
+                  const tradeDate = tradeDateOf(setup);
                   const showGroupHeader = setupIdx === 0 || groupKeyOf(sortedSetups[setupIdx - 1]) !== gk;
                   return (
                   <>
@@ -360,6 +442,7 @@ export default function AiAnalysisDrawer({
                     data-range={setup.range ?? 'live'}
                     data-symbol-key={setup.symbolKey ?? setup.symbol}
                     data-target-index={setup.targetIndex ?? 0}
+                    data-trade-date={tradeDate?.value ?? ''}
                     className="block w-full rounded-lg border border-line bg-card/70 p-3 text-right hover:border-gold"
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -368,6 +451,13 @@ export default function AiAnalysisDrawer({
                       </span>
                       <span className="text-[10px] text-slate-400" translate="no">{setup.symbol} · {timeframe} · {setup.range ?? 'live'}</span>
                     </div>
+                    {tradeDate && (
+                      <div className="mt-1.5 flex flex-wrap items-center gap-1 text-[11px] font-bold text-gold" data-ai-trade-date={tradeDate.value}>
+                        <span aria-hidden="true">📅</span>
+                        <span>{t(tradeDate.labelKey)}:</span>
+                        <span dir="ltr" translate="no">{tradeDate.value}</span>
+                      </div>
+                    )}
                     <div className="mt-1 text-[10px] text-slate-300">
                       {setup.direction === 'long' ? t('color.bull') : t('color.bear')}
                     </div>
@@ -406,9 +496,9 @@ export default function AiAnalysisDrawer({
 
           <Group title={t('analysis.stage1')} dataKey="ai-independent" section="ai-independent">
             <div data-ai-independent className="space-y-2">
-              {FRAME_ORDER.map((frame) => {
+              {FRAME_ORDER.filter((frame) => chainFrame === 'ALL' || normDisp(frame) === normDisp(chainFrame)).map((frame) => {
                 const rows = independentSignals
-                  .filter((signal) => (!selectedSymbols || selectedSymbols.includes(symbolKeyOf(signal))) && (signal.timeframe ?? displayFrame(signal.frame)) === frame)
+                  .filter((signal) => matchesChain(signal) && normDisp(signal.timeframe ?? displayFrame(signal.frame)) === normDisp(frame))
                   .slice()
                   .sort((a, b) => (b.probability ?? 0) - (a.probability ?? 0))
                   .slice(0, 3);

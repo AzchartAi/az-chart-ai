@@ -1871,7 +1871,7 @@ export default function Page() {
         onClose={() => { setAiOpen(false); setModal(null); setSettingsFromHub(false); }}
         onBack={settingsFromHub ? settingsBack : undefined}
         setups={mergedSetups}
-        frameStats={schoolPlan?.byFrame ?? []}
+        frameStats={(schoolAudit.members?.length ? schoolAudit.members : (schoolPlan ? [schoolPlan] : [])).flatMap((m) => (m.byFrame ?? []).map((fs) => ({ ...fs, school: m.school, schoolLabel: m.label })))}
         trendDirection={trend?.direction || 'flat'}
         gaugeRotation={gaugeRotation}
         astroEvents={astroEvents}

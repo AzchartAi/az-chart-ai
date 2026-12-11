@@ -156,7 +156,29 @@ function combinePlans(
   base.profitFactor = Math.round((usable.reduce((sum, plan) => sum + plan.profitFactor, 0) / usable.length) * 100) / 100;
   base.expectancy = Math.round((usable.reduce((sum, plan) => sum + plan.expectancy, 0) / usable.length) * 100) / 100;
   base.avgRr = Math.round((usable.reduce((sum, plan) => sum + plan.avgRr, 0) / usable.length) * 100) / 100;
-  base.byFrame = usable.flatMap((plan) => plan.byFrame);
+  // Aggregate per-frame stats weighted by sample count: one row per frame
+  // (not one row per school × frame), so consumers never see duplicates.
+  const byFrameMap = new Map<string, { frame: string; setups: number; weightedWin: number; dominant: string; bestSetups: number }>();
+  usable.forEach((plan) => {
+    (plan.byFrame ?? []).forEach((stat) => {
+      const key = normFrame(stat.frame);
+      const n = Math.max(0, Number(stat.setups) || 0);
+      const row = byFrameMap.get(key) ?? { frame: stat.frame, setups: 0, weightedWin: 0, dominant: stat.dominant, bestSetups: -1 };
+      row.setups += n;
+      row.weightedWin += (Number(stat.winRate) || 0) * n;
+      if (n > row.bestSetups) { row.bestSetups = n; row.dominant = stat.dominant; }
+      byFrameMap.set(key, row);
+    });
+  });
+  const FRAME_RANK: Record<string, number> = { '15m': 0, '1h': 1, '4h': 2, '1d': 3, '1w': 4 };
+  base.byFrame = [...byFrameMap.entries()]
+    .sort(([a], [b]) => (FRAME_RANK[a] ?? 99) - (FRAME_RANK[b] ?? 99))
+    .map(([, row]) => ({
+      frame: row.frame,
+      setups: row.setups,
+      winRate: row.setups > 0 ? Math.round(row.weightedWin / row.setups) : 0,
+      dominant: row.dominant,
+    }));
   base.patterns = usable.flatMap((plan) => plan.patterns).sort((a, b) => {
     if (a.qualified !== b.qualified) return a.qualified ? -1 : 1;
     return b.winRate - a.winRate || b.samples - a.samples;
