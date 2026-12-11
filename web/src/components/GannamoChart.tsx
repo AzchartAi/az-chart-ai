@@ -3026,7 +3026,7 @@ export default function GannamoChart({
         <div
           dir="ltr"
           data-inspector="true"
-          className="chart-setup-card absolute z-30 max-h-[62%] w-64 overflow-y-auto rounded-xl border border-gold/40 bg-panel/95 p-3 text-[10px] shadow-2xl"
+          className="chart-setup-card absolute z-30 max-h-[62%] w-64 overflow-y-auto rounded-xl border border-gold/40 bg-[rgba(11,15,26,.6)] p-3 text-[10px] shadow-2xl backdrop-blur-md"
           style={(() => {
             const anchorPt = (inspector as { anchor?: { x: number; y: number } }).anchor;
             if (!anchorPt) return { right: 40, top: 64 };

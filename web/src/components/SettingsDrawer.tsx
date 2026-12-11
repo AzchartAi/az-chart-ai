@@ -58,7 +58,7 @@ export default function SettingsDrawer({ open, onClose, title, subtitle, t, chil
   return createPortal(
     <div className="fixed inset-0 z-[80] flex justify-end" role="dialog" data-drawer-root="true" aria-modal="true" aria-label={title}>
       <button className="absolute inset-0 bg-black/70 backdrop-blur-sm" aria-label={t('common.close')} onClick={onClose} />
-      <aside ref={asideRef} className="relative z-10 h-full w-full max-w-[460px] overflow-y-auto border-l border-line bg-panel text-slate-100 shadow-2xl">
+      <aside ref={asideRef} className="relative z-10 h-full w-full max-w-[460px] overflow-y-auto border-l border-line bg-[rgba(11,15,26,.55)] backdrop-blur-md text-slate-100 shadow-2xl">
         <header className="sticky top-0 z-10 flex items-center justify-between border-b border-line bg-panel/95 px-4 py-3 backdrop-blur">
           <div>
             <h2 className="text-sm font-bold text-gold">{title}</h2>

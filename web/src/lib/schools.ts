@@ -131,7 +131,10 @@ export function isolationLayers(id: SchoolId): StrategyLayers {
     case 'gann':
       return { ...NONE, gpl: true };
     case 'smc':
-      return { ...NONE, structure: true, orderBlocks: true, fvg: true, equal: true, strength: true, liquidity: true, manipulation: true, smt: true, powerOfThree: true, unicorn: true };
+      // SMC atom only: structure + zones. Liquidity/manipulation/institutional
+      // are separate toggles (Volume atom / Institutional group) — selecting
+      // SMC must not flood the chart with pool lines.
+      return { ...NONE, structure: true, orderBlocks: true, fvg: true, equal: true, strength: true };
     case 'elliott':
       return { ...NONE, elliott: true };
     case 'harmonics':

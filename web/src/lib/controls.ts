@@ -30,7 +30,7 @@ export const CONTROL_SETTINGS: Record<ControlId, SettingsTarget> = {
   unicorn: { modal: 'institutional', section: 'unicorn-zones' },
 };
 export const CONTROL_LABELS: Record<ControlId, string> = {
-  gplLines:'tool.gpl', smc:'tool.smc', gann:'tool.gann', fan:'tool.fan', solarTiming:'tool.solar', indicators:'settings.indicators',
+  gplLines:'tool.gpl', smc:'tool.smc', gann:'settings.sq9', fan:'tool.fan', solarTiming:'tool.solar', indicators:'settings.indicators',
   sniper:'tool.sniper', profile:'tool.profile', delta:'tool.delta', sweep:'tool.sweep', replay:'tool.replay',
   structure:'pill.structure', orderBlocks:'pill.orderBlocks', fvg:'pill.fvg', equal:'pill.equal', strength:'pill.strength',
   elliott:'tool.elliott', harmonic:'tool.harmonic', liquidity:'tool.liquidity', manipulation:'tool.manipulation',
