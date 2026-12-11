@@ -107,7 +107,7 @@ export default function BottomNav({
   const watchlistCard = watchlistOpen ? (
         <div
           ref={cardRef}
-          className="fixed bottom-14 left-2 right-2 z-40 rounded-xl border border-line bg-[rgba(71,85,105,.45)] p-3 shadow-2xl backdrop-blur-[22px] four-d-card four-d-shimmer four-d-tilt watchlist-sheet watchlist-card md:left-auto md:right-4 md:top-16 md:bottom-20 md:w-[320px]"
+          className="fixed bottom-14 left-2 right-2 z-40 rounded-xl border border-line bg-[rgba(11,15,26,.5)] p-3 shadow-2xl four-d-card four-d-shimmer four-d-tilt watchlist-sheet watchlist-card md:left-auto md:right-4 md:top-16 md:bottom-20 md:w-[320px]"
           style={position ? { left: position.x, top: position.y, right: 'auto', bottom: 'auto' } : undefined}
           data-watchlist-card="true"
           data-watchlist-dragging={dragging ? 'true' : 'false'}
