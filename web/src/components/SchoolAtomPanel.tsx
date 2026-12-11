@@ -12,11 +12,20 @@ export interface AtomRow {
   onGear?: () => void;
 }
 
+export interface AtomAnchor {
+  left: number;
+  right: number;
+  /** Panel top (already includes the gap below the tapped chip). */
+  top: number;
+}
+
 interface Props {
   title: string;
   rows: AtomRow[];
   onClose: () => void;
   closeLabel: string;
+  /** Tapped chip rect: the panel docks directly under that chip. */
+  anchor?: AtomAnchor | null;
 }
 
 /**
@@ -24,11 +33,22 @@ interface Props {
  * each strategy row with its own enable switch (+ optional Draw action) and
  * its own settings gear opening that tool's separate window.
  */
-export default function SchoolAtomPanel({ title, rows, onClose, closeLabel }: Props) {
+export default function SchoolAtomPanel({ title, rows, onClose, closeLabel, anchor }: Props) {
+  const vw = typeof window !== 'undefined' ? window.innerWidth : 390;
+  const width = Math.min(320, Math.max(220, vw - 16));
+  const side: 'right' | 'left' = anchor && anchor.right > vw / 2 ? 'right' : 'left';
+  let left = 8;
+  if (anchor) {
+    left = side === 'right' ? anchor.right - width : anchor.left;
+    left = Math.max(8, Math.min(left, vw - width - 8));
+  }
+  const top = anchor ? anchor.top : 196;
   return (
     <div
       data-school-atom-panel="true"
-      className="fixed inset-x-2 top-[196px] z-40 max-h-[52dvh] overflow-y-auto rounded-2xl border border-gold/35 bg-[rgba(11,15,26,.5)] p-3 shadow-2xl md:left-4 md:right-auto md:top-[210px] md:w-[400px]"
+      data-atom-anchor-side={side}
+      style={{ top, left, width }}
+      className="fixed z-40 max-h-[52dvh] overflow-y-auto rounded-2xl border border-gold/35 bg-[rgba(11,15,26,.5)] p-3 shadow-2xl"
     >
       <div className="mb-2 flex items-center justify-between">
         <strong className="text-[12px] font-black text-gold">{title}</strong>

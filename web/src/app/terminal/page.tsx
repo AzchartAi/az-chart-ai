@@ -429,6 +429,7 @@ export default function Page() {
   const schoolPlan: SchoolPlan | null = chartPlan;
   const [schoolTargetVis, setSchoolTargetVis] = useState<Partial<Record<string, boolean>>>({});
   const [atomSchool, setAtomSchool] = useState<SchoolId | null>(null);
+  const [atomAnchor, setAtomAnchor] = useState<{ left: number; right: number; top: number } | null>(null);
   const toggleSchoolTarget = useCallback((school: string) => {
     setSchoolTargetVis((prev) => {
       const nextOn = !prev[school];
@@ -1382,7 +1383,7 @@ export default function Page() {
               <div className="mobile-top-frame">
               <SchoolSelector
                 active={selectedSchools}
-                onToggle={(id) => { applySchool(id); setAtomSchool((prev) => (prev === id ? null : id)); }}
+                onToggle={(id, rect) => { applySchool(id); if (rect) setAtomAnchor({ left: rect.left, right: rect.right, top: rect.bottom + 8 }); setAtomSchool((prev) => (prev === id ? null : id)); }}
                 onToggleAll={applyAllSchools}
                 onLongPress={openFamilySettings}
                 futureVis={schoolTargetVis}
@@ -1891,6 +1892,7 @@ export default function Page() {
       />
       {atomSchool && (
         <SchoolAtomPanel
+          anchor={atomAnchor}
           title={atomTitle(atomSchool)}
           rows={atomRowsFor(atomSchool)}
           onClose={() => setAtomSchool(null)}

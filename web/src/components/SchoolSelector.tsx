@@ -5,7 +5,7 @@ import { SCHOOLS, type SchoolId } from '@/lib/schools';
 
 interface Props {
   active: SchoolId[];
-  onToggle: (id: SchoolId) => void;
+  onToggle: (id: SchoolId, rect?: { left: number; right: number; bottom: number }) => void;
   onToggleAll: () => void;
   onLongPress?: (id: SchoolId) => void;
   /** Per-school future button (path + targets in that school's style). */
@@ -61,9 +61,10 @@ export default function SchoolSelector({ active, onToggle, onToggleAll, onLongPr
             onPointerLeave={cancelLongPress}
             onPointerCancel={cancelLongPress}
             onContextMenu={(event) => event.preventDefault()}
-            onClick={() => {
+            onClick={(event) => {
               if (longFiredRef.current) { longFiredRef.current = false; return; }
-              onToggle(school.id);
+              const rect = event.currentTarget.getBoundingClientRect();
+              onToggle(school.id, { left: rect.left, right: rect.right, bottom: rect.bottom });
             }}
             className={`school-tab shrink-0 rounded-lg border px-2.5 py-1.5 text-[10px] font-bold transition ${selected ? 'border-gold bg-gold/15 text-gold' : 'border-line text-slate-400 hover:border-gold/50'}`}
             style={selected ? { borderColor: school.color, color: school.color } : undefined}
