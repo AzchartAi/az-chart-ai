@@ -129,34 +129,19 @@ export default function AiAnalysisDrawer({
   const independentSignals = (effectiveScan?.signals ?? []).filter((signal) => signal && signal.stage !== 'fusion');
   const independentCount = effectiveScan?.stageSummary?.independent ?? independentSignals.length;
   const fusionCount = effectiveScan?.stageSummary?.fusion ?? (effectiveScan?.signals ?? []).filter((signal) => signal?.stage === 'fusion').length;
-  const stageFrames = effectiveScan?.stageSummary?.frames?.length ? effectiveScan.stageSummary.frames : FRAME_ORDER;
   const [aiTab, setAiTab] = useState<'past' | 'future' | 'omni'>('omni');
-  // Unified filter chain: type -> symbol -> frame (single-select each step,
-  // ALL by default). Results below re-filter instantly on every pick.
-  const [chainClass, setChainClass] = useState<string>('ALL');
-  const [chainSymbol, setChainSymbol] = useState<string>('ALL');
+  // Frame filter only (owner decision: type/symbol steps removed — the
+  // chart's symbol/frame already scope the scan; results re-filter instantly).
   const [chainFrame, setChainFrame] = useState<string>('ALL');
   const symbolKeyOf = (row: any) => String(row?.symbolKey || row?.symbol || '').toUpperCase().replace(/(USDT|USD)$/, '');
   const CANONICAL_SYMBOLS = ['BTC', 'ETH', 'SOL', 'BNB', 'XRP', 'ADA', 'AVAX', 'LINK', 'DOT', 'GOLD', 'XAU', 'SILVER', 'XAG', 'US500', 'NAS100'];
-  const presentSymbols = CANONICAL_SYMBOLS.filter((sym) =>
-    setups.some((st) => symbolKeyOf(st) === sym) || independentSignals.some((sg) => symbolKeyOf(sg) === sym));
   const assetClassOf = (sym: string) => (sym === 'GOLD' || sym === 'XAU' || sym === 'SILVER' || sym === 'XAG' ? 'Gold/Metals' : sym === 'US500' || sym === 'NAS100' ? 'US Indices' : 'Crypto');
-  const symbolsForClass = (cls: string) =>
-    presentSymbols.filter((sym) => cls === 'ALL' || assetClassOf(sym) === cls);
-  const pickChainClass = (cls: string) => {
-    setChainClass(cls);
-    setChainSymbol((prev) => (prev !== 'ALL' && cls !== 'ALL' && assetClassOf(prev) !== cls ? 'ALL' : prev));
-    onConfig({ ...config, classes: cls === 'ALL' ? [...DEFAULT_AI_CONFIG.classes] : [cls] });
-  };
   const pickChainFrame = (frame: string) => {
     setChainFrame(frame);
     onConfig({ ...config, frames: frame === 'ALL' ? [...FRAME_ORDER] : [frame] });
   };
   const frameOfSetup = (setup: any) => normDisp(setup?.timeframe ?? displayFrame(setup?.frame));
   const matchesChain = (row: any): boolean => {
-    const sym = symbolKeyOf(row);
-    if (chainClass !== 'ALL' && assetClassOf(sym) !== chainClass) return false;
-    if (chainSymbol !== 'ALL' && sym !== chainSymbol) return false;
     if (chainFrame !== 'ALL' && frameOfSetup(row) !== normDisp(chainFrame)) return false;
     return true;
   };
@@ -280,42 +265,6 @@ export default function AiAnalysisDrawer({
             <span>{t('ai.scanned')}: <b className="text-gold" data-ai-scanned={scanned}>{scanned}</b></span>
             <span>{t('ai.analogs')}: <b className="text-gold" data-ai-analogs={analogs}>{analogs}</b></span>
           </div>
-          <div className="flex flex-wrap items-center gap-2 rounded-lg border border-line bg-transparent p-2 text-[9px] text-slate-400" data-ai-stage-summary>
-            <span className="text-slate-200" translate="no">
-              {t('analysis.stage1')}:
-              <b className="mx-1 text-gold" data-ai-stage1-count={independentCount}>{independentCount}</b>
-            </span>
-            <span className="text-slate-200" translate="no">
-              {t('analysis.stage2')}:
-              <b className="mx-1 text-gold" data-ai-stage2-count={fusionCount}>{fusionCount}</b>
-            </span>
-            <span className="text-slate-200" translate="no">
-              {t('institution.hits')}:
-              <b className="mx-1 text-gold" data-ai-institutional-count={effectiveScan?.institutionalSummary?.total ?? 0}>{effectiveScan?.institutionalSummary?.total ?? 0}</b>
-            </span>
-            <span className="inline-flex flex-wrap gap-1" data-ai-stage-frames>
-              {stageFrames.map((frame) => (
-                <span key={frame} className="rounded-full border border-line px-1.5 py-0.5 text-[9px] text-slate-300" translate="no">{frame}</span>
-              ))}
-            </span>
-          </div>
-          {(trendDirection !== undefined || (astroEvents && astroEvents.length > 0)) && (
-            <div className="flex flex-wrap items-center gap-2 rounded-lg border border-line bg-transparent p-2" data-ai-market-strip="true">
-              {trendDirection !== undefined && (
-                <span className="flex items-center gap-2 text-[9px] text-slate-400">
-                  <span className="relative inline-block h-4 w-8 overflow-hidden rounded-t-full border border-line bg-ink align-middle">
-                    <span className="absolute bottom-0 left-1/2 h-3.5 w-0.5 origin-bottom rounded-full bg-gradient-to-t from-[#B45309] to-[#FDE68A]"
-                      style={{ transform: `translateX(-50%) rotate(${gaugeRotation ?? 0}deg)` }} />
-                  </span>
-                  {t(trendDirection === 'down' ? 'analysis.down' : trendDirection === 'up' ? 'analysis.up' : 'analysis.flat')}
-                </span>
-              )}
-              {insight && <span className="text-[9px] text-slate-500">{insight}</span>}
-              {astroEvents && astroEvents.slice(0, 3).map((ev, i) => (
-                <span key={i} className="rounded-full border border-line px-1.5 py-0.5 text-[9px] text-gold" translate="no">{ev.pair} · {ev.window}</span>
-              ))}
-            </div>
-          )}
           {status && <p className="text-[10px] leading-4 text-slate-500">{status}</p>}
 
           <Group title={t('tool.ai')} dataKey="ai-setups" section="ai-setups">
@@ -346,29 +295,9 @@ export default function AiAnalysisDrawer({
                 className="mt-1 w-full rounded-lg border border-line bg-transparent px-3 py-2 text-[11px] text-slate-100"
               />
             </label>
-            <div className="mt-4 space-y-3" data-ai-filter-chain="true">
-              <div data-filter-step="class">
-                <div className="text-[10px] font-bold text-slate-300">1) {t('ai.filterType')}</div>
-                <div className="mt-1.5 flex flex-wrap gap-2" dir="ltr">
-                  <Pill active={chainClass === 'ALL'} onClick={() => pickChainClass('ALL')}>{t('ai.classAll')}</Pill>
-                  {(['Crypto', 'Gold/Metals', 'US Indices'] as const).map((cls) => (
-                    <Pill key={cls} active={chainClass === cls} onClick={() => pickChainClass(cls)}>
-                      {cls === 'Crypto' ? t('ai.classCrypto') : cls === 'Gold/Metals' ? t('ai.classGold') : t('ai.classIndices')}
-                    </Pill>
-                  ))}
-                </div>
-              </div>
-              <div data-filter-step="symbol">
-                <div className="text-[10px] font-bold text-slate-300">2) {t('ai.symbols')}</div>
-                <div className="mt-1.5 flex flex-wrap gap-2" dir="ltr" data-ai-symbols-filter="true">
-                  <Pill active={chainSymbol === 'ALL'} onClick={() => setChainSymbol('ALL')}>{t('ai.classAll')}</Pill>
-                  {symbolsForClass(chainClass).map((sym) => (
-                    <Pill key={sym} active={chainSymbol === sym} onClick={() => setChainSymbol(sym)}>{sym}</Pill>
-                  ))}
-                </div>
-              </div>
+            <div className="mt-4" data-ai-filter-chain="true">
               <div data-filter-step="frame">
-                <div className="text-[10px] font-bold text-slate-300">3) {t('ai.frames')}</div>
+                <div className="text-[10px] font-bold text-slate-300">{t('ai.frames')}</div>
                 <div className="mt-1.5 flex flex-wrap gap-2" dir="ltr" data-ai-frames-filter="true">
                   <Pill active={chainFrame === 'ALL'} onClick={() => pickChainFrame('ALL')}>{t('ai.classAll')}</Pill>
                   {FRAME_ORDER.map((frame) => (
@@ -493,6 +422,40 @@ export default function AiAnalysisDrawer({
               </div>
             )}
           </Group>
+
+          <div className="space-y-2" data-ai-summaries-below="true">
+          <div className="flex flex-wrap items-center gap-2 rounded-lg border border-line bg-transparent p-2 text-[9px] text-slate-400" data-ai-stage-summary>
+            <span className="text-slate-200" translate="no">
+              {t('analysis.stage1')}:
+              <b className="mx-1 text-gold" data-ai-stage1-count={independentCount}>{independentCount}</b>
+            </span>
+            <span className="text-slate-200" translate="no">
+              {t('analysis.stage2')}:
+              <b className="mx-1 text-gold" data-ai-stage2-count={fusionCount}>{fusionCount}</b>
+            </span>
+            <span className="text-slate-200" translate="no">
+              {t('institution.hits')}:
+              <b className="mx-1 text-gold" data-ai-institutional-count={effectiveScan?.institutionalSummary?.total ?? 0}>{effectiveScan?.institutionalSummary?.total ?? 0}</b>
+            </span>
+          </div>
+          {(trendDirection !== undefined || (astroEvents && astroEvents.length > 0)) && (
+            <div className="flex flex-wrap items-center gap-2 rounded-lg border border-line bg-transparent p-2" data-ai-market-strip="true">
+              {trendDirection !== undefined && (
+                <span className="flex items-center gap-2 text-[9px] text-slate-400">
+                  <span className="relative inline-block h-4 w-8 overflow-hidden rounded-t-full border border-line bg-ink align-middle">
+                    <span className="absolute bottom-0 left-1/2 h-3.5 w-0.5 origin-bottom rounded-full bg-gradient-to-t from-[#B45309] to-[#FDE68A]"
+                      style={{ transform: `translateX(-50%) rotate(${gaugeRotation ?? 0}deg)` }} />
+                  </span>
+                  {t(trendDirection === 'down' ? 'analysis.down' : trendDirection === 'up' ? 'analysis.up' : 'analysis.flat')}
+                </span>
+              )}
+              {insight && <span className="text-[9px] text-slate-500">{insight}</span>}
+              {astroEvents && astroEvents.slice(0, 3).map((ev, i) => (
+                <span key={i} className="rounded-full border border-line px-1.5 py-0.5 text-[9px] text-gold" translate="no">{ev.pair} · {ev.window}</span>
+              ))}
+            </div>
+          )}
+          </div>
 
           <Group title={t('analysis.stage1')} dataKey="ai-independent" section="ai-independent">
             <div data-ai-independent className="space-y-2">

@@ -430,6 +430,9 @@ export default function Page() {
   const [schoolTargetVis, setSchoolTargetVis] = useState<Partial<Record<string, boolean>>>({});
   const [atomSchool, setAtomSchool] = useState<SchoolId | null>(null);
   const [atomAnchor, setAtomAnchor] = useState<{ left: number; right: number; top: number } | null>(null);
+  const [advOnlySection, setAdvOnlySection] = useState<string | null>(null);
+  const [smcOnlySections, setSmcOnlySections] = useState<string[] | null>(null);
+  const [smcOnlyTitle, setSmcOnlyTitle] = useState<string>('');
   const toggleSchoolTarget = useCallback((school: string) => {
     setSchoolTargetVis((prev) => {
       const nextOn = !prev[school];
@@ -459,7 +462,7 @@ export default function Page() {
       detail: {
         symbol, frame, direction: f.direction, entry: f.entry, sl: f.sl,
         tp1: f.tp1, tp2: f.tp2, tp3: f.tp3,
-        winRate: schoolPlan?.winRate ?? 0, school: f.pattern,
+        winRate: schoolPlan?.winRate ?? 0, school: schoolPlan?.school ?? f.pattern, pattern: f.pattern,
       },
     }));
   }, [schoolPlan, symbol, frame]);
@@ -753,6 +756,9 @@ export default function Page() {
 
   const doOpenSettings = useCallback((id: ControlId, fromHub = false) => {
     const target = CONTROL_SETTINGS[id];
+    setSmcOnlySections(null);
+    setSmcOnlyTitle('');
+    setAdvOnlySection(target.modal === 'advanced' && !fromHub ? target.section : null);
     setFocus({ modal: target.modal, section: target.section, seq: Date.now() });
     setModal(target.modal);
     setSolarOpen(false);
@@ -762,11 +768,29 @@ export default function Page() {
 
   const openSettingsFor = useCallback((id: ControlId) => doOpenSettings(id, false), [doOpenSettings]);
 
+  /** Price Action gears open the SMC drawer filtered to PA-relevant sections only. */
+  const openPaSettings = useCallback((kind: 'structure' | 'strength' | 'equal') => {
+    const map = {
+      structure: { section: 'smc-structure', only: ['smc-structure', 'smc-swing'] },
+      strength: { section: 'smc-swings', only: ['smc-swings'] },
+      equal: { section: 'smc-equal', only: ['smc-equal'] },
+    } as const;
+    const m = map[kind];
+    setSmcOnlySections([...m.only]);
+    setSmcOnlyTitle(lang === 'en' ? 'Price Action' : 'برايس أكشن');
+    setAdvOnlySection(null);
+    setFocus({ modal: 'smc', section: m.section, seq: Date.now() });
+    setModal('smc');
+    setSolarOpen(false);
+    setSettingsFromHub(false);
+    setActiveTab('chart');
+  }, [lang]);
+
   const atomRowsFor = (school: SchoolId | null): AtomRow[] => {
     if (!school) return [];
     const gear = (id: ControlId) => () => { setAtomSchool(null); openSettingsFor(id); };
-    const row = (key: string, label: string, icon: string, on: boolean, onToggle: () => void, onGear?: () => void, onAction?: () => void, actionLabel?: string): AtomRow =>
-      ({ key, label, icon, on, onToggle, onGear, onAction, actionLabel });
+    const row = (key: string, label: string, icon: string, on: boolean, onToggle: () => void, onGear?: () => void, onAction?: () => void, actionLabel?: string, hideSwitch?: boolean): AtomRow =>
+      ({ key, label, icon, on, onToggle, onGear, onAction, actionLabel, hideSwitch });
     if (school === 'gann') return [
       row('gpl', t('tool.gpl'), '🪐', layers.gpl && cfg.showPlanetLines, () => toggleControl('gplLines'), gear('gplLines')),
       row('fan', t('tool.fan'), '◢', gannCfg.showFan, () => toggleControl('fan'), gear('fan'), () => { setAtomSchool(null); beginGannPicker('fan'); }, lang === 'en' ? 'Draw' : 'رسم'),
@@ -792,12 +816,13 @@ export default function Page() {
       row('manipulation', t('tool.manipulation'), '🚨', layers.manipulation, () => toggleControl('manipulation'), gear('manipulation')),
     ];
     if (school === 'priceAction') return [
-      row('structure', t('pill.structure'), '⌁', layers.structure, () => toggleControl('structure'), gear('structure')),
-      row('strength', t('pill.strength'), '⇅', layers.strength, () => toggleControl('strength'), gear('strength')),
+      row('structure', t('pill.structure'), '⌁', layers.structure, () => toggleControl('structure'), () => { setAtomSchool(null); openPaSettings('structure'); }),
+      row('strength', t('pill.strength'), '⇅', layers.strength, () => toggleControl('strength'), () => { setAtomSchool(null); openPaSettings('strength'); }),
+      row('equal', t('pill.equal'), '═', layers.equal, () => toggleControl('equal'), () => { setAtomSchool(null); openPaSettings('equal'); }),
     ];
     if (school === 'quant') return [
-      row('ai', t('tool.ai'), '🧠', aiOpen, () => { setAtomSchool(null); openAi(); }, gear('ai')),
-      row('autoscan', lang === 'en' ? 'Auto-Scan' : 'الماسح الذكي', '🔍', Boolean(autoScan), () => runAutoScanPro()),
+      row('ai', t('tool.ai'), '🧠', aiOpen, () => { setAtomSchool(null); openAi(); }, gear('ai'), () => { setAtomSchool(null); openAi(); }, lang === 'en' ? 'Open' : 'فتح', true),
+      row('autoscan', lang === 'en' ? 'Auto-Scan' : 'الماسح الذكي', '🔍', Boolean(autoScan), () => runAutoScanPro(), undefined, () => runAutoScanPro(), lang === 'en' ? 'Scan now' : 'مسح الآن', true),
     ];
     return [];
   };
@@ -1833,7 +1858,7 @@ export default function Page() {
 
       <GplDrawer open={modal === 'gpl'} onClose={closeModal} onBack={settingsFromHub ? settingsBack : undefined} cfg={cfg} unit={unit} onChange={setCfg} t={t}
         focus={focus?.modal === 'gpl' ? { section: focus.section, seq: focus.seq } : undefined} />
-      <SmcSettingsDrawer open={modal === 'smc'} onClose={closeModal} onBack={settingsFromHub ? settingsBack : undefined} cfg={smcCfg} onChange={setSmcCfg} t={t}
+      <SmcSettingsDrawer open={modal === 'smc'} onClose={closeModal} onBack={settingsFromHub ? settingsBack : undefined} cfg={smcCfg} onChange={setSmcCfg} t={t} onlySections={smcOnlySections} onlyTitle={smcOnlyTitle || undefined}
         focus={focus?.modal === 'smc' ? { section: focus.section, seq: focus.seq } : undefined} />
       <IndicatorsDrawer open={modal === 'indicators'} onClose={closeModal} cfg={gannCfg} onChange={setGannCfg} t={t} />
       <GannSettingsDrawer open={modal === 'gann'} onClose={closeModal} onBack={settingsFromHub ? settingsBack : undefined} cfg={gannCfg} pivot={pivot} section={gannSection} onChange={setGannCfg} onAddPivot={beginGannPicker} onAutoAnchor={autoAnchor} t={t}
@@ -1853,6 +1878,7 @@ export default function Page() {
         cfg={advanced}
         onChange={setAdvanced}
         onRescan={() => { retry(); openAi(); }}
+        onlySection={advOnlySection}
         focus={focus?.modal === 'advanced' ? { section: focus.section, seq: focus.seq } : undefined}
         t={t}
       />
@@ -1872,7 +1898,7 @@ export default function Page() {
         onClose={() => { setAiOpen(false); setModal(null); setSettingsFromHub(false); }}
         onBack={settingsFromHub ? settingsBack : undefined}
         setups={mergedSetups}
-        frameStats={(schoolAudit.members?.length ? schoolAudit.members : (schoolPlan ? [schoolPlan] : [])).flatMap((m) => (m.byFrame ?? []).map((fs) => ({ ...fs, school: m.school, schoolLabel: m.label })))}
+        frameStats={schoolPlan && schoolPlan.symbol === symbol ? (schoolAudit.members?.length ? schoolAudit.members : [schoolPlan]).flatMap((m) => (m.byFrame ?? []).map((fs) => ({ ...fs, school: m.school, schoolLabel: m.label }))) : []}
         trendDirection={trend?.direction || 'flat'}
         gaugeRotation={gaugeRotation}
         astroEvents={astroEvents}

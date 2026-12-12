@@ -10,6 +10,8 @@ export interface AtomRow {
   onAction?: () => void;
   actionLabel?: string;
   onGear?: () => void;
+  /** Action rows (open/scan) render a button instead of a fake switch. */
+  hideSwitch?: boolean;
 }
 
 export interface AtomAnchor {
@@ -77,6 +79,7 @@ export default function SchoolAtomPanel({ title, rows, onClose, closeLabel, anch
                 {row.actionLabel || 'Draw'}
               </button>
             )}
+            {!row.hideSwitch && (
             <button
               type="button"
               role="switch"
@@ -88,6 +91,7 @@ export default function SchoolAtomPanel({ title, rows, onClose, closeLabel, anch
             >
               <span className={`absolute top-1/2 h-4 w-4 -translate-y-1/2 rounded-full bg-white transition-all ${row.on ? 'end-1' : 'start-1'}`} />
             </button>
+            )}
             {row.onGear && (
               <button
                 type="button"

@@ -54,6 +54,9 @@ interface Props {
   cfg: AdvancedConfig;
   onChange: (cfg: AdvancedConfig) => void;
   onRescan: () => void;
+  /** When set (opened from one school's gear), only that card renders. */
+  onlySection?: string | null;
+  onlyTitle?: string;
 }
 
 const NUMBER_CLASS = 'mt-1 w-full rounded-lg border border-line bg-card px-3 py-2 text-[11px] text-slate-100';
@@ -64,7 +67,7 @@ const CARD_IDS = [
 ] as const;
 type CardId = typeof CARD_IDS[number];
 
-export default function AdvancedSettingsDrawer({ open, onClose, onBack, t, focus, cfg, onChange, onRescan }: Props) {
+export default function AdvancedSettingsDrawer({ open, onClose, onBack, t, focus, cfg, onChange, onRescan, onlySection, onlyTitle }: Props) {
   const [openCards, setOpenCards] = useState<Record<string, boolean>>(() =>
     Object.fromEntries(CARD_IDS.map((id) => [id, true])));
   const focusSection = typeof focus === 'string' ? focus : focus?.section;
@@ -75,6 +78,7 @@ export default function AdvancedSettingsDrawer({ open, onClose, onBack, t, focus
     setOpenCards((prev) => (prev[focusSection] ? prev : { ...prev, [focusSection]: true }));
   }, [focusSection, focusSeq]);
 
+  const showCard = (id: string) => !onlySection || onlySection === id;
   const patchElliott = (next: Partial<AdvancedConfig['elliott']>) =>
     onChange({ ...cfg, elliott: { ...cfg.elliott, ...next } });
   const patchHarmonic = (next: Partial<HarmonicConfig>) =>
@@ -112,12 +116,19 @@ export default function AdvancedSettingsDrawer({ open, onClose, onBack, t, focus
       open={open}
       onClose={onClose}
       onBack={onBack}
-      title={t('hub.advanced')}
+      title={onlyTitle || (onlySection ? ({
+        'elliott-core': t('tool.elliott'),
+        'elliott-ai': t('tool.aiComplete'),
+        'harmonic-patterns': t('tool.harmonic'),
+        'liquidity-pools': t('tool.liquidity'),
+        'liquidity-manipulation': t('tool.manipulation'),
+        'ai-fusion': t('ai.title'),
+      } as Record<string, string>)[onlySection] || t('hub.advanced') : t('hub.advanced'))}
       t={t}
       focusSection={focusSection}
       focusSeq={focusSeq}
     >
-      {card('elliott-core', t('tool.elliott'), (
+      {showCard('elliott-core') && card('elliott-core', t('tool.elliott'), (
         <>
           <div className="space-y-2">
             <Toggle label={t('elliott.impulses')} value={enabled(cfg.elliott.showImpulses)} onChange={(value) => patchElliott({ showImpulses: value })} t={t} />
@@ -169,7 +180,7 @@ export default function AdvancedSettingsDrawer({ open, onClose, onBack, t, focus
         </>
       ))}
 
-      {card('elliott-ai', t('tool.aiComplete'), (
+      {showCard('elliott-ai') && card('elliott-ai', t('tool.aiComplete'), (
         <>
           <div className="space-y-2">
             <Toggle label={t('elliott.showPath')} value={enabled(cfg.elliott.showAiPath)} onChange={(value) => patchElliott({ showAiPath: value })} t={t} />
@@ -181,7 +192,7 @@ export default function AdvancedSettingsDrawer({ open, onClose, onBack, t, focus
         </>
       ))}
 
-      {card('harmonic-patterns', t('tool.harmonic'), (
+      {showCard('harmonic-patterns') && card('harmonic-patterns', t('tool.harmonic'), (
         <>
           <div className="flex flex-wrap gap-2" dir="ltr">
             {HARMONIC_PATTERN_NAMES.map((name) => (
@@ -223,7 +234,7 @@ export default function AdvancedSettingsDrawer({ open, onClose, onBack, t, focus
         </>
       ))}
 
-      {card('liquidity-pools', t('tool.liquidity'), (
+      {showCard('liquidity-pools') && card('liquidity-pools', t('tool.liquidity'), (
         <>
           <label className="block text-[10px] text-slate-400" dir="ltr">
             {t('liquidity.tolerance')}
@@ -267,11 +278,11 @@ export default function AdvancedSettingsDrawer({ open, onClose, onBack, t, focus
         </>
       ))}
 
-      {card('liquidity-manipulation', t('tool.manipulation'), (
+      {showCard('liquidity-manipulation') && card('liquidity-manipulation', t('tool.manipulation'), (
         <Toggle label={t('liquidity.manipulation')} value={cfg.liquidity.manipulationEnabled} onChange={(value) => patchLiquidity({ manipulationEnabled: value })} t={t} />
       ))}
 
-      {card('ai-fusion', t('ai.title'), (
+      {showCard('ai-fusion') && card('ai-fusion', t('ai.title'), (
         <>
           <Toggle label={t('ai.title')} value={enabled(cfg.ai.enabled)} onChange={(value) => patchAi({ enabled: value })} t={t} />
           <label className="mt-3 block text-[10px] text-slate-400" dir="ltr">

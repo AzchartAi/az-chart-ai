@@ -13,6 +13,9 @@ interface Props {
   onChange: (next: SmcConfig) => void;
   t: Translator;
   focus?: { section: string; seq: number };
+  /** When set (e.g. opened from Price Action), only these sections render. */
+  onlySections?: string[] | null;
+  onlyTitle?: string;
 }
 
 const COLORS: { key: keyof SmcConfig['colors']; label: string }[] = [
@@ -24,16 +27,20 @@ const COLORS: { key: keyof SmcConfig['colors']; label: string }[] = [
   { key: 'equal', label: 'color.equal' },
 ];
 
-export default function SmcSettingsDrawer({ open, onClose, onBack, cfg, onChange, t, focus }: Props) {
+export default function SmcSettingsDrawer({ open, onClose, onBack, cfg, onChange, t, focus, onlySections, onlyTitle }: Props) {
+  const showSection = (section: string) => !onlySections || onlySections.includes(section);
   const patch = (p: Partial<SmcConfig>) => onChange({ ...cfg, ...p });
   const patchColor = (key: keyof SmcConfig['colors'], value: string) => onChange({ ...cfg, colors: { ...cfg.colors, [key]: value } });
 
   return (
-    <SettingsDrawer open={open} onClose={onClose} onBack={onBack} title={t('settings.smc')} subtitle={t('settings.title')} t={t} focusSection={focus?.section} focusSeq={focus?.seq}>
+    <SettingsDrawer open={open} onClose={onClose} onBack={onBack} title={onlyTitle || t('settings.smc')} subtitle={t('settings.title')} t={t} focusSection={focus?.section} focusSeq={focus?.seq}>
+      {showSection('smc-structure') && (
       <Group title={t('pill.structure')} dataKey="smc-structure" section="smc-structure">
         <Toggle label={t('pill.structure')} value={cfg.showStructure} onChange={(v) => patch({ showStructure: v })} t={t} />
       </Group>
+      )}
 
+      {showSection('smc-swing') && (
       <Group title={t('settings.swing')} dataKey="smc-swing" section="smc-swing">
         <div className="flex items-center gap-3" dir="ltr">
           <input
@@ -56,7 +63,9 @@ export default function SmcSettingsDrawer({ open, onClose, onBack, cfg, onChange
           />
         </div>
       </Group>
+      )}
 
+      {showSection('smc-order-blocks') && (
       <Group title={t('pill.orderBlocks')} dataKey="smc-order-blocks" section="smc-order-blocks">
         <Toggle label={t('settings.showMitigated')} value={cfg.showMitigatedObs} onChange={(v) => patch({ showMitigatedObs: v })} t={t} />
         <div className="mt-3 text-[10px] text-slate-400">{t('settings.maxObs')}</div>
@@ -71,7 +80,9 @@ export default function SmcSettingsDrawer({ open, onClose, onBack, cfg, onChange
           <Pill active={cfg.obMitigation === 'close'} onClick={() => patch({ obMitigation: 'close' })}>{t('dir.close')}</Pill>
         </div>
       </Group>
+      )}
 
+      {showSection('smc-fvg') && (
       <Group title={t('pill.fvg')} dataKey="smc-fvg" section="smc-fvg">
         <Toggle label={t('settings.hideFilled')} value={cfg.hideFilledFvg} onChange={(v) => patch({ hideFilledFvg: v })} t={t} />
         <label className="mt-3 block text-[10px] text-slate-400">
@@ -89,7 +100,9 @@ export default function SmcSettingsDrawer({ open, onClose, onBack, cfg, onChange
           />
         </label>
       </Group>
+      )}
 
+      {showSection('smc-equal') && (
       <Group title={t('pill.equal')} dataKey="smc-equal" section="smc-equal">
         <label className="block text-[10px] text-slate-400">
           {t('settings.tolerance')}
@@ -106,7 +119,9 @@ export default function SmcSettingsDrawer({ open, onClose, onBack, cfg, onChange
           <span className="mt-1 block text-left text-[10px] text-gold" dir="ltr">{cfg.eqTolerancePct.toFixed(2)}%</span>
         </label>
       </Group>
+      )}
 
+      {showSection('smc-swings') && (
       <Group title={t('settings.colors')} dataKey="smc-swings" section="smc-swings">
         <div className="grid grid-cols-2 gap-2">
           {COLORS.map((c) => (
@@ -123,6 +138,7 @@ export default function SmcSettingsDrawer({ open, onClose, onBack, cfg, onChange
           ))}
         </div>
       </Group>
+      )}
     </SettingsDrawer>
   );
 }

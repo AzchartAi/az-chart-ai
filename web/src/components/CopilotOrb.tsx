@@ -27,6 +27,7 @@ type ThemeId = 'gold' | 'neon' | 'pro';
 interface ScanCard {
   direction: string;
   school: string;
+  pattern?: string;
   confluence: number;
   entry: number;
   sl: number;
@@ -213,7 +214,7 @@ export default function CopilotOrb() {
   const [liveSignal, setLiveSignal] = useState<{
     symbol: string; frame: string; direction: 'long' | 'short';
     entry: number; sl: number; tp1: number; tp2: number; tp3: number;
-    winRate: number; school: string;
+    winRate: number; school: string; pattern?: string;
   } | null>(null);
   const [webSearched, setWebSearched] = useState(false);
 
@@ -383,7 +384,8 @@ export default function CopilotOrb() {
         const reward = Math.abs(entry - sl);
         result = {
           direction: match.direction === 'long' ? 'صعود' : 'هبوط',
-          school: match.label || match.school,
+          school: match.school,
+          pattern: match.label,
           confluence: match.probability,
           entry, sl,
           tp1: match.tp1 ?? entry + reward,
@@ -400,8 +402,8 @@ export default function CopilotOrb() {
         const reward = price * 0.012;
         result = {
           direction: up ? 'صعود' : 'هبوط',
-          school: 'Gann / Price Action',
-          confluence: 78,
+          school: '',
+          confluence: 50,
           entry: price,
           sl: price * (up ? 0.988 : 1.012),
           tp1: price + reward * (up ? 1 : -1),
@@ -452,7 +454,7 @@ export default function CopilotOrb() {
   const askAZ = useCallback(async (preset?: string) => {
     const attachedImage = chatImage || undefined;
     const question = (preset ?? chatInput).trim() || (attachedImage ? 'حلل صورة الشارت المرفقة' : '');
-    if (!question) return;
+    if (!question || busy) return;
     setChatMessages((messages) => [...messages, { role: 'user', text: question, image: attachedImage }]);
     setChatInput('');
     setChatImage('');
@@ -504,6 +506,7 @@ export default function CopilotOrb() {
     const effectiveResult = matchedSignal ? {
       direction: matchedSignal.direction === 'long' ? 'صعود' : 'هبوط',
       school: matchedSignal.school,
+      pattern: matchedSignal.pattern,
       confluence: matchedSignal.winRate || 70,
       entry: matchedSignal.entry,
       sl: matchedSignal.sl,
@@ -546,7 +549,14 @@ export default function CopilotOrb() {
     }
     if (/قنص|قناص|أعلى احتمال|اعلى احتمال|snipe|scan/i.test(question) && safeResult) {
       const r = safeResult;
-      setChatMessages((messages) => [...messages, { role: 'az', text: `🎯 القناص الفوري: ${r.direction} بثقة ${r.confluence}% · المدرسة: ${r.school}\nEntry ${fmt(r.entry)} | SL ${fmt(r.sl)}\nTP1 ${fmt(r.tp1)} · TP2 ${fmt(r.tp2)} · TP3 ${fmt(r.tp3)}` }]);
+      const snipeSchoolAr: Record<string, string> = { gann: 'جان والفلك', smc: 'السيولة الذكية', elliott: 'موجات إليوت', harmonics: 'التوافقية', harmonic: 'التوافقية', priceaction: 'البرايس أكشن', quant: 'الكوانت', volume: 'الحجم وتدفق الأوامر', omni: 'الفيوجن الشامل' };
+      const snipeKey = String(r.school || '').trim().toLowerCase().replace(/[\s_-]/g, '');
+      const snipeSchool = snipeSchoolAr[snipeKey] || r.school || '—';
+      if (r.confluence < 75) {
+        setChatMessages((messages) => [...messages, { role: 'az', text: `لا قنص مؤهل الآن — أعلى ثقة ${r.confluence}% فقط (عتبة القنص 75%). مرجعياً: ${r.direction} عبر ${snipeSchool}${r.pattern ? ` بنمط ${r.pattern}` : ''} · Entry ${fmt(r.entry)} | SL ${fmt(r.sl)} · TP1 ${fmt(r.tp1)}` }]);
+      } else {
+        setChatMessages((messages) => [...messages, { role: 'az', text: `🎯 القناص الفوري: ${r.direction} بثقة ${r.confluence}% · المدرسة: ${snipeSchool}${r.pattern ? ` · نمط ${r.pattern}` : ''}\nEntry ${fmt(r.entry)} | SL ${fmt(r.sl)}\nTP1 ${fmt(r.tp1)} · TP2 ${fmt(r.tp2)} · TP3 ${fmt(r.tp3)}` }]);
+      }
       setBusy(false);
       setPendingLevel(null);
       return;
@@ -580,7 +590,7 @@ export default function CopilotOrb() {
     setChatMessages((messages) => [...messages, { role: 'az', text: answer }]);
     setPendingLevel(null);
     setBusy(false);
-  }, [chatInput, chatImage, imagePrompt, chartContext, runScan, runWebSearch, symbol, frame, byok, cfAccountId, proxyEndpoint, isAdmin, liveSignal, pendingLevel]);
+  }, [busy, chatInput, chatImage, imagePrompt, chartContext, runScan, runWebSearch, symbol, frame, byok, cfAccountId, proxyEndpoint, isAdmin, liveSignal, pendingLevel]);
 
   const riskAmount = balance * Math.max(0, riskPct) / 100;
   const slDistancePct = card ? Math.abs(card.entry - card.sl) / Math.max(card.entry, 1) * 100 : 1.2;

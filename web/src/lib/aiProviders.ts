@@ -159,16 +159,38 @@ export interface ChatAnswerContext {
   statsByName?: Record<string, { samples: number; targetRate: number }>;
 }
 
-export function localDeterministicAnswer(question: string, card: { direction: string; school: string; confluence: number; entry: number; sl: number; tp1: number; tp2: number; tp3: number } | null, symbol: string, frame: string, ctx?: ChatAnswerContext): string {
+export function localDeterministicAnswer(question: string, card: { direction: string; school: string; pattern?: string; confluence: number; entry: number; sl: number; tp1: number; tp2: number; tp3: number } | null, symbol: string, frame: string, ctx?: ChatAnswerContext): string {
   const lower = String(question || '').toLowerCase();
   const fmtValue = (value: number) => Number.isFinite(value) && value > 0
     ? value.toLocaleString('en-US', { maximumFractionDigits: value < 10 ? 4 : 2 })
     : '—';
-  if (!card) return 'تعذّر فحص السوق الآن. جرّب مرة تانية بعد لحظة.';
-  if (/r\s*\/\s*s|ما معنى r|مضاعف|risk/.test(lower)) return 'R = مضاعف المخاطرة. لو مسافة الوقف 100 نقطة، فـ 1R = 100 و2R = 200 و5R = 500. مستوى R/S في البطاقة بيوضّح المخاطرة مقابل العائد.';
-  if (/tp|هدف|target/.test(lower)) return `أهداف ${symbol.toUpperCase()} على ${frame}: TP1 ${fmtValue(card.tp1)} · TP2 ${fmtValue(card.tp2)} · TP3 ${fmtValue(card.tp3)}. الوقف ${fmtValue(card.sl)}. TP4 وTP5 مضافين في البحث كأهداف ممتدة.`;
-  if (/rare|نادرة/.test(lower)) return 'RARE يعني إن النمط أو المستوى ظهر مرة لثلاث مرات بس في البيانات المحمّلة. ده observed مش نسبة فوز موثوقة.';
-  if (/غان|gann|فلك|astro|زمن/.test(lower)) return `المدرسة المهيمنة حاليًا: ${card.school}. التقارب ${card.confluence}% — الخطوط الفلكية بتتحسب من الدرجة × وحدة السعر + دورات 360°.`;
+  const isAr = /[\u0600-\u06FF]/.test(String(question || ''));
+  const SCHOOLS_AR: Record<string, string> = {
+    gann: 'جان والفلك', smc: 'السيولة الذكية SMC', elliott: 'موجات إليوت',
+    harmonics: 'التوافقية', harmonic: 'التوافقية', priceaction: 'البرايس أكشن',
+    quant: 'الكوانت', volume: 'الحجم وتدفق الأوامر', omni: 'الفيوجن الشامل',
+  };
+  const SCHOOLS_EN: Record<string, string> = {
+    gann: 'Gann & Astro', smc: 'Smart Money', elliott: 'Elliott Waves',
+    harmonics: 'Harmonics', harmonic: 'Harmonics', priceaction: 'Price Action',
+    quant: 'Quant', volume: 'Volume & Order Flow', omni: 'Omni Fusion',
+  };
+  const schoolName = (raw?: string) => {
+    const key = String(raw ?? '').trim().toLowerCase().replace(/[\s_-]/g, '');
+    if (!key) return '';
+    return (isAr ? SCHOOLS_AR[key] : SCHOOLS_EN[key]) || String(raw);
+  };
+  const noSignal = `لا توجد إشارة حية حالياً على ${symbol.toUpperCase()} · ${frame}. فعّل مدرسة من الشرائح العلوية (مثل SMC أو جان) وانتظر اكتمال الفحص، أو انقر أي مستوى على الشارت ثم اسألني عنه.`;
+  const cardHead = (): string => {
+    if (!card) return '';
+    const sch = schoolName(card.school);
+    const pat = card.pattern ? `${isAr ? 'بنمط' : 'pattern'} ${card.pattern}` : '';
+    const via = [sch, pat].filter(Boolean).join(' · ');
+    return `الاتجاه ${card.direction} بتقارب ${card.confluence}%${via ? ` عبر ${via}` : ''}`;
+  };
+  // R/S — no live card needed.
+  if (/r\s*\/\s*s|ما معنى r|مضاعف|risk|ريسك/.test(lower)) return 'R = مضاعف المخاطرة. لو مسافة الوقف 100 نقطة، فـ 1R = 100 و2R = 200 و5R = 500. مستوى R/S في البطاقة بيوضّح المخاطرة مقابل العائد.';
+  // Tapped-level explanation — works without a card.
   if (ctx?.level && /اشرح|لماذا|مستوى|level|explain|equation|معادلة|هذا الخط/.test(lower)) {
     const lvl = ctx.level;
     const src = String(lvl.source || '');
@@ -186,6 +208,10 @@ export function localDeterministicAnswer(question: string, card: { direction: st
     return `هذا المستوى (${src} عند ${fmtValue(lvl.price)}) مرسوم لأنه ${aspectGloss}${eq}${det}${dist} كسره/اختراقه بإغلاق شمعة يبطل قراءته.`;
   }
   const patterns = ctx?.patterns ?? [];
+  const liveRef = ctx?.livePrice && ctx.livePrice > 0 ? ctx.livePrice : 0;
+  const sortedPatterns = [...patterns].sort((a, b) => (liveRef > 0
+    ? Math.abs(a.przMid - liveRef) - Math.abs(b.przMid - liveRef)
+    : (b.score ?? 0) - (a.score ?? 0)));
   const patternLine = (pt: ChatVisiblePattern) => {
     const stat = ctx?.statsByName?.[pt.name];
     const hist = stat && stat.samples >= 30 ? ` · وصول كامل تاريخي ${stat.targetRate}% (${stat.samples} عينة)` : '';
@@ -194,25 +220,59 @@ export function localDeterministicAnswer(question: string, card: { direction: st
   };
   if (/كم نموذج|عدد النماذج|كم نمط|عدد الأنماط|اذكر النماذج|ما النماذج|count.*pattern|patterns.*count|list.*pattern/.test(lower)) {
     if (!patterns.length) return `لا نماذج هارمونيك ظاهرة على ${symbol.toUpperCase()} · ${frame} حاليًا. جرّب فريمًا آخر أو فعّل طبقة الهارمونيك.`;
-    const lines = patterns.slice(0, 8).map((pt, i) => `${i + 1}. ${patternLine(pt)}`);
-    return `على ${symbol.toUpperCase()} · ${frame} يوجد ${patterns.length} نموذج هارمونيك ظاهر:\n${lines.join('\n')}${patterns.length > 8 ? `\n…و${patterns.length - 8} أخرى. اسأل باسم نمط محدد للتفاصيل.` : ''}`;
+    const lines = sortedPatterns.slice(0, 8).map((pt, i) => `${i + 1}. ${patternLine(pt)}`);
+    return `على ${symbol.toUpperCase()} · ${frame} يوجد ${patterns.length} نموذج هارمونيك ظاهر${liveRef > 0 ? ' (مرتبة بالأقرب للسعر الحالي)' : ''}:\n${lines.join('\n')}${patterns.length > 8 ? `\n…و${patterns.length - 8} أخرى. اسأل باسم نمط محدد للتفاصيل.` : ''}`;
   }
   if (/الأقرب|اقرب|أقرب|nearest/.test(lower) && patterns.length) {
-    const ref = ctx?.livePrice && ctx.livePrice > 0 ? ctx.livePrice : patterns[0].przMid;
-    const nearest = [...patterns].sort((a, b) => Math.abs(a.przMid - ref) - Math.abs(b.przMid - ref))[0];
+    const ref = liveRef || patterns[0].przMid;
+    const nearest = sortedPatterns[0];
     const dist = ref > 0 ? (Math.abs(nearest.przMid - ref) / ref) * 100 : 0;
     return `أقرب نموذج للسعر الحالي (${fmtValue(ref)}): ${patternLine(nearest)} — المسافة ${dist.toFixed(2)}% من PRZ.`;
   }
-  const namedPattern = patterns.find((pt) => lower.includes(pt.name.toLowerCase()));
+  const namedPattern = sortedPatterns.find((pt) => lower.includes(pt.name.toLowerCase()));
   if (namedPattern) {
     return `${patternLine(namedPattern)}. الوقف ${fmtValue(namedPattern.sl)}، ${namedPattern.completed ? 'اكتمل لمس PRZ' : 'لم يلمس PRZ بعد'}.`;
   }
-  if (/smc|مال|سيولة|liquidity/.test(lower)) return `قراءة السيولة: ${card.direction} بتقارب ${card.confluence}%، دخول ${fmtValue(card.entry)}. ابحث عن تجمعات السيولة قبل TP1.`;
-  if (!/حلل|تحليل|اتجاه|إعداد|سعر|دخول|هدف|قارن|مدرسة|buy|sell|long|short|analysis|setup|trend|price/.test(lower)) {
-    return `ده سؤال عام، وإجابته المحلية محدودة. عن الشارت الحالي (${symbol.toUpperCase()} · ${frame}) أقدر أقول: الاتجاه ${card.direction} بتقارب ${card.confluence}% عبر ${card.school}، دخول ${fmtValue(card.entry)} ووقف ${fmtValue(card.sl)}. اسأل عن التحليل أو الهدف أو R/S لتفاصيل أدق.`;
+  if (/إحصائيات|احصائيات|إحصاء|احصاء|stats|statistics/.test(lower)) {
+    const entries = Object.entries(ctx?.statsByName ?? {}).filter(([, v]) => v && v.samples > 0);
+    if (!entries.length) return card ? `لا أرشيف إحصائي محفوظ بعد لهذا السؤال. حالياً: ${cardHead()} — دخول ${fmtValue(card.entry)} ووقف ${fmtValue(card.sl)}.` : noSignal;
+    const total = entries.reduce((acc, [, v]) => acc + v.samples, 0);
+    const wavg = Math.round(entries.reduce((acc, [, v]) => acc + v.targetRate * v.samples, 0) / Math.max(1, total));
+    const top = entries.slice().sort((a, b) => b[1].samples - a[1].samples).slice(0, 3)
+      .map(([name, v]) => `${name} ${v.targetRate}% (n=${v.samples})`).join(' · ');
+    return `إحصائيات الأنماط التاريخية: متوسط الوصول الكامل ${wavg}% من إجمالي ${total} عينة عبر ${entries.length} نمطاً موثقاً. الأكثر عينات: ${top}.${card ? ` حالياً: ${cardHead()}.` : ''}`;
   }
+  if (/قارن المدارس|مقارنة المدارس|أي مدرسة أقوى|اقوى مدرسة|أقوى مدرسة|compare.*school|best school/i.test(lower)) {
+    if (!card) return noSignal;
+    const sch = schoolName(card.school);
+    return `المدرسة المهيمنة على ${symbol.toUpperCase()} · ${frame} حالياً هي ${sch || 'غير محددة'}${card.pattern ? ` (نمط ${card.pattern})` : ''} بتقارب ${card.confluence}%. لا أملك ترتيباً عددياً حياً لباقي المدارس في هذه اللحظة — فعّل أكثر من مدرسة وقارن بطاقاتها في المحلل.`;
+  }
+  if (/حالة الشارت|حالة السوق|وضع الشارت|market status|chart state|market overview/i.test(lower)) {
+    if (!card) return noSignal;
+    const weak = card.confluence < 60 ? `لا يوجد إعداد قوي الآن — أعلى تقارب ${card.confluence}% فقط، فالتعليق التالي مرجعي لا تنفيذي. ` : '';
+    return `${weak}${symbol.toUpperCase()} · ${frame}: ${cardHead()}. الدخول ${fmtValue(card.entry)} والوقف ${fmtValue(card.sl)} وTP1 ${fmtValue(card.tp1)}.${patterns.length ? ` الأنماط التوافقية الظاهرة: ${patterns.length}.` : ''}`;
+  }
+  if (/tp|هدف|أهداف|اهداف|target/.test(lower)) {
+    if (!card) return noSignal;
+    return `أهداف ${symbol.toUpperCase()} على ${frame}: TP1 ${fmtValue(card.tp1)} · TP2 ${fmtValue(card.tp2)} · TP3 ${fmtValue(card.tp3)}. الوقف ${fmtValue(card.sl)}. TP4 وTP5 مضافين في البحث كأهداف ممتدة.`;
+  }
+  if (/rare|نادرة/.test(lower)) return 'RARE يعني إن النمط أو المستوى ظهر مرة لثلاث مرات بس في البيانات المحمّلة. ده observed مش نسبة فوز موثوقة.';
+  if (/غان|gann|فلك|astro|زمن/.test(lower)) {
+    if (!card) return noSignal;
+    return `المدرسة المهيمنة حاليًا: ${schoolName(card.school) || card.school}. التقارب ${card.confluence}% — الخطوط الفلكية بتتحسب من الدرجة × وحدة السعر + دورات 360°.`;
+  }
+  if (/smc|مال|سيولة|liquidity/.test(lower)) {
+    if (!card) return noSignal;
+    return `قراءة السيولة: ${cardHead()}، دخول ${fmtValue(card.entry)}. ابحث عن تجمعات السيولة قبل TP1.`;
+  }
+  if (!/حلل|تحليل|اتجاه|إعداد|سعر|دخول|هدف|أهداف|قارن|مدرسة|buy|sell|long|short|analysis|setup|trend|price|حالة/.test(lower)) {
+    return card
+      ? `سؤال عام وإجابته المحلية محدودة. عن الشارت الحالي (${symbol.toUpperCase()} · ${frame}): ${cardHead()}، دخول ${fmtValue(card.entry)} ووقف ${fmtValue(card.sl)}. اسأل عن التحليل أو الأهداف أو R/S لتفاصيل أدق.`
+      : noSignal;
+  }
+  if (!card) return noSignal;
   const weak = card.confluence < 60 ? `لا يوجد إعداد قوي الآن — أعلى تقارب ${card.confluence}% فقط، فالتعليق التالي مرجعي لا تنفيذي. ` : '';
-  return `${weak}${symbol.toUpperCase()} · ${frame}: اتجاه ${card.direction} بتقارب ${card.confluence}% عبر ${card.school}. الدخول ${fmtValue(card.entry)} والوقف ${fmtValue(card.sl)}.`;
+  return `${weak}${symbol.toUpperCase()} · ${frame}: ${cardHead()}. الدخول ${fmtValue(card.entry)} والوقف ${fmtValue(card.sl)}.`;
 }
 
 export function loadByokKeys(): Partial<Record<ProviderId, string>> {
