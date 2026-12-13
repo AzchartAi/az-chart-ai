@@ -2970,7 +2970,7 @@ body { background: var(--obsidian); }
 
 /* ---------- Header demo pill fit + sheet content sizing ---------- */
 @media (max-width: 767px) {
-  .top-frame-bar select { min-width: 60px !important; padding-inline: 4px !important; }
+  .top-frame-bar select { min-width: 52px !important; padding-inline: 4px !important; }
   .top-frame-bar .header-change { display: none !important; }
   [data-split-pane="bottom"] { min-height: 0 !important; }
   .mobile-home-frame { padding-top: 34px; }

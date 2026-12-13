@@ -222,8 +222,9 @@ export default function GannamoChart({
   const [flowAlert, setFlowAlert] = useState('');
   const [levelFocus, setLevelFocus] = useState<string | null>(null);
   const [showPastHits, setShowPastHits] = useState(true);
-  const [showFutureTargets, setShowFutureTargets] = useState(true);
-  useEffect(() => { requestAnimationFrame(() => drawRef.current()); }, [showFutureTargets, showPastHits]);
+  // Single targets switch: past achieved + future targets together (owner).
+  const showFutureTargets = showPastHits;
+  useEffect(() => { requestAnimationFrame(() => drawRef.current()); }, [showPastHits]);
   const [demoDrafts, setDemoDrafts] = useState<Record<string, { sl?: number; tp1?: number }>>({});
   const demoDraftsRef = useRef(demoDrafts);
   demoDraftsRef.current = demoDrafts;
@@ -2373,7 +2374,7 @@ export default function GannamoChart({
               source: lt.label,
               price: lt.entry,
               time: cleanBars[bucket.latestIdx]?.t || '',
-              detail: `${bucket.count} achieved trade(s) here · ${lt.direction} · Entry $${fmt(lt.entry, unit)} · SL $${fmt(lt.sl, unit)} · Targets ${ltTargets.map((t) => `$${fmt(t.price, unit)}`).join(' / ') || '—'} · Hit TP${Math.max(1, lt.targetsHit)} · R ${lt.rMultiple.toFixed(2)} · Trades: ${bucket.setups.slice(-5).map((e) => `${String(cleanBars[e.idx]?.t || '').slice(0, 10)} $${fmt(e.setup.entry, unit)} TP${Math.max(1, e.setup.targetsHit)}`).join(' · ')}`,
+              detail: `${bucket.count} achieved trade(s) here · ${lt.direction} · Entry $${fmt(lt.entry, unit)} · SL $${fmt(lt.sl, unit)} · Targets ${ltTargets.map((t) => `$${fmt(t.price, unit)}`).join(' / ') || '—'} · Hit TP${Math.max(1, lt.targetsHit)} · R ${lt.rMultiple.toFixed(2)} · Trades (${bucket.setups.length}): ${bucket.setups.map((e) => `${String(cleanBars[e.idx]?.t || '').slice(0, 10)} $${fmt(e.setup.entry, unit)} TP${Math.max(1, e.setup.targetsHit)} R${e.setup.rMultiple.toFixed(2)}`).join(' · ')}`,
             },
           });
         });
@@ -2666,13 +2667,18 @@ export default function GannamoChart({
     root?.setAttribute('data-unicorn-count', String(institutionalCounts.unicorn));
 
     ctx.restore();
-  }, [bars, frame, mode, cfg, smcCfg, gannCfg, layers, ephemeris, aspectLines, smc, pivot, fanRays, renderSq9Pivots, unit, visibleRange, olderLoads, macd, gannCfg.showMacd, inspector, orderFlow, profiles, deltaData, sweeps, replayIndex, flowAlert, displayBars, elliott, harmonics, liquidityData, mergedSetups, advanced, market, autoScan, schoolPlan, schoolTargetExtras, institutionalCounts, target, laserToken, simpleMode, ladder, ladderAnchors, levelFocus, showPastHits, showFutureTargets, demoPositions, drawLiquidity, rsiSeries, liveForming]);
+  }, [bars, frame, mode, cfg, smcCfg, gannCfg, layers, ephemeris, aspectLines, smc, pivot, fanRays, renderSq9Pivots, unit, visibleRange, olderLoads, macd, gannCfg.showMacd, inspector, orderFlow, profiles, deltaData, sweeps, replayIndex, flowAlert, displayBars, elliott, harmonics, liquidityData, mergedSetups, advanced, market, autoScan, schoolPlan, schoolTargetExtras, institutionalCounts, target, laserToken, simpleMode, ladder, ladderAnchors, levelFocus, showPastHits, demoPositions, drawLiquidity, rsiSeries, liveForming]);
 
   drawRef.current = draw;
   useEffect(() => { if (ready) requestAnimationFrame(draw); }, [draw, ready]);
 
   const handleCanvasClick = (event: React.MouseEvent<HTMLCanvasElement>) => {
     const picking = gannPicker === 'sq9' || gannPicker === 'fan';
+    if (!picking && !pivotPicker && gannCfg.pivotMode !== 'manual') {
+      const r0 = event.currentTarget.getBoundingClientRect();
+      clickInspectorRef.current?.(event.clientX - r0.left, event.clientY - r0.top);
+      return;
+    }
     if (!picking && !pivotPicker && gannCfg.pivotMode !== 'manual') return;
     if (!chartRef.current || !candleRef.current || !bars.length) return;
     const rect = event.currentTarget.getBoundingClientRect();
@@ -3180,26 +3186,15 @@ export default function GannamoChart({
         <button
           type="button"
           data-chart-past-toggle="true"
+          data-chart-targets-toggle="true"
           aria-pressed={showPastHits}
-          aria-label="Toggle achieved trades markers"
-          title="الصفقات المحققة"
+          aria-label="Toggle all targets (achieved + future)"
+          title="الأهداف — محققة ومستقبلية"
           onClick={() => setShowPastHits((value) => !value)}
-          className={`flex h-8 w-8 items-center justify-center rounded-lg border text-sm ${showPastHits ? 'border-emerald-500/60 bg-emerald-500/15 text-emerald-300' : 'border-line bg-[rgba(11,15,26,.55)] text-slate-500 hover:border-gold'}`}
-        >
-          ✓
-        </button>
-        <button
-          type="button"
-          data-chart-future-toggle="true"
-          data-show-future-targets={showFutureTargets ? 'true' : 'false'}
-          aria-pressed={showFutureTargets}
-          aria-label="Toggle future targets"
-          title="الأهداف المستقبلية"
-          onClick={() => setShowFutureTargets((value) => !value)}
           className="flex h-9 min-h-9 w-9 min-w-9 flex-col items-center justify-center gap-0.5 rounded-lg border border-line bg-[rgba(11,15,26,.55)] px-0.5 py-1 text-[7px] font-bold leading-none text-slate-300 hover:border-gold"
         >
-          <span className={`text-[13px] leading-none ${showFutureTargets ? 'text-gold' : 'text-slate-500'}`} translate="no">◎</span>
-          <span>{showFutureTargets ? 'أهداف' : 'مخفية'}</span>
+          <span className={`text-[13px] leading-none ${showPastHits ? 'text-emerald-300' : 'text-slate-500'}`} translate="no">✓</span>
+          <span>{showPastHits ? 'أهداف' : 'مخفية'}</span>
         </button>
         <button
           type="button"

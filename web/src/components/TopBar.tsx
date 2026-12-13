@@ -105,7 +105,7 @@ export default function TopBar({
   const [moreOpen, setMoreOpen] = useState(false);
   const gearClass = 'flex h-7 min-h-7 w-7 min-w-7 shrink-0 items-center justify-center rounded-lg border border-line bg-slate-800/60 text-[10px] text-slate-400 hover:border-gold hover:text-gold';
   const menuItemClass = 'flex min-h-9 w-full items-center justify-between rounded-lg px-3 text-[11px] text-slate-200 hover:bg-white/5';
-  const selectClass = 'h-8 min-w-[78px] rounded-lg border border-line bg-card px-1.5 text-[9px] text-slate-200 outline-none focus:border-gold';
+  const selectClass = 'h-8 min-w-[64px] rounded-lg border border-line bg-card px-1.5 text-[9px] text-slate-200 outline-none focus:border-gold';
   const symbolCode = meta[symbol]?.code || 'BTCUSDT';
   const symbolKeys = Array.from(new Set<string>([...SYMBOL_KEYS, ...Object.keys(meta)]))
     .filter((key) => !islamicMode || meta[key]?.tradableSpot !== false);
@@ -251,7 +251,7 @@ export default function TopBar({
         )}
         <span className="hidden text-[9px] text-slate-500 lg:inline" translate="no">{symbolCode}</span>
 
-        <select aria-label="timeframe" value={frame} onChange={(e) => onFrame(e.target.value)} className={`${selectClass} w-16`} translate="no">
+        <select aria-label="timeframe" value={frame} onChange={(e) => onFrame(e.target.value)} className={`${selectClass} w-[52px] min-w-[52px] appearance-none pr-4`} style={{ width: 52 }} translate="no">
           {FRAMES.map((f) => <option key={f} value={f}>{f}</option>)}
         </select>
         <button
