@@ -127,9 +127,7 @@ export default function AiAnalysisDrawer({
     || /^(auto-)?fusion-/.test(String(setup?.id ?? '')));
   const cardSetups = fusedSetups.length ? fusedSetups : setups;
   const independentSignals = (effectiveScan?.signals ?? []).filter((signal) => signal && signal.stage !== 'fusion');
-  const independentCount = effectiveScan?.stageSummary?.independent ?? independentSignals.length;
-  const fusionCount = effectiveScan?.stageSummary?.fusion ?? (effectiveScan?.signals ?? []).filter((signal) => signal?.stage === 'fusion').length;
-  const [aiTab, setAiTab] = useState<'past' | 'future' | 'omni'>('omni');
+  const [aiTab, setAiTab] = useState<'past' | 'future'>('future');
   // Frame filter only (owner decision: type/symbol steps removed — the
   // chart's symbol/frame already scope the scan; results re-filter instantly).
   const [chainFrame, setChainFrame] = useState<string>('ALL');
@@ -161,9 +159,10 @@ export default function AiAnalysisDrawer({
   };
   const visibleSetups = (aiTab === 'past'
     ? setups.filter((setup) => setup.range === 'historical')
-    : aiTab === 'future'
-      ? setups.filter((setup) => setup.range !== 'historical' && !isStaleSetup(setup))
-      : cardSetups).filter((setup) => matchesChain(setup));
+    : setups.filter((setup) => setup.range !== 'historical' && !isStaleSetup(setup))).filter((setup) => matchesChain(setup));
+  // Summary counts derive from the SAME visible lists the user sees (single source).
+  const independentCount = independentSignals.filter((sig) => matchesChain(sig)).length;
+  const fusionCount = visibleSetups.length;
   const sortedSetups = visibleSetups.slice().sort((a, b) => {
     const ca = assetClassOf(symbolKeyOf(a)); const cb = assetClassOf(symbolKeyOf(b));
     const classRank = (c: string) => (c === 'Crypto' ? 0 : c === 'Gold/Metals' ? 1 : 2);
@@ -312,7 +311,6 @@ export default function AiAnalysisDrawer({
             {([
               ['past', 'analysis.pastShort', 'analysis.pastHint'],
               ['future', 'analysis.futureShort', 'analysis.futureHint'],
-              ['omni', 'analysis.omniShort', 'analysis.omniHint'],
             ] as const).map(([id, labelKey, hintKey]) => (
               <button
                 key={id}
@@ -328,7 +326,7 @@ export default function AiAnalysisDrawer({
               </button>
             ))}
           </div>
-          <p className="text-[9px] text-slate-500" data-ai-tab-hint="true">{t(aiTab === 'past' ? 'analysis.pastHint' : aiTab === 'future' ? 'analysis.futureHint' : 'analysis.omniHint')}</p>
+          <p className="text-[9px] text-slate-500" data-ai-tab-hint="true">{t(aiTab === 'past' ? 'analysis.pastHint' : 'analysis.futureHint')}</p>
           {frameStatsRows.length > 0 && (
             <div className="flex flex-wrap items-center gap-1.5" data-ai-frame-stats="true" data-ai-frame-stats-scope={frameStatsSchools.length > 1 ? 'fusion' : (frameStatsSchools[0] ?? 'single')}>
               <span className="text-[9px] font-bold text-slate-400">{frameStatsTitle}:</span>

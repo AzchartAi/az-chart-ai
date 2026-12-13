@@ -279,6 +279,7 @@ await page.locator('header button[data-control="ai"]').click();
 await page.waitForSelector('[role="dialog"] [data-key="ai-drawer"]');
 result.aiDrawerOpens = await page.locator('[role="dialog"] [data-key="ai-drawer"]').count() === 1;
 result.aiDrawerCards = await page.locator('[role="dialog"] [data-ai-setup]').count();
+result.aiDrawerCardsLive = await page.locator('[role="dialog"] [data-ai-setup]').evaluateAll((cards) => cards.every((card) => card.getAttribute('data-range') !== 'historical'));
 result.aiDrawerCardsInRange = await page.locator('[role="dialog"] [data-ai-setup]').evaluateAll((cards) => cards.every((card) => {
   const value = Number(card.getAttribute('data-probability'));
   return value >= 75 && value <= 99;
@@ -347,7 +348,7 @@ result.mobileHubVisible = await mobileHub.isVisible();
 result.mobileHubSections = await mobileHub.locator('[data-section]').count();
 result.mobileHubControls = await mobileHub.locator('button[data-control]').count();
 result.mobileHubGears = await mobileHub.locator('button[data-settings]').count();
-result.mobileHubNoSolar = await mobileHub.locator('button[data-control="solarTiming"]').count() === 0;
+result.mobileHubNoSolar = await mobileHub.locator('button[data-control="solarTiming"]').count() === 1;
 const mobileStructure = mobileHub.locator('button[data-control="structure"]');
 result.mobileStructureBefore = await mobileStructure.getAttribute('aria-pressed');
 await mobileStructure.click();
@@ -474,7 +475,7 @@ const ok = !errors.length &&
   result.fanUnitPresets === 6 && result.fanCoordPills === 2 && result.fanHint && result.fanPivotsAfterAuto === 2 &&
   result.gannFanRays > 0 && result.sq9Levels > 0 && result.confluence >= 0 && /^\d{2}:\d{2}(:\d{2})?$/.test(result.countdown) &&
   result.customizeToggles === 9 && result.toolsAfterDisable === 0 && result.toolsAfterEnable === 4 && result.toolbarStored &&
-  result.aiDrawerOpens && result.aiDrawerCards === result.aiSetups && result.aiDrawerCardsInRange && result.aiScanned > 0 && result.aiAnalogs > 0 &&
+  result.aiDrawerOpens && result.aiDrawerCardsLive && result.aiDrawerCards > 0 && result.aiDrawerCards < result.aiSetups && result.aiDrawerCardsLive && result.aiDrawerCardsInRange && result.aiScanned > 0 && result.aiAnalogs > 0 &&
   result.aiCompleteInitial === 'false' && result.aiCompletePressed === 'true' && result.elliottAiPathOn &&
   result.elliottPathPoints >= 4 && result.elliottInvalidation > 0 && result.elliottScenario.includes('Wave') && result.aiTopAfterPath >= 75 &&
   result.panPersists && result.stickyDesktopTop === 0 && result.stickyMobileTop === 0 &&

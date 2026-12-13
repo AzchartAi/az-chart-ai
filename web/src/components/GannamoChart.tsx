@@ -222,6 +222,8 @@ export default function GannamoChart({
   const [flowAlert, setFlowAlert] = useState('');
   const [levelFocus, setLevelFocus] = useState<string | null>(null);
   const [showPastHits, setShowPastHits] = useState(true);
+  const [showFutureTargets, setShowFutureTargets] = useState(true);
+  useEffect(() => { requestAnimationFrame(() => drawRef.current()); }, [showFutureTargets, showPastHits]);
   const [demoDrafts, setDemoDrafts] = useState<Record<string, { sl?: number; tp1?: number }>>({});
   const demoDraftsRef = useRef(demoDrafts);
   demoDraftsRef.current = demoDrafts;
@@ -235,6 +237,20 @@ export default function GannamoChart({
   autoAnchorRef.current = { kind: autoAnchorKind, onAddSq9Pivot, onAddFanPivot };
   pickersRef.current = { gannPicker, pivotPicker, manual: gannCfg.pivotMode === 'manual' };
   replayRef.current = { enabled: orderFlow.replay.enabled, index: replayIndex };
+
+  // TopBar replay button (beside timeframe) toggles play/pause via event.
+  useEffect(() => {
+    const onToggle = () => {
+      if (!orderFlow.replay.enabled) return;
+      setReplayPlaying((v) => !v);
+    };
+    window.addEventListener('az:replay-toggle', onToggle);
+    return () => window.removeEventListener('az:replay-toggle', onToggle);
+  }, [orderFlow.replay.enabled]);
+
+  useEffect(() => {
+    window.dispatchEvent(new CustomEvent('az:replay-state', { detail: { playing: replayPlaying, enabled: orderFlow.replay.enabled } }));
+  }, [replayPlaying, orderFlow.replay.enabled]);
 
   useEffect(() => {
     const id = window.setInterval(() => setTick((n) => n + 1), 1000);
@@ -2365,7 +2381,7 @@ export default function GannamoChart({
       }
 
       const future = schoolPlan.futureSetup;
-      if (future) {
+      if (future && showFutureTargets) {
         const futureLong = future.direction === 'long' || (future.direction !== 'short' && future.entry > future.sl);
         const validTargetPrice = (v: number) => Number.isFinite(v) && v > 0 && (futureLong ? v > future.entry : v < future.entry);
         const targetRows = (future.targets && future.targets.length
@@ -2650,10 +2666,10 @@ export default function GannamoChart({
     root?.setAttribute('data-unicorn-count', String(institutionalCounts.unicorn));
 
     ctx.restore();
-  }, [bars, frame, mode, cfg, smcCfg, gannCfg, layers, ephemeris, aspectLines, smc, pivot, fanRays, renderSq9Pivots, unit, visibleRange, olderLoads, macd, gannCfg.showMacd, inspector, orderFlow, profiles, deltaData, sweeps, replayIndex, flowAlert, displayBars, elliott, harmonics, liquidityData, mergedSetups, advanced, market, autoScan, schoolPlan, schoolTargetExtras, institutionalCounts, target, laserToken, simpleMode, ladder, ladderAnchors, levelFocus, showPastHits, demoPositions, drawLiquidity, rsiSeries, liveForming]);
+  }, [bars, frame, mode, cfg, smcCfg, gannCfg, layers, ephemeris, aspectLines, smc, pivot, fanRays, renderSq9Pivots, unit, visibleRange, olderLoads, macd, gannCfg.showMacd, inspector, orderFlow, profiles, deltaData, sweeps, replayIndex, flowAlert, displayBars, elliott, harmonics, liquidityData, mergedSetups, advanced, market, autoScan, schoolPlan, schoolTargetExtras, institutionalCounts, target, laserToken, simpleMode, ladder, ladderAnchors, levelFocus, showPastHits, showFutureTargets, demoPositions, drawLiquidity, rsiSeries, liveForming]);
 
   drawRef.current = draw;
-  useEffect(() => { requestAnimationFrame(draw); }, [draw, ready]);
+  useEffect(() => { if (ready) requestAnimationFrame(draw); }, [draw, ready]);
 
   const handleCanvasClick = (event: React.MouseEvent<HTMLCanvasElement>) => {
     const picking = gannPicker === 'sq9' || gannPicker === 'fan';
@@ -3117,7 +3133,7 @@ export default function GannamoChart({
         {status}
       </div>
       <div
-        className="absolute right-[76px] z-20 flex flex-col gap-1"
+        className="pointer-events-auto absolute right-[76px] z-30 flex flex-col gap-1"
         style={{
           bottom: gannCfg.showMacd || gannCfg.showRsi
             ? (gannCfg.showMacd && gannCfg.showRsi ? 'calc(max(128px, 34%) + 8px)' : 'calc(max(64px, 17%) + 8px)')
@@ -3171,6 +3187,18 @@ export default function GannamoChart({
           className={`flex h-8 w-8 items-center justify-center rounded-lg border text-sm ${showPastHits ? 'border-emerald-500/60 bg-emerald-500/15 text-emerald-300' : 'border-line bg-[rgba(11,15,26,.55)] text-slate-500 hover:border-gold'}`}
         >
           ✓
+        </button>
+        <button
+          type="button"
+          data-chart-future-toggle="true"
+          data-show-future-targets={showFutureTargets ? 'true' : 'false'}
+          aria-pressed={showFutureTargets}
+          aria-label="Toggle future targets"
+          title="الأهداف المستقبلية"
+          onClick={() => setShowFutureTargets((value) => !value)}
+          className={`flex h-8 w-8 items-center justify-center rounded-lg border text-sm ${showFutureTargets ? 'border-gold/60 bg-gold/15 text-gold' : 'border-line bg-[rgba(11,15,26,.55)] text-slate-500 hover:border-gold'}`}
+        >
+          ◎
         </button>
         <button
           type="button"

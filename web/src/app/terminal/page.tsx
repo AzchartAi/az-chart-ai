@@ -358,6 +358,15 @@ export default function Page() {
   // must never open/close trades (they closed fresh trades on refresh).
   const demo = useDemoAccount(livePrice, lastPrice > 0);
   const [demoManageOpen, setDemoManageOpen] = useState(false);
+  const [replayPlaying, setReplayPlaying] = useState(false);
+  useEffect(() => {
+    const onState = (event: Event) => {
+      const d = (event as CustomEvent<{ playing?: boolean; enabled?: boolean }>).detail;
+      setReplayPlaying(Boolean(d?.playing));
+    };
+    window.addEventListener('az:replay-state', onState);
+    return () => window.removeEventListener('az:replay-state', onState);
+  }, []);
   const demoSpreadHalf = unit * 0.32;
   const demoSellPrice = Math.max(0, livePrice - demoSpreadHalf);
   const demoBuyPrice = livePrice + demoSpreadHalf;
@@ -1350,6 +1359,8 @@ export default function Page() {
               layers={layers} toolsActive={toolsActive} activeTool={activeTool}
               visibility={toolbar} orderFlow={orderFlow}
               onToggleFlow={toggleFlow} onOpenFlowSettings={openFlowSettings}
+              replayPlaying={replayPlaying}
+              onToggleReplayPlay={() => window.dispatchEvent(new CustomEvent('az:replay-toggle'))}
               lang={lang}
               onSymbol={setSymbol} onFrame={setFrame} onTemplate={applyTemplate}
               onOpenTool={openTool}

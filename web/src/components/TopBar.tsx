@@ -42,6 +42,9 @@ interface Props {
   onToggleCore: (id: ToolId) => void;
   onOpenCoreSettings: (id: ToolId) => void;
   onToggleFlow: (id: FlowToolId) => void;
+  /** Replay play/pause state owned by the chart; button sits beside the timeframe. */
+  replayPlaying?: boolean;
+  onToggleReplayPlay?: () => void;
   onOpenFlowSettings: (section: FlowSettingsSection) => void;
   onToggleAdvanced: (id: AdvancedToggleId) => void;
   onOpenAdvancedSettings: (id: AdvancedToggleId) => void;
@@ -93,7 +96,7 @@ function ToolButton({
 
 export default function TopBar({
   symbol, price, change24h, frame, template, meta, layers, toolsActive, activeTool, visibility, orderFlow, lang,
-  onSymbol, onFrame, onTemplate, onToggleCore, onOpenCoreSettings, onToggleFlow, onOpenFlowSettings,
+  onSymbol, onFrame, onTemplate, onToggleCore, onOpenCoreSettings, onToggleFlow, onOpenFlowSettings, replayPlaying, onToggleReplayPlay,
   onToggleAdvanced, onOpenAdvancedSettings, onOpenAi, onCustomize, onToggleLang, onFullScreen,
   user, onOpenAuth, onSignOut, onAutoScan, autoScanActive,
   onTrackPivot, onMorningBrief, onAlerts, onIslamic, onExport, onBackup,
@@ -251,6 +254,22 @@ export default function TopBar({
         <select aria-label="timeframe" value={frame} onChange={(e) => onFrame(e.target.value)} className={`${selectClass} w-20`} translate="no">
           {FRAMES.map((f) => <option key={f} value={f}>{f}</option>)}
         </select>
+        <button
+          type="button"
+          data-top-replay="true"
+          aria-pressed={Boolean(orderFlow.replay.enabled)}
+          aria-label={orderFlow.replay.enabled ? (replayPlaying ? '⏸' : '▶') : (lang === 'ar' ? 'تشغيل الريبلاي' : 'Start replay')}
+          title={lang === 'ar' ? 'ريبلاي الشارت' : 'Chart replay'}
+          onClick={() => {
+            if (!orderFlow.replay.enabled) onToggleFlow('replay');
+            else onToggleReplayPlay?.();
+          }}
+          className={`flex h-9 min-h-9 shrink-0 items-center gap-1 rounded-lg border px-2 text-[10px] font-bold transition ${orderFlow.replay.enabled ? 'border-gold bg-gold/15 text-gold' : 'border-line bg-slate-800/60 text-slate-400 hover:border-gold hover:text-gold'}`}
+        >
+          <span translate="no">{orderFlow.replay.enabled ? (replayPlaying ? '⏸' : '▶') : '⏪'}</span>
+          <span className="hidden sm:inline">{lang === 'ar' ? 'ريبلاي' : 'Replay'}</span>
+          {orderFlow.replay.enabled && <span className="text-[8px]" translate="no">●</span>}
+        </button>
         <div className="hidden shrink-0 items-center gap-0.5 lg:flex" data-tf-segmented translate="no">
           {['15m', '1h', '4h', '1D', '1W'].map((seed) => (
             <button
