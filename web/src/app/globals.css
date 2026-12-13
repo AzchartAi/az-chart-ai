@@ -1870,6 +1870,34 @@ canvas { display: block; }
 }
 .ai-drawer-collapsed { padding: 0; }
 
+/* Owner: fullscreen + indicators buttons sit beside the CLOSE countdown,
+   pushed right so they never overlap price labels. */
+[data-chart-top-actions="true"] {
+  position: absolute;
+  top: 8px;
+  right: 190px;
+  z-index: 25;
+  display: flex;
+  gap: 4px;
+}
+@media (max-width: 767px) {
+  [data-chart-top-actions="true"] { right: 168px; }
+}
+.chart-top-action {
+  min-height: 34px;
+  padding: 4px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(245,192,66,.4);
+  background: rgba(8,10,16,.72);
+  color: #FDE68A;
+  font-size: 9px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.chart-top-action-on { border-color: rgba(245,158,11,.85); background: rgba(245,158,11,.18); }
+
 /* Readability over fully-transparent surfaces: shadow on the TEXT only,
    backgrounds stay clear as requested (no added opacity/fog). */
 .ai-drawer-slim, [data-copilot-panel="true"], [data-school-atom-panel="true"] {
@@ -2908,10 +2936,10 @@ body { background: var(--obsidian); }
 .obsidian-root > main, .obsidian-root > footer { position: relative; z-index: 1; }
 
 /* ---------- Chart countdown + closed-sheet fill ---------- */
-.y-axis-countdown { position: absolute; top: 8px; right: 78px; z-index: 20; display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px; border-radius: 999px; border: 1px solid rgba(245,192,66,.4); background: rgba(8,10,16,.88); font-size: 9px; letter-spacing: .08em; color: #94A3B8; pointer-events: none; }
+.y-axis-countdown { position: absolute; top: 8px; right: 112px; z-index: 20; display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px; border-radius: 999px; border: 1px solid rgba(245,192,66,.4); background: rgba(8,10,16,.88); font-size: 9px; letter-spacing: .08em; color: #94A3B8; pointer-events: none; }
 .y-axis-countdown b { color: #FDE68A; font-size: 10px; }
 @media (max-width: 767px) {
-  .y-axis-countdown { right: 62px; }
+  .y-axis-countdown { right: 96px; }
   .sheet-closed [data-split-pane="top"] { height: calc(100dvh - var(--bottom-dock-height, 148px) - 44px) !important; }
   .sheet-closed [data-split-divider] { display: none !important; }
   #chart-canvas { flex: 1 1 auto; min-height: 0; }

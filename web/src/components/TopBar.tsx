@@ -105,7 +105,7 @@ export default function TopBar({
   const [moreOpen, setMoreOpen] = useState(false);
   const gearClass = 'flex h-7 min-h-7 w-7 min-w-7 shrink-0 items-center justify-center rounded-lg border border-line bg-slate-800/60 text-[10px] text-slate-400 hover:border-gold hover:text-gold';
   const menuItemClass = 'flex min-h-9 w-full items-center justify-between rounded-lg px-3 text-[11px] text-slate-200 hover:bg-white/5';
-  const selectClass = 'h-9 min-w-[92px] rounded-lg border border-line bg-card px-2 text-[10px] text-slate-200 outline-none focus:border-gold';
+  const selectClass = 'h-8 min-w-[78px] rounded-lg border border-line bg-card px-1.5 text-[9px] text-slate-200 outline-none focus:border-gold';
   const symbolCode = meta[symbol]?.code || 'BTCUSDT';
   const symbolKeys = Array.from(new Set<string>([...SYMBOL_KEYS, ...Object.keys(meta)]))
     .filter((key) => !islamicMode || meta[key]?.tradableSpot !== false);
@@ -251,7 +251,7 @@ export default function TopBar({
         )}
         <span className="hidden text-[9px] text-slate-500 lg:inline" translate="no">{symbolCode}</span>
 
-        <select aria-label="timeframe" value={frame} onChange={(e) => onFrame(e.target.value)} className={`${selectClass} w-20`} translate="no">
+        <select aria-label="timeframe" value={frame} onChange={(e) => onFrame(e.target.value)} className={`${selectClass} w-16`} translate="no">
           {FRAMES.map((f) => <option key={f} value={f}>{f}</option>)}
         </select>
         <button
@@ -365,11 +365,7 @@ export default function TopBar({
             <button onClick={(e) => { e.stopPropagation(); onOpenFlowSettings('sweep'); }} aria-label={`${t('tool.sweep')} ⚙️`} title={t('flow.settings')} data-settings="sweep" translate="no" className={gearClass}>⚙️</button>
           </div>
         )}
-        {visibility.replay && (
-          <div className="hidden shrink-0 items-center gap-0.5 md:flex" data-flow="replay" data-control="replay">
-            <ToolButton glyph="⏪" label={t('tool.replay')} active={orderFlow.replay.enabled} open={activeTool === 'replay'} onClick={() => onToggleFlow('replay')} />
-          </div>
-        )}
+        {/* Replay entry lives beside the timeframe (data-top-replay) only. */}
         <div className="hidden shrink-0 items-center gap-0.5 md:flex" data-advanced="ai">
           <ToolButton
             controlId="ai"

@@ -17,8 +17,9 @@ export interface InstitutionalConfig {
 }
 
 export const DEFAULT_INSTITUTIONAL: InstitutionalConfig = {
-  enabled: true,
-  modules: { smt: true, powerOfThree: true, unicorn: true },
+  // Owner decision: institutional chips start OFF; user enables manually.
+  enabled: false,
+  modules: { smt: false, powerOfThree: false, unicorn: false },
   smt: { pairs: [...DEFAULT_SMT_PAIRS], lookback: 24, minDivergence: 0.3 },
   amd: { sessions: ['Asia', 'London', 'New York'], lookback: 24, requireDisplacement: true },
   unicorn: { requireBreaker: true, requireFvg: true, maxZoneDistance: 1.2 },
@@ -36,9 +37,9 @@ export function migrateInstitutionalConfig(raw: unknown): InstitutionalConfig {
   return {
     enabled: bool(source.enabled, DEFAULT_INSTITUTIONAL.enabled),
     modules: {
-      smt: bool(source.modules?.smt, true),
-      powerOfThree: bool(source.modules?.powerOfThree, true),
-      unicorn: bool(source.modules?.unicorn, true),
+      smt: bool(source.modules?.smt, false),
+      powerOfThree: bool(source.modules?.powerOfThree, false),
+      unicorn: bool(source.modules?.unicorn, false),
     },
     smt: {
       pairs: strArray(source.smt?.pairs, DEFAULT_SMT_PAIRS),

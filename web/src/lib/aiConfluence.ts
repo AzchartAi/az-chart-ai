@@ -907,3 +907,164 @@ export function mergeAiSetups(local: AiSetup[], fusion: AiSetup[]): AiSetup[] {
   }
   return merged.slice(0, 24);
 }
+
+/* -------------------------------------------------------------------------- */
+/* Independent live analyzer (owner decision): the analyzer must NOT copy    */
+/* school targets nor build entries from fixture windows. It fetches live    */
+/* Binance klines itself, derives direction from EMA/momentum/structure of   */
+/* those live bars only, and stamps every card with the last live bar time.  */
+/* The historical window is used ONLY as an analog reference score.          */
+/* -------------------------------------------------------------------------- */
+
+export interface LiveAnalyzerBar { t: number; o: number; h: number; l: number; c: number; v?: number }
+
+const LIVE_ANALYZER_SYMBOLS: Record<string, string> = {
+  btc: 'BTCUSDT', eth: 'ETHUSDT', sol: 'SOLUSDT', bnb: 'BNBUSDT', xrp: 'XRPUSDT',
+  ada: 'ADAUSDT', avax: 'AVAXUSDT', link: 'LINKUSDT', dot: 'DOTUSDT',
+  gold: 'PAXGUSDT', xau: 'PAXGUSDT', silver: 'XAGUSDT', xag: 'XAGUSDT',
+};
+const LIVE_ANALYZER_INTERVALS: Record<string, string> = {
+  '15m': '15m', '1H': '1h', '4H': '4h', '1D': '1d', '1W': '1w',
+};
+
+async function fetchLiveKlines(code: string, interval: string, limit = 240): Promise<LiveAnalyzerBar[]> {
+  const endpoints = [
+    'https://api.binance.com/api/v3/klines',
+    'https://data-api.binance.vision/api/v3/klines',
+  ];
+  let lastErr: unknown = null;
+  for (const ep of endpoints) {
+    try {
+      const res = await fetch(`${ep}?symbol=${encodeURIComponent(code)}&interval=${encodeURIComponent(interval)}&limit=${limit}`, { cache: 'no-store' });
+      if (!res.ok) throw new Error(String(res.status));
+      const rows: unknown = await res.json();
+      if (!Array.isArray(rows) || !rows.length) throw new Error('empty klines');
+      return rows.map((r: any[]) => ({
+        t: Number(r[0]), o: Number(r[1]), h: Number(r[2]), l: Number(r[3]), c: Number(r[4]), v: Number(r[5]),
+      })).filter((b) => Number.isFinite(b.c) && b.c > 0);
+    } catch (e) { lastErr = e; }
+  }
+  throw lastErr instanceof Error ? lastErr : new Error('live klines unavailable');
+}
+
+function emaSeries(values: number[], period: number): number[] {
+  const k = 2 / (period + 1);
+  const out: number[] = [];
+  let prev = values[0] ?? 0;
+  for (const v of values) { prev = out.length ? prev + k * (v - prev) : v; out.push(prev); }
+  return out;
+}
+function rsi14(closes: number[]): number {
+  if (closes.length < 15) return 50;
+  let g = 0; let l = 0;
+  for (let i = closes.length - 14; i < closes.length; i++) {
+    const d = closes[i] - closes[i - 1];
+    if (d > 0) g += d; else l -= d;
+  }
+  if (l === 0) return 100;
+  const rs = g / l;
+  return 100 - 100 / (1 + rs);
+}
+function atrOf(bars: LiveAnalyzerBar[], period = 14): number {
+  if (bars.length < 2) return 0;
+  const slice = bars.slice(-period);
+  const trs = slice.map((b, i) => {
+    const prev = slice[i - 1];
+    if (!prev) return b.h - b.l;
+    return Math.max(b.h - b.l, Math.abs(b.h - prev.c), Math.abs(b.l - prev.c));
+  });
+  return trs.reduce((a, b) => a + b, 0) / Math.max(1, trs.length);
+}
+function swingExtremes(bars: LiveAnalyzerBar[]): { high: number; low: number } {
+  const slice = bars.slice(-40);
+  return {
+    high: Math.max(...slice.map((b) => b.h)),
+    low: Math.min(...slice.map((b) => b.l)),
+  };
+}
+
+export async function buildLiveAnalyzerSetups(args: {
+  symbolKey: string;
+  frames: string[];
+  minProbability?: number;
+  nowMs?: number;
+  maxAgeMs?: number;
+}): Promise<AiSetup[]> {
+  const key = String(args.symbolKey || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const code = LIVE_ANALYZER_SYMBOLS[key];
+  if (!code) return [];
+  const now = args.nowMs ?? Date.now();
+  const maxAge = args.maxAgeMs ?? 6 * 60 * 60 * 1000;
+  const frames = (args.frames?.length ? args.frames : [...AI_DISPLAY_FRAMES]).map((f) => displayFrame(f));
+  const out: AiSetup[] = [];
+  for (const tf of frames) {
+    const interval = LIVE_ANALYZER_INTERVALS[tf];
+    if (!interval) continue;
+    let bars: LiveAnalyzerBar[];
+    try { bars = await fetchLiveKlines(code, interval, 240); } catch { continue; }
+    if (bars.length < 60) continue;
+    const closes = bars.map((b) => b.c);
+    const lastBar = bars[bars.length - 1];
+    if (!lastBar) continue;
+
+    // honest freshness gate: reject cards built on old bars
+    if (now - lastBar.t > maxAge) continue;
+    const last = lastBar.c;
+    const ema20 = emaSeries(closes, 20);
+    const ema50 = emaSeries(closes, 50);
+    const e20 = ema20[ema20.length - 1] ?? last;
+    const e50 = ema50[ema50.length - 1] ?? last;
+    const rsi = rsi14(closes);
+    const mom10 = closes.length > 10 ? (last - closes[closes.length - 11]) / last : 0;
+    const atr = atrOf(bars);
+    if (!(atr > 0)) continue;
+    const ext = swingExtremes(bars);
+    let score = 50;
+    score += e20 > e50 ? 12 : -12;
+    score += last > e20 ? 8 : -8;
+    score += Math.max(-10, Math.min(10, mom10 * 400));
+    score += rsi > 55 ? 6 : rsi < 45 ? -6 : 0;
+    score += last > ext.low && last < ext.high ? 0 : (last >= ext.high ? 4 : -4);
+    const dirProb = Math.max(5, Math.min(95, Math.round(score)));
+    const direction = dirProb >= 50 ? 'long' : 'short';
+    const probability = direction === 'long' ? dirProb : 100 - dirProb;
+    if (probability < (args.minProbability ?? 60)) continue;
+    const risk = Math.max(atr * 1.2, last * 0.004);
+    const entryC = direction === 'long' ? Math.max(last, e20) : Math.min(last, e20);
+    const width = Math.max(last * 0.0012, atr * 0.25);
+    const entry = { low: Math.round((entryC - width) * 100) / 100, high: Math.round((entryC + width) * 100) / 100 };
+    const sl = direction === 'long' ? entryC - risk : entryC + risk;
+    const tp1 = direction === 'long' ? entryC + risk * 1.5 : entryC - risk * 1.5;
+    const tp2 = direction === 'long' ? entryC + risk * 2.5 : entryC - risk * 2.5;
+    const stamp = new Date(lastBar.t).toISOString().slice(0, 16).replace('T', ' ');
+    out.push({
+      id: `live-analyzer-${key}-${tf}`,
+      symbol: code.replace(/USDT$/, ''),
+      symbolKey: key,
+      frame: chartFrameFor(tf),
+      timeframe: tf,
+      chartFrame: chartFrameFor(tf),
+      direction,
+      probability,
+      tier: probability >= 85 ? 'ULTRA' : probability >= 75 ? 'HIGH' : 'VALIDATED',
+      zone: { low: entry.low, high: entry.high },
+      entry,
+      tp1: Math.round(tp1 * 100) / 100,
+      tp2: Math.round(tp2 * 100) / 100,
+      sl: Math.round(sl * 100) / 100,
+      schools: [],
+      confirmingSchools: ['live-analyzer'],
+      manipulation: 'none',
+      note: `Live analyzer - EMA20 ${e20.toFixed(2)} - EMA50 ${e50.toFixed(2)} - RSI ${Math.round(rsi)} - ATR ${atr.toFixed(2)}`,
+      historicalScore: 0,
+      time: String(lastBar.t),
+      stage: 'fusion',
+      range: 'live',
+      historicalRange: `Latest live bar ${stamp}`,
+      timeProjection: `Next bars - ${tf} - last ${stamp}`,
+      targetIndex: 0,
+    });
+  }
+  out.sort((a, b) => b.probability - a.probability);
+  return out;
+}

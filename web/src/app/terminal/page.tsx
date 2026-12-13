@@ -28,7 +28,7 @@ import StrategyDock from '@/components/StrategyDock';
 import TopBar, { type AdvancedToggleId, type ToolId } from '@/components/TopBar';
 import ToolbarCustomizer, { DEFAULT_VISIBILITY, type ToolbarVisibility } from '@/components/ToolbarCustomizer';
 import type { StrategyKind, StrategyLayers } from '@/components/StrategyPills';
-import { buildFusionSetups, chartFrameFor, DEFAULT_AI_CONFIG, mergeAiSetups, migrateAiConfig, type AiSetup } from '@/lib/aiConfluence';
+import { buildFusionSetups, buildLiveAnalyzerSetups, chartFrameFor, DEFAULT_AI_CONFIG, mergeAiSetups, migrateAiConfig, type AiSetup } from '@/lib/aiConfluence';
 import { runAutoScan, scanInstitutional, type AutoScanResult } from '@/lib/autoScan';
 import { signInDemo, signOut, useAuth, type AuthMode, type AuthUser } from '@/lib/auth';
 import { CONTROL_GLYPHS, CONTROL_LABELS, CONTROL_SETTINGS, type ControlId, type SettingsModal } from '@/lib/controls';
@@ -395,7 +395,29 @@ export default function Page() {
     () => buildFusionSetups({ market, scan: autoScan, config: advanced.ai }),
     [market, autoScan, advanced.ai],
   );
-  const mergedSetups = useMemo(() => mergeAiSetups(aiData.setups, fusionSetups), [aiData.setups, fusionSetups]);
+  // Independent live analyzer: Future cards from live Binance klines only.
+  const [liveAnalyzerSetups, setLiveAnalyzerSetups] = useState<AiSetup[]>([]);
+  useEffect(() => {
+    let cancelled = false;
+    const run = async () => {
+      const rows = await buildLiveAnalyzerSetups({
+        symbolKey: symbol,
+        frames: advanced.ai.frames?.length ? advanced.ai.frames : ['15m', '1H', '4H', '1D', '1W'],
+        minProbability: Math.max(55, advanced.ai.minProbability - 15),
+      }).catch(() => []);
+      if (!cancelled) setLiveAnalyzerSetups(rows);
+    };
+    void run();
+    const id = window.setInterval(run, 5 * 60 * 1000);
+    return () => { cancelled = true; window.clearInterval(id); };
+  }, [symbol, advanced.ai.frames, advanced.ai.minProbability]);
+  const mergedSetups = useMemo(
+    () => mergeAiSetups(
+      [...liveAnalyzerSetups, ...aiData.setups.filter((s2) => s2.range === 'historical')],
+      fusionSetups.filter((s2) => s2.range === 'historical'),
+    ),
+    [aiData.setups, fusionSetups, liveAnalyzerSetups],
+  );
   const institutionalHits = useMemo(
     () => scanInstitutional(market, institutional),
     [market, institutional],
@@ -820,7 +842,7 @@ export default function Page() {
       row('profile', t('tool.profile'), '📊', orderFlow.profile.enabled, () => toggleControl('profile'), gear('profile')),
       row('delta', t('tool.delta'), '⚖️', orderFlow.delta.enabled, () => toggleControl('delta'), gear('delta')),
       row('sweep', t('tool.sweep'), '⚡', orderFlow.sweep.enabled, () => toggleControl('sweep'), gear('sweep')),
-      row('replay', t('tool.replay'), '⏪', orderFlow.replay.enabled, () => toggleControl('replay'), gear('replay')),
+      // Replay is NOT here: sole entry is the top-bar button beside the timeframe.
       row('liquidity', t('tool.liquidity'), '💧', layers.liquidity, () => toggleControl('liquidity'), gear('liquidity')),
       row('manipulation', t('tool.manipulation'), '🚨', layers.manipulation, () => toggleControl('manipulation'), gear('manipulation')),
     ];
@@ -1431,8 +1453,7 @@ export default function Page() {
                   ['sniper', '🎯', t('tool.sniper'), Boolean(toolsActive.sniper), () => toggleControl('sniper')],
                   ['ai', '🧠', t('tool.ai'), Boolean(toolsActive.ai), () => openAi()],
                   ['autoscan', '🔍', lang === 'en' ? 'Auto-Scan' : 'الماسح الذكي', Boolean(autoScan), () => runAutoScanPro()],
-                  ['indicators', '∿', t('settings.indicators'), (gannCfg.showMacd || gannCfg.showRsi), () => toggleControl('indicators')],
-                  ['fullscreen', '⛶', t('tool.fullscreen'), false, () => fullScreen()],
+                  // Indicators + Fullscreen moved beside the CLOSE countdown on the chart (data-chart-top-actions).
                   ['customize', '⚙', t('customize.title'), false, () => setCustomizeOpen(true)],
                 ] as const).map(([id, glyph, label, pressed, onClick]) => (
                   <button
@@ -1441,9 +1462,7 @@ export default function Page() {
                     data-quick-tool={id}
                     aria-pressed={pressed}
                     onClick={onClick}
-                    className={id === 'indicators'
-                      ? 'flex min-h-8 shrink-0 items-center gap-1 rounded-lg border border-white/20 bg-gradient-to-r from-violet-300/70 via-sky-200/70 to-emerald-200/70 px-2 text-[9px] font-bold text-slate-800'
-                      : `flex min-h-9 shrink-0 items-center gap-1 rounded-lg border px-2.5 text-[10px] font-bold ${pressed ? 'border-gold bg-gold/15 text-gold' : 'border-line bg-panel text-slate-300'}`}
+                    className={`flex min-h-9 shrink-0 items-center gap-1 rounded-lg border px-2.5 text-[10px] font-bold ${pressed ? 'border-gold bg-gold/15 text-gold' : 'border-line bg-panel text-slate-300'}`}
                   >
                     <span translate="no">{glyph}</span>
                     <span>{label}</span>
@@ -1494,6 +1513,10 @@ export default function Page() {
                     onManualPivot={handleManualPivot} onStatus={setStatus} onPrice={setLastPrice} onChartBars={handleChartBars}
                     onNetworkError={setNetworkError} retryKey={retryKey} t={t}
                   />
+                  <div className="flex items-center gap-1" data-chart-top-actions="true">
+                    <button type="button" data-chart-fullscreen="true" aria-label={lang === 'en' ? 'Full screen' : 'ملء الشاشة'} title={lang === 'en' ? 'Full screen' : 'ملء الشاشة'} onClick={() => fullScreen()} className="chart-top-action"><span translate="no">⛶</span><span className="hidden sm:inline">{lang === 'en' ? 'Full' : 'ملء الشاشة'}</span></button>
+                    <button type="button" data-chart-indicators="true" aria-pressed={gannCfg.showMacd || gannCfg.showRsi} aria-label={lang === 'en' ? 'Indicators' : 'المؤشرات'} title={lang === 'en' ? 'Indicators' : 'المؤشرات'} onClick={() => toggleControl('indicators')} className={`chart-top-action ${(gannCfg.showMacd || gannCfg.showRsi) ? 'chart-top-action-on' : ''}`}><span translate="no">∿</span><span className="hidden sm:inline">{lang === 'en' ? 'Indicators' : 'المؤشرات'}</span></button>
+                  </div>
                   <YAxisCountdown frame={frame} />
                 </div>
 

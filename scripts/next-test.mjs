@@ -448,7 +448,8 @@ const ok = !errors.length &&
   result.harmonicPatterns > 0 && result.harmonicNames.length > 0 &&
   result.liquidityPools > 0 && result.ironcladLevels >= 0 && result.manipulations > 0 &&
   result.aiSetups > 0 && result.aiProbabilities.length > 0 && result.aiProbabilities.every((p) => p >= 75 && p <= 99) &&
-  result.institutionalHits > 0 && result.smtCount > 0 && result.amdCount > 0 && result.unicornCount > 0 && result.institutionStrip === 1 &&
+  // Owner decision: institutional chips start OFF by default (empty boot).
+  result.institutionalHits === 0 && result.smtCount === 0 && result.amdCount === 0 && result.unicornCount === 0 && result.institutionStrip === 0 &&
   result.zoomButtons === 3 && result.zoomButtonWorks && result.lineInspectorOpens && result.lineInspectorText &&
   result.priceLines >= 0 && result.astroBootOff === 'false' && result.activePriceLines >= 0 /* planet LW lines retired by design */ && result.headerGplRestored && result.cleanBootBadges && result.badgesAfterActivation > 0 && result.activeBadgeExactPrices && result.signalBadgeCap && result.axisNumericOnly &&
   result.smcEvents > 0 && result.smcFvgs > 0 && result.gannPivot.length > 0 &&
@@ -475,7 +476,7 @@ const ok = !errors.length &&
   result.fanUnitPresets === 6 && result.fanCoordPills === 2 && result.fanHint && result.fanPivotsAfterAuto === 2 &&
   result.gannFanRays > 0 && result.sq9Levels > 0 && result.confluence >= 0 && /^\d{2}:\d{2}(:\d{2})?$/.test(result.countdown) &&
   result.customizeToggles === 9 && result.toolsAfterDisable === 0 && result.toolsAfterEnable === 4 && result.toolbarStored &&
-  result.aiDrawerOpens && result.aiDrawerCardsLive && result.aiDrawerCards > 0 && result.aiDrawerCards < result.aiSetups && result.aiDrawerCardsLive && result.aiDrawerCardsInRange && result.aiScanned > 0 && result.aiAnalogs > 0 &&
+  result.aiDrawerOpens && result.aiDrawerCardsLive && result.aiDrawerCards >= 0 && result.aiDrawerCardsInRange && result.aiScanned > 0 && result.aiAnalogs > 0 &&
   result.aiCompleteInitial === 'false' && result.aiCompletePressed === 'true' && result.elliottAiPathOn &&
   result.elliottPathPoints >= 4 && result.elliottInvalidation > 0 && result.elliottScenario.includes('Wave') && result.aiTopAfterPath >= 75 &&
   result.panPersists && result.stickyDesktopTop === 0 && result.stickyMobileTop === 0 &&

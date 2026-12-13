@@ -200,6 +200,12 @@ export default function AiAnalysisDrawer({
     if (range === 'historical' && hd.length >= 2) return { labelKey: 'ai.tradeWindow', value: `${hd[0]} → ${hd[hd.length - 1]}` };
     if (range === 'historical' && hd.length === 1) return { labelKey: 'ai.entryDate', value: hd[0] };
     if (range !== 'historical') {
+      // Live-analyzer cards carry their own live bar stamp in `time` — trust
+      // it first; fixture market series must never override a live card.
+      const ownStamp = formatStamp(setup?.time);
+      const fromHist = extractDates(setup?.historicalRange);
+      if (ownStamp && String(setup?.id ?? '').startsWith('live-analyzer-')) return { labelKey: 'ai.latestBar', value: ownStamp };
+      if (fromHist.length && String(setup?.id ?? '').startsWith('live-analyzer-')) return { labelKey: 'ai.latestBar', value: fromHist[fromHist.length - 1] };
       const latest = lastBarStampFor(setup);
       if (latest) return { labelKey: 'ai.latestBar', value: latest };
     }

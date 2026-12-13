@@ -3196,9 +3196,10 @@ export default function GannamoChart({
           aria-label="Toggle future targets"
           title="الأهداف المستقبلية"
           onClick={() => setShowFutureTargets((value) => !value)}
-          className={`flex h-8 w-8 items-center justify-center rounded-lg border text-sm ${showFutureTargets ? 'border-gold/60 bg-gold/15 text-gold' : 'border-line bg-[rgba(11,15,26,.55)] text-slate-500 hover:border-gold'}`}
+          className="flex h-9 min-h-9 w-9 min-w-9 flex-col items-center justify-center gap-0.5 rounded-lg border border-line bg-[rgba(11,15,26,.55)] px-0.5 py-1 text-[7px] font-bold leading-none text-slate-300 hover:border-gold"
         >
-          ◎
+          <span className={`text-[13px] leading-none ${showFutureTargets ? 'text-gold' : 'text-slate-500'}`} translate="no">◎</span>
+          <span>{showFutureTargets ? 'أهداف' : 'مخفية'}</span>
         </button>
         <button
           type="button"

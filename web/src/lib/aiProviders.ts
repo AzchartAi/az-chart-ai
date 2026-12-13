@@ -188,6 +188,10 @@ export function localDeterministicAnswer(question: string, card: { direction: st
     const via = [sch, pat].filter(Boolean).join(' · ');
     return `الاتجاه ${card.direction} بتقارب ${card.confluence}%${via ? ` عبر ${via}` : ''}`;
   };
+  // Greetings are answered as greetings — before any analysis routing.
+  if (/^(مرحبا|مرحبًا|اهلا|أهلا|السلام عليكم|سلام|هاي|hi|hello|hey)[\s!؟?.،]*$/.test(String(question || '').trim().toLowerCase())) {
+    return isAr ? 'أهلاً وسهلاً بك 👋 كيف أساعدك في تحليل الشارت اليوم؟' : 'Hello! How can I help you analyze the chart today?';
+  }
   // R/S — no live card needed.
   if (/r\s*\/\s*s|ما معنى r|مضاعف|risk|ريسك/.test(lower)) return 'R = مضاعف المخاطرة. لو مسافة الوقف 100 نقطة، فـ 1R = 100 و2R = 200 و5R = 500. مستوى R/S في البطاقة بيوضّح المخاطرة مقابل العائد.';
   // Tapped-level explanation — works without a card.
