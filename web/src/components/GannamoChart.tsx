@@ -200,7 +200,7 @@ export default function GannamoChart({
   const viewKeyRef = useRef('');
   const barsRef = useRef<Bar[]>([]);
   const olderLoadingRef = useRef(false);
-  const pendingTimeRangeRef = useRef<{ from: any; to: any } | null>(null);
+  const pendingTimeViewRef = useRef<{ from: any; to: any } | null>(null);
   const fitAllRef = useRef(false);
   const historyDoneRef = useRef('');
   const fitPendingRef = useRef(false);
@@ -789,6 +789,7 @@ export default function GannamoChart({
   useEffect(() => {
     let cancelled = false;
     setHistoryComplete(false);
+    pendingTimeViewRef.current = null;
     if (!Object.keys(daily).length) return;
     loadBars(symbol, frame, daily).then(({ bars: next, source, error }) => {
       if (cancelled) return;
@@ -818,8 +819,15 @@ export default function GannamoChart({
             const known = new Set(barsRef.current.map((b) => b.ts));
             const newBars = fresh.filter((b) => !known.has(b.ts));
             total += newBars.length;
-            const saved = chartRef.current?.timeScale().getVisibleLogicalRange() || visibleRef.current;
-            if (saved) pendingTimeRangeRef.current = { from: saved.from + newBars.length, to: saved.to + newBars.length };
+            // Anchor on time, not logical indexes: prepending older bars shifts
+            // every index, and racing batches used to leave the chart in the past.
+            const savedTime = chartRef.current?.timeScale().getVisibleRange();
+            // Do not overwrite a view captured before an earlier prepend: after
+            // setData the chart may already be shifted, and re-capturing would
+            // preserve that stale (past) window.
+            if (savedTime && !pendingTimeViewRef.current) {
+              pendingTimeViewRef.current = { from: savedTime.from, to: savedTime.to };
+            }
             setBars((prev) => {
               const knownNow = new Set(prev.map((b) => b.ts));
               return [...newBars.filter((b) => !knownNow.has(b.ts)), ...prev];
@@ -926,7 +934,7 @@ export default function GannamoChart({
   const loadOlder = useCallback(async (range: { from: number; to: number }) => {
     if (olderLoadingRef.current || !barsRef.current.length || !canUseRest(symbol) || range.from >= 20) return;
     const oldest = barsRef.current[0].ts;
-    const savedLogical = chartRef.current?.timeScale().getVisibleLogicalRange();
+    const savedTime = chartRef.current?.timeScale().getVisibleRange();
     olderLoadingRef.current = true;
     try {
       const older = await fetchOlderBars(symbol, frame, oldest * 1000 - 1, 1000);
@@ -937,9 +945,9 @@ export default function GannamoChart({
         return true;
       });
       if (fresh.length) {
-        pendingTimeRangeRef.current = savedLogical
-          ? { from: savedLogical.from + fresh.length, to: savedLogical.to + fresh.length }
-          : null;
+        if (savedTime && !pendingTimeViewRef.current) {
+          pendingTimeViewRef.current = { from: savedTime.from, to: savedTime.to };
+        }
         setBars((prev) => [...fresh.filter((b) => !new Set(prev.map((x) => x.ts)).has(b.ts)), ...prev]);
         setOlderLoads((n) => n + 1);
       }
@@ -959,13 +967,16 @@ export default function GannamoChart({
       chart.timeScale().applyOptions({ timeVisible: intraday(frame) });
       candle.setData(displayBars.map((b) => ({ time: chartTime(b, frame), open: b.o, high: b.h, low: b.l, close: b.c })));
       volume.setData(displayBars.map((b) => ({ time: chartTime(b, frame), value: b.v, color: b.c >= b.o ? 'rgba(38,166,154,.35)' : 'rgba(239,83,80,.35)' })));
-      const savedLogical = pendingTimeRangeRef.current;
-      if (savedLogical) {
-        pendingTimeRangeRef.current = null;
+      const savedTime = pendingTimeViewRef.current;
+      if (savedTime) {
+        pendingTimeViewRef.current = null;
         try {
-          chart.timeScale().setVisibleLogicalRange(savedLogical);
-          visibleRef.current = { from: savedLogical.from, to: savedLogical.to };
-          setVisibleRange({ from: savedLogical.from, to: savedLogical.to });
+          chart.timeScale().setVisibleRange(savedTime);
+          const visible = chart.timeScale().getVisibleLogicalRange();
+          if (visible) {
+            visibleRef.current = { from: visible.from, to: visible.to };
+            setVisibleRange({ from: visible.from, to: visible.to });
+          }
         } catch { /* keep the current view */ }
       } else if (freshView) {
         chart.timeScale().applyOptions({ rightOffset: 25 });
