@@ -8,7 +8,6 @@ import AdvancedSettingsDrawer, { DEFAULT_ADVANCED, type AdvancedConfig } from '@
 import AiAnalysisDrawer from '@/components/AiAnalysisDrawer';
 import AuthModal from '@/components/AuthModal';
 import OrderFlowSettingsDrawer from '@/components/OrderFlowSettingsDrawer';
-import SchoolPerformanceCard from '@/components/SchoolPerformanceCard';
 import SchoolSelector from '@/components/SchoolSelector';
 import WheelPicker from '@/components/WheelPicker';
 import TradePlanPanel from '@/components/TradePlanPanel';
@@ -19,7 +18,8 @@ import GannamoChart, { type AiChartUpdate } from '@/components/GannamoChart';
 import GannSettingsDrawer, { type GannSection } from '@/components/GannSettingsDrawer';
 import IndicatorsDrawer from '@/components/IndicatorsDrawer';
 import SchoolAtomPanel, { type AtomRow } from '@/components/SchoolAtomPanel';
-import DrawingToolsPanel, { type DrawingToolId } from '@/components/DrawingToolsPanel';
+import { DRAWING_TOOLS, type DrawingToolId } from '@/components/DrawingToolsPanel';
+import FingerprintLogo from '@/components/FingerprintLogo';
 import GplDrawer from '@/components/GplDrawer';
 import InstitutionalSettingsDrawer, { DEFAULT_INSTITUTIONAL, migrateInstitutionalConfig, type InstitutionalConfig } from '@/components/InstitutionalSettingsDrawer';
 import SmcSettingsDrawer from '@/components/SmcSettingsDrawer';
@@ -34,7 +34,7 @@ import { runAutoScan, scanInstitutional, type AutoScanResult } from '@/lib/autoS
 import { signInDemo, signOut, useAuth, type AuthMode, type AuthUser } from '@/lib/auth';
 import { CONTROL_GLYPHS, CONTROL_LABELS, CONTROL_SETTINGS, type ControlId, type SettingsModal } from '@/lib/controls';
 import type { DailyMap, MarketMeta, MetaMap } from '@/lib/data';
-import { loadHistoryArchive, type HistoryArchive } from '@/lib/historyArchive';
+import { futureSchoolSetupToAiSetup, loadHistoryArchive, type HistoryArchive } from '@/lib/historyArchive';
 import { canUseRest, isBinanceLiveSymbol, loadDaily, loadMeta, loadPlanets } from '@/lib/data';
 import { DEFAULT_ELLIOTT, migrateElliottConfig } from '@/lib/elliott';
 import { DEFAULT_GPL, effectiveUnit, migrateGplConfig, pairKey, PLANETS, TEMPLATES, type Ephemeris, type GplConfig, type PlanetName } from '@/lib/gann';
@@ -219,7 +219,7 @@ export default function Page() {
   const [dockTab, setDockTab] = useState<'strategies' | 'analysis' | 'lists' | 'none'>('none');
   const dockRef = useRef<HTMLDivElement | null>(null);
   const [focus, setFocus] = useState<{ modal: SettingsModal; section: string; seq: number } | null>(null);
-  const [insight, setInsight] = useState('—');
+  const [, setInsight] = useState('—');
   const [networkError, setNetworkError] = useState('');
   const [retryKey, setRetryKey] = useState(0);
   const [authOpen, setAuthOpen] = useState(false);
@@ -530,6 +530,12 @@ export default function Page() {
   );
   const chartPlan: SchoolPlan | null = schoolAudit.combined ?? schoolAudit.members[0] ?? null;
   const schoolPlan: SchoolPlan | null = chartPlan;
+  // The setup drawn on the chart, as an analyzer card (pinned in Future tab).
+  const chartSetupAi = useMemo<AiSetup | null>(() => {
+    const plan = schoolPlan && schoolPlan.symbol === symbol ? schoolPlan : null;
+    if (!plan?.futureSetup) return null;
+    return futureSchoolSetupToAiSetup(plan.futureSetup, plan.school, symbol, frame);
+  }, [schoolPlan, symbol, frame]);
   const [schoolTargetVis, setSchoolTargetVis] = useState<Partial<Record<string, boolean>>>({});
   const [atomSchool, setAtomSchool] = useState<SchoolId | null>(null);
   const [atomAnchor, setAtomAnchor] = useState<{ left: number; right: number; top: number } | null>(null);
@@ -916,7 +922,6 @@ export default function Page() {
       row('harmonic', t('tool.harmonic'), '🌀', layers.harmonic, () => toggleControl('harmonic'), gear('harmonic')),
     ];
     if (school === 'volume') return [
-      row('sniper', t('tool.sniper'), '🎯', orderFlow.sniper, () => toggleControl('sniper'), gear('sniper')),
       row('profile', t('tool.profile'), '📊', orderFlow.profile.enabled, () => toggleControl('profile'), gear('profile')),
       row('delta', t('tool.delta'), '⚖️', orderFlow.delta.enabled, () => toggleControl('delta'), gear('delta')),
       row('sweep', t('tool.sweep'), '⚡', orderFlow.sweep.enabled, () => toggleControl('sweep'), gear('sweep')),
@@ -1146,6 +1151,10 @@ export default function Page() {
     if (!market || autoScan) return;
     if (new URLSearchParams(window.location.search).get('scan') === '1') runAutoScanPro();
   }, [market, autoScan, runAutoScanPro]);
+
+  // Scanner merged into school selection (owner: no standalone scan button):
+  // effectiveAutoScan (above) already runs the scan automatically for the
+  // selected schools and feeds the analyzer/audit; no separate button needed.
 
   const openAuth = useCallback((mode: AuthMode = 'signin') => {
     if ((mode as string) === 'demo') {
@@ -1381,11 +1390,7 @@ export default function Page() {
   }, []);
 
   const trend = market?.trends.find((entry) => entry.symbol === symbol) || market?.trends[0];
-  const gaugeRotation = Math.max(-55, Math.min(55, (trend?.momentum || 0) * 12000));
-  const astroEvents = (cfg.activePairs || []).slice(0, 3).map((pair, index) => ({
-    pair,
-    window: ['15m', '4h', '1D'][index] || '1W',
-  }));
+  void trend;
   const astroWindowClose = useMemo(() => {
     const values = ephemeris[symbol]?.geo || Object.values(ephemeris)[0]?.geo || {};
     const moon = Number(values.Moon);
@@ -1439,6 +1444,22 @@ export default function Page() {
       }));
     }
     setInsight(allOn ? '—' : `${currentMeta?.code || '—'} · ${frame.toUpperCase()} · ${t('chart.live')}`);
+  };
+
+  const pickDrawingTool = (tool: DrawingToolId) => {
+    setDrawingTool((prev) => (prev === tool ? null : tool));
+    setDrawingPanelOpen(false);
+    if (tool === 'harmonic' || tool === 'elliott') {
+      // Layer shortcut only: no school activation, no settings card.
+      toggleLayerDirect(tool);
+      setDrawingTool(null);
+      return;
+    }
+    if (tool === 'gann-fan' || tool === 'gann-sq9') {
+      // Pivot picker only; placing the pivot must not open the Gann cards.
+      setDrawingTool(null);
+      beginGannPicker(tool === 'gann-fan' ? 'fan' : 'sq9');
+    }
   };
 
   return (
@@ -1522,10 +1543,8 @@ export default function Page() {
               <div className="no-scrollbar flex gap-1 overflow-x-auto px-1 pb-1.5" data-quick-tools="true" dir="ltr">
                 {([
                   ['ai', '🧠', t('tool.ai'), Boolean(toolsActive.ai), () => openAi()],
-                  ['autoscan', '🔍', lang === 'en' ? 'Scan' : 'الماسح', Boolean(autoScan), () => runAutoScanPro()],
-                  ['fullscreen', '⛶', lang === 'en' ? 'Full' : 'ملء', false, () => fullScreen()],
                   ['indicators', '∿', lang === 'en' ? 'Ind.' : 'مؤشرات', Boolean(gannCfg.showMacd || gannCfg.showRsi), () => toggleControl('indicators')],
-                  ['drawings', '✏️', lang === 'en' ? 'Draw' : 'رسم', Boolean(drawingTool) || drawingPanelOpen, () => setDrawingPanelOpen((v) => !v)],
+                  ['fullscreen', '⛶', lang === 'en' ? 'Full' : 'ملء', false, () => fullScreen()],
                 ] as const).map(([id, glyph, label, pressed, onClick]) => (
                   <button
                     key={id}
@@ -1587,6 +1606,89 @@ export default function Page() {
                     onNetworkError={setNetworkError} retryKey={retryKey} t={t}
                  />
                   <YAxisCountdown frame={frame} />
+                  {/* Drawing: small button top-right of the chart; opens a
+                      vertical Exness-style tool column under it. */}
+                  <button
+                    type="button"
+                    data-drawing-toggle="true"
+                    aria-pressed={drawingPanelOpen || Boolean(drawingTool)}
+                    aria-label={lang === 'en' ? 'Drawing tools' : 'أدوات الرسم'}
+                    title={lang === 'en' ? 'Drawing tools' : 'أدوات الرسم'}
+                    onClick={() => setDrawingPanelOpen((v) => !v)}
+                    className={`absolute right-2 top-2 z-30 flex h-9 w-9 items-center justify-center rounded-lg border text-[15px] shadow-lg backdrop-blur ${drawingPanelOpen || drawingTool ? 'border-gold bg-gold/20 text-gold' : 'border-line bg-[rgba(11,15,26,.65)] text-slate-200 hover:border-gold'}`}
+                  >
+                    <span aria-hidden="true">✏️</span>
+                  </button>
+                  {drawingPanelOpen && (
+                    <div
+                      data-drawing-panel="true"
+                      data-drawing-column="true"
+                      role="dialog"
+                      aria-label={lang === 'en' ? 'Chart drawings' : 'رسومات الشارت'}
+                      className="absolute right-2 top-12 z-30 flex max-h-[calc(100%-56px)] w-[52px] flex-col items-center gap-1 overflow-y-auto rounded-xl border border-gold/40 bg-[rgba(11,15,26,.78)] p-1.5 shadow-2xl backdrop-blur"
+                    >
+                      <button
+                        type="button"
+                        data-drawing-cancel="true"
+                        aria-label={lang === 'en' ? 'Cancel tool' : 'إلغاء الأداة'}
+                        title={lang === 'en' ? 'Cancel' : 'إلغاء'}
+                        onClick={() => { setDrawingTool(null); setDrawingPanelOpen(false); }}
+                        className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-line bg-transparent text-[15px] font-bold text-slate-200 hover:border-gold"
+                      >
+                        <span aria-hidden="true">✛</span>
+                      </button>
+                      {DRAWING_TOOLS.map((tool) => {
+                        const on = drawingTool === tool.id;
+                        const label = lang === 'en' ? tool.labelEn : tool.labelAr;
+                        return (
+                          <button
+                            key={tool.id}
+                            type="button"
+                            data-drawing-tool={tool.id}
+                            aria-pressed={on}
+                            aria-label={label}
+                            title={label}
+                            onClick={() => pickDrawingTool(tool.id)}
+                            className={`flex h-10 w-10 shrink-0 flex-col items-center justify-center rounded-lg border text-[9px] font-bold leading-none ${on ? 'border-gold bg-gold/20 text-gold' : 'border-line bg-transparent text-slate-200 hover:border-gold/60'}`}
+                          >
+                            <span translate="no" className="text-[15px] leading-none">{tool.icon}</span>
+                          </button>
+                        );
+                      })}
+                      <div className="my-0.5 h-px w-9 bg-line" aria-hidden="true" />
+                      <button
+                        type="button"
+                        data-drawing-magnet="true"
+                        aria-pressed={drawingMagnet}
+                        aria-label={lang === 'en' ? 'Magnet' : 'المغناطيس'}
+                        title={lang === 'en' ? 'Magnet' : 'المغناطيس'}
+                        onClick={() => setDrawingMagnet((v) => !v)}
+                        className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border text-[15px] ${drawingMagnet ? 'border-gold bg-gold/20 text-gold' : 'border-line bg-transparent text-slate-200 hover:border-gold/60'}`}
+                      >
+                        <span aria-hidden="true">🧲</span>
+                      </button>
+                      <button
+                        type="button"
+                        data-drawing-hide-all="true"
+                        aria-label={lang === 'en' ? 'Hide all drawings' : 'إخفاء كل الرسومات'}
+                        title={lang === 'en' ? 'Hide all' : 'إخفاء الكل'}
+                        onClick={() => setDrawingsHiddenToken((v) => v + 1)}
+                        className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-line bg-transparent text-[15px] text-slate-200 hover:border-gold/60"
+                      >
+                        <span aria-hidden="true">👁</span>
+                      </button>
+                      <button
+                        type="button"
+                        data-drawing-clear-all="true"
+                        aria-label={lang === 'en' ? 'Clear all drawings' : 'مسح كل الرسومات'}
+                        title={lang === 'en' ? 'Clear all' : 'مسح الكل'}
+                        onClick={() => { setDrawingsClearToken((v) => v + 1); setDrawingTool(null); }}
+                        className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-line bg-transparent text-[15px] text-rose-300 hover:border-rose-400"
+                      >
+                        <span aria-hidden="true">🗑</span>
+                      </button>
+                    </div>
+                  )}
                 </div>
 
                 <div className="flex items-center justify-between border-t border-line px-4 py-2 text-[10px] text-slate-500" dir="ltr">
@@ -1630,8 +1732,16 @@ export default function Page() {
                   </div>
                 )}
                 <div className={dockTab === 'strategies' ? 'block' : 'hidden md:block'}>
-                  {/* Merged/combined trades now live inside Strategies (owner: remove the standalone button). */}
-                  <div data-combined-trades="true">
+                  <StrategyControls
+                    active={activeControls}
+                    onToggle={toggleControl}
+                    onSettings={openSettingsFromHub}
+                   onAutoDraw={runAi}
+                    t={t}
+                 />
+                  {/* Merged trades ONCE, below the strategy buttons (owner:
+                      no duplicate card above/below the selected school). */}
+                  <div data-combined-trades="true" className="mt-2">
                     <TradePlanPanel
                       plans={schoolAudit.members.length ? schoolAudit.members : schoolAudit.plans}
                       fused={schoolAudit.result}
@@ -1642,14 +1752,6 @@ export default function Page() {
                       onJump={onJumpSchoolSetup}
                    />
                   </div>
-                  <StrategyControls
-                    active={activeControls}
-                    onToggle={toggleControl}
-                    onSettings={openSettingsFromHub}
-                   onAutoDraw={runAi}
-                    t={t}
-                 />
-                  {schoolPlan && <SchoolPerformanceCard plan={schoolPlan} onJump={onJumpSchoolSetup} />}
                 </div>
 
                 <div className={dockTab === 'analysis' ? 'block' : 'hidden md:block'}>
@@ -1883,36 +1985,37 @@ export default function Page() {
                 <div className="relative h-[120px] w-[120px] shrink-0" data-deck-circle="buttons" data-deck-buttons="true">
                   <div className="absolute inset-0 rounded-full border border-gold/30" aria-hidden="true" />
                   {([
-                    ['home', '⌂', lang === 'en' ? 'Home' : 'الرئيسية', -90],
+                    ['merged', '⧉', lang === 'en' ? 'Merged trades' : 'المجمعة', -90],
                     ['trade', '▥', t('nav.chart'), -18],
                     ['strategies', '⚙', t('nav.strategies'), 54],
                     ['analysis', '✦', t('nav.analysis'), 126],
                     ['lists', '★', t('nav.watchlists'), 198],
                   ] as const).map(([id, icon, label, angle]) => {
                     const rad = (angle * Math.PI) / 180;
-                    const active = id === 'trade' ? dockTab === 'none' : id === dockTab;
+                    const active = id === 'trade' ? dockTab === 'none' : id === 'merged' ? dockTab === 'strategies' : id === dockTab;
                     return (
                       <button
                         key={id}
                         type="button"
                         data-deck-btn={id}
-                        data-home-link={id === 'home' ? 'true' : undefined}
-                        aria-pressed={id === 'home' ? false : active}
+                        aria-pressed={active}
                         aria-label={label}
                         title={label}
                         onClick={() => {
-                          if (id === 'home') {
-                            setAiOpen(false);
-                            setModal(null);
-                            setDockTab('none');
-                            window.scrollTo(0, 0);
-                            window.location.assign('/app-next/?from=chart');
+                          if (id === 'merged') {
+                            navigate('strategies');
+                            window.setTimeout(() => {
+                              document.querySelector('[data-combined-trades="true"]')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                            }, 80);
                           }
                           else if (id === 'trade') {
                             setDockTab('none');
                             setActiveTab('chart');
                             window.scrollTo({ top: 0, behavior: 'smooth' });
-                          } else if (id === 'strategies') navigate('strategies');
+                          } else if (id === 'strategies') {
+                            if (dockTab === 'strategies') setDockTab('none');
+                            else navigate('strategies');
+                          }
                           else if (id === 'analysis') navigate('analysis');
                           else navigate('watchlists');
                         }}
@@ -1927,21 +2030,24 @@ export default function Page() {
                       </button>
                     );
                   })}
+                  {/* Center: the animated homepage FingerprintLogo = Home. */}
                   <button
                     type="button"
                     data-deck-center="true"
-                    aria-label={dockTab}
+                    data-home-link="true"
+                    data-deck-btn="home"
+                    aria-label={lang === 'en' ? 'Home' : 'الرئيسية'}
+                    title={lang === 'en' ? 'Home' : 'الرئيسية'}
                     onClick={() => {
-                      setDockTab((prev) => (prev === 'strategies' ? 'none' : 'strategies'));
-                      setActiveTab('chart');
-                      /* floating sheet: no page scroll (chart stays fixed) */
+                      setAiOpen(false);
+                      setModal(null);
+                      setDockTab('none');
+                      window.scrollTo(0, 0);
+                      window.location.assign('/app-next/?from=chart');
                     }}
-                    className="absolute left-1/2 top-1/2 flex h-12 w-12 -translate-x-1/2 -translate-y-1/2 flex-col items-center justify-center rounded-full border border-gold/50 bg-panel/95 text-gold"
+                    className="absolute left-1/2 top-1/2 flex h-14 w-14 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border border-gold/50 bg-panel/95 text-gold shadow-[0_0_14px_rgba(255,179,0,.25)]"
                   >
-                    <span aria-hidden="true" className="text-sm leading-none">{dockTab === 'strategies' || dockTab === 'none' ? '⚙' : dockTab === 'analysis' ? '✦' : '★'}</span>
-                    <span className="max-w-[44px] truncate text-[7px] font-bold">
-                      {dockTab === 'strategies' || dockTab === 'none' ? t('nav.strategies') : dockTab === 'analysis' ? t('nav.analysis') : t('nav.watchlists')}
-                    </span>
+                    <FingerprintLogo size={38} />
                   </button>
                 </div>
               </div>
@@ -1951,32 +2057,6 @@ export default function Page() {
         return typeof document === 'undefined' ? deck : createPortal(deck, document.body);
       })()}
 
-      <DrawingToolsPanel
-        open={drawingPanelOpen}
-        onClose={() => setDrawingPanelOpen(false)}
-        active={drawingTool}
-        onPick={(tool) => {
-          setDrawingTool((prev) => (prev === tool ? null : tool));
-          setDrawingPanelOpen(false);
-          if (tool === 'harmonic' || tool === 'elliott') {
-            // Layer shortcut only: no school activation, no settings card.
-            toggleLayerDirect(tool);
-            setDrawingTool(null);
-            return;
-          }
-          if (tool === 'gann-fan' || tool === 'gann-sq9') {
-            // Pivot picker only; placing the pivot must not open the Gann cards.
-            setDrawingTool(null);
-            beginGannPicker(tool === 'gann-fan' ? 'fan' : 'sq9');
-            return;
-          }
-        }}
-        magnet={drawingMagnet}
-        onToggleMagnet={() => setDrawingMagnet((v) => !v)}
-        onHideAll={() => setDrawingsHiddenToken((v) => v + 1)}
-        onClearAll={() => { setDrawingsClearToken((v) => v + 1); setDrawingTool(null); }}
-        lang={lang === 'en' ? 'en' : 'ar'}
-      />
       <GplDrawer open={modal === 'gpl'} onClose={closeModal} onBack={settingsFromHub ? settingsBack : undefined} cfg={cfg} unit={unit} onChange={setCfg} t={t}
         focus={focus?.modal === 'gpl' ? { section: focus.section, seq: focus.seq } : undefined} />
       <SmcSettingsDrawer open={modal === 'smc'} onClose={closeModal} onBack={settingsFromHub ? settingsBack : undefined} cfg={smcCfg} onChange={setSmcCfg} t={t} onlySections={smcOnlySections} onlyTitle={smcOnlyTitle || undefined}
@@ -2024,10 +2104,7 @@ export default function Page() {
             ? { loading: false, count: historyArchive.setups.length, firstTs: historyArchive.firstTs, lastTs: historyArchive.lastTs, bars: historyArchive.bars, sampled: historyArchive.sampled }
             : null}
         frameStats={schoolPlan && schoolPlan.symbol === symbol ? (schoolAudit.members?.length ? schoolAudit.members : [schoolPlan]).flatMap((m) => (m.byFrame ?? []).map((fs) => ({ ...fs, school: m.school, schoolLabel: m.label }))) : []}
-        trendDirection={trend?.direction || 'flat'}
-        gaugeRotation={gaugeRotation}
-        astroEvents={astroEvents}
-        insight={insight}
+        chartSetup={chartSetupAi}
         livePrice={livePrice}
         livePrices={tickers}
         currentSymbolKey={symbol}

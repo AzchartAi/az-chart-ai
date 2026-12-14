@@ -32,6 +32,14 @@ result.timeframeSegments = await page.locator('header button[data-tf-button]').c
 result.presetValue = await page.locator('[data-chart-targets-toggle="true"]').count() === 1 ? 'targets-toggle' : 'missing';
 result.toolLabels = await Promise.all(['خطوط الكواكب', 'هيكل السوق', 'مربع التسعة ومروحة جان', 'التوقيت الشمسي'].map(async (label) => page.locator(`header button[aria-label="${label}"]`).count()));
 result.toolCount = result.toolLabels.reduce((a, b) => a + b, 0);
+// Owner bundle: no sniper button anywhere, targets icon-only, quick strip
+// without scanner/drawings, deck center = animated logo (home), merged on top.
+result.quickToolIds = await page.locator('[data-quick-tools] [data-quick-tool]').evaluateAll((els) => els.map((el) => el.getAttribute('data-quick-tool')));
+result.sniperToolbar = await page.locator('[data-flow="sniper"]').count();
+result.deckCenterLogo = await page.locator('[data-deck-center="true"] [data-fingerprint-logo="true"]').count();
+result.deckMergedBtn = await page.locator('[data-deck-btn="merged"]').count();
+result.drawingToggle = await page.locator('[data-drawing-toggle="true"]').count();
+result.targetsToggleText = (await page.locator('[data-chart-targets-toggle="true"]').innerText().catch(() => '')).trim();
 
 const chartRoot = page.locator('#chart-canvas > div').first();
 result.priceLines = Number(await chartRoot.getAttribute('data-price-lines') || 0);
@@ -275,9 +283,12 @@ result.aiDrawerOpens = await page.locator('[role="dialog"] [data-key="ai-drawer"
 result.aiDrawerCards = await page.locator('[role="dialog"] [data-ai-setup]').count();
 result.aiDrawerCardsLive = await page.locator('[role="dialog"] [data-ai-setup]').evaluateAll((cards) => cards.every((card) => card.getAttribute('data-range') !== 'historical'));
 result.aiDrawerCardsInRange = await page.locator('[role="dialog"] [data-ai-setup]').evaluateAll((cards) => cards.every((card) => {
+  // The pinned live chart setup bypasses the probability gate by design.
+  if (card.querySelector('[data-ai-chart-setup="true"]')) return true;
   const value = Number(card.getAttribute('data-probability'));
   return value >= 75 && value <= 99;
 }));
+result.aiStageSummary = await page.locator('[data-ai-stage-summary], [data-ai-independent], [data-ai-summaries-below]').count();
 result.aiScanned = Number(await page.locator('[data-ai-scanned]').getAttribute('data-ai-scanned') || 0);
 result.aiAnalogs = Number(await page.locator('[data-ai-analogs]').getAttribute('data-ai-analogs') || 0);
 await page.locator('[role="dialog"] button:has-text("إغلاق ✕")').click();
@@ -477,11 +488,16 @@ const ok = !errors.length &&
   result.englishNav && result.arabicRestored &&
   result.mobileToolbarScrollable && result.bottomNavVisible &&
   result.chartWidthRatio >= 0.99 && result.chartViewportRatio >= 0.49 &&
-  result.mobileHubVisible && result.mobileHubSections === 9 && result.mobileHubControls === 24 && result.mobileHubGears === 24 &&
+  result.mobileHubVisible && result.mobileHubSections === 9 && result.mobileHubControls === 23 && result.mobileHubGears === 23 &&
   result.mobileStructureBefore !== result.mobileStructureAfter && result.mobileGearFocus &&
   result.watchlistMarkets === 13 && result.symbolAfterSelect === 'sol' && result.backToChart &&
   result.solUnit === 0.1 && result.solCycleSpan === 36 && result.solActiveCycle === 1 && result.solCycle0 === 0 && result.solCycle1 > 0 && result.solCycle2 > 0 &&
-  result.schoolTabs === 7 && result.schoolDefault === 'true' && result.performanceCard === 1 && result.futurePills >= 6 &&
+  result.schoolTabs === 7 && result.schoolDefault === 'true' && result.performanceCard === 0 && result.futurePills === 0 &&
   result.wheelPicker === 1 && result.countdownLive === 1 && result.schoolSmcPressed === 'true' && result.schoolGannPressed === 'false' && result.schoolAllFromPartial === 'false' &&
-  result.schoolAllCleared === 0 && result.schoolAllRestored === 'true' && result.foreignLayerHidden;
+  result.schoolAllCleared === 0 && result.schoolAllRestored === 'true' && result.foreignLayerHidden &&
+  // Owner bundle: stages section gone, no sniper UI, icon-only targets,
+  // quick strip [ai, indicators, fullscreen], logo-center deck + merged top.
+  result.aiStageSummary === 0 && result.sniperToolbar === 0 && !result.targetsToggleText.includes('أهداف') && !result.targetsToggleText.includes('مخفية') &&
+  result.quickToolIds.join(',') === 'ai,indicators,fullscreen' &&
+  result.deckCenterLogo === 1 && result.deckMergedBtn === 1 && result.drawingToggle === 1;
 if (!ok) process.exit(1);

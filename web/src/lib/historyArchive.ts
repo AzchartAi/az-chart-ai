@@ -105,6 +105,20 @@ function mapSetup(setup: SchoolSetup, school: string, symbol: string, frame: str
   };
 }
 
+/** Convert the live chart futureSetup into an AiSetup card (same levels). */
+export function futureSchoolSetupToAiSetup(setup: SchoolSetup, school: string, symbol: string, frame: string): AiSetup {
+  const ai = mapSetup(setup, school, symbol, frame);
+  return {
+    ...ai,
+    id: `chart-live-${setup.id}`,
+    range: 'live',
+    stage: 'fusion',
+    historicalRange: undefined,
+    time: stamp(setup.anchorTime),
+    confirmingSchools: [setup.school || school],
+  };
+}
+
 /** Evenly thin the merged list while always keeping the first and last trade. */
 function downsample<T>(rows: T[], max: number): T[] {
   if (rows.length <= max) return rows;

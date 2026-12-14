@@ -12,7 +12,7 @@ interface Props {
   settingsBadges?: Partial<Record<ControlId, string>>;
 }
 
-const QUICK: ControlId[] = ['sniper', 'indicators'];
+const QUICK: ControlId[] = ['indicators'];
 const GANN: ControlId[] = ['gplLines', 'fan', 'gann', 'solarTiming'];
 const SMC: ControlId[] = ['structure', 'orderBlocks', 'fvg', 'equal', 'strength'];
 const FLOW: ControlId[] = ['profile', 'delta', 'sweep', 'replay', 'liquidity', 'manipulation'];

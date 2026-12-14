@@ -1,8 +1,8 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { DEFAULT_AI_CONFIG, displayFrame, validInstitutionalSchool, type AiConfig, type AiSchoolHit, type AiSetup } from '@/lib/aiConfluence';
-import { runAutoScan, type AutoScanResult, type AutoScanSignal } from '@/lib/autoScan';
+import { DEFAULT_AI_CONFIG, displayFrame, validInstitutionalSchool, type AiConfig, type AiSetup } from '@/lib/aiConfluence';
+import type { AutoScanResult } from '@/lib/autoScan';
 import type { MarketContextResult } from '@/lib/marketContext';
 import SettingsDrawer, { Group, Pill } from './SettingsDrawer';
 
@@ -22,15 +22,14 @@ interface Props {
   focus?: string | { section: string; seq?: number };
   scan?: AutoScanResult | null;
   frameStats?: Array<{ frame: string; setups: number; winRate: number; dominant: string; school?: string; schoolLabel?: string }>;
-  trendDirection?: string;
-  gaugeRotation?: number;
-  astroEvents?: Array<{ pair: string; window: string }>;
-  insight?: string;
   livePrice?: number;
   livePrices?: Record<string, number>;
   currentSymbolKey?: string;
   /** Past-analyzer archive coverage (first candle -> last closed bar). */
   historyMeta?: { loading: boolean; count: number; firstTs: number; lastTs: number; bars: number; sampled: boolean } | null;
+  /** The live setup currently drawn on the chart (school futureSetup), pinned
+   *  first in the Future tab regardless of probability/stale filters. */
+  chartSetup?: AiSetup | null;
   /** One jump callback is used for both fused cards and Stage 1 signal rows. */
   onJump?: (setup: AiSetup) => void;
 }
@@ -74,61 +73,16 @@ const priceText = (value: number) => (Number.isFinite(value)
   ? `$${value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
   : '—');
 
-/** Convert a Stage 1 scan signal into a lightweight AiSetup for chart jumping. */
-function setupFromSignal(signal: AutoScanSignal): AiSetup {
-  const price = Number.isFinite(signal.price) && signal.price > 0 ? signal.price : 1;
-  const entry = signal.entry ?? { low: price * 0.999, high: price * 1.001 };
-  const timeframe = signal.timeframe ?? displayFrame(signal.frame);
-  const confirming = signal.confirmingSchools?.length ? signal.confirmingSchools : [signal.school];
-  return {
-    id: signal.id,
-    symbol: signal.symbol,
-    frame: signal.frame,
-    direction: signal.direction,
-    probability: signal.probability,
-    tier: signal.probability >= 90 ? 'ULTRA' : signal.probability >= 80 ? 'HIGH' : 'VALIDATED',
-    zone: { low: entry.low * 0.999, high: entry.high * 1.001 },
-    entry,
-    tp1: signal.tp1 ?? price * 1.012,
-    tp2: signal.tp2 ?? price * 1.024,
-    sl: signal.sl ?? price * 0.992,
-    schools: confirming.map((name, index) => ({
-      school: validInstitutionalSchool(name)
-        ?? (name === 'gann' || name === 'elliott' || name === 'harmonic' || name === 'liquidity'
-          || name === 'momentum' || name === 'manipulation' ? name as AiSchoolHit['school'] : 'gann'),
-      label: name,
-      detail: signal.detail,
-      price,
-      index: signal.setupIndex + index,
-    })),
-    manipulation: confirming.includes('manipulation') ? 'warning' : 'none',
-    note: signal.detail,
-    historicalScore: 0,
-    time: '',
-    stage: 'independent',
-    range: signal.range ?? 'live',
-    timeframe,
-    chartFrame: signal.chartFrame ?? signal.frame,
-    symbolKey: signal.symbolKey ?? signal.symbol,
-    targetIndex: signal.setupIndex,
-    historicalRange: signal.historicalRange,
-    confirmingSchools: confirming,
-    warningText: confirming.includes('manipulation') ? signal.detail : undefined,
-    timeProjection: signal.timeWindow,
-  };
-}
-
 export default function AiAnalysisDrawer({
-  open, onClose, onBack, t, setups, config, onConfig, onRescan, market, status, focus, scan, onJump, frameStats, trendDirection, gaugeRotation, astroEvents, insight, livePrice, livePrices, currentSymbolKey, historyMeta,
+  open, onClose, onBack, t, setups, config, onConfig, onRescan, market, status, focus, onJump, frameStats, livePrice, livePrices, currentSymbolKey, historyMeta, chartSetup,
 }: Props) {
-  const effectiveScan = useMemo(() => scan ?? (market ? runAutoScan(market) : null), [scan, market]);
   const scanned = market?.scanned ?? 0;
   const analogs = market?.analogs?.length ?? 0;
   const normDisp = (value: unknown) => String(value ?? '').trim().toUpperCase().replace(/\s+/g, '');
   const fusedSetups = setups.filter((setup) => setup?.stage === 'fusion'
     || /^(auto-)?fusion-/.test(String(setup?.id ?? '')));
   const cardSetups = fusedSetups.length ? fusedSetups : setups;
-  const independentSignals = (effectiveScan?.signals ?? []).filter((signal) => signal && signal.stage !== 'fusion');
+  void cardSetups;
   const [aiTab, setAiTab] = useState<'past' | 'future'>('future');
   // Frame filter only (owner decision: type/symbol steps removed — the
   // chart's symbol/frame already scope the scan; results re-filter instantly).
@@ -159,12 +113,19 @@ export default function AiAnalysisDrawer({
     if (!live || !Number.isFinite(mid) || mid <= 0) return false;
     return Math.abs(mid - live) / live > 0.05;
   };
-  const visibleSetups = (aiTab === 'past'
-    ? setups.filter((setup) => setup.range === 'historical')
+  const currentKey = String(currentSymbolKey ?? '').toUpperCase().replace(/(USDT|USD)$/, '');
+  const isCurrentFusion = (setup: any): boolean => {
+    const fused = setup?.stage === 'fusion' || /^(auto-)?fusion-/.test(String(setup?.id ?? ''));
+    return Boolean(fused && currentKey && symbolKeyOf(setup) === currentKey);
+  };
+  const baseVisible = (aiTab === 'past'
+    ? setups.filter((setup) => setup.range === 'historical' || isCurrentFusion(setup))
     : setups.filter((setup) => setup.range !== 'historical' && !isStaleSetup(setup))).filter((setup) => matchesChain(setup));
-  // Summary counts derive from the SAME visible lists the user sees (single source).
-  const independentCount = independentSignals.filter((sig) => matchesChain(sig)).length;
-  const fusionCount = visibleSetups.length;
+  // Future tab: the setup actually drawn on the chart is pinned first,
+  // bypassing probability/stale exclusion (owner: chart targets must appear).
+  const visibleSetups = (aiTab === 'future' && chartSetup && matchesChain(chartSetup)
+    ? [chartSetup, ...baseVisible.filter((setup) => setup.id !== chartSetup.id)]
+    : baseVisible);
   const dateKeyOf = (row: any): string => {
     // Some legacy cards stamp `time` as epoch seconds, others as ISO strings.
     const rangeDate = String(row?.historicalRange ?? '').match(/\d{4}-\d{2}-\d{2}/)?.[0];
@@ -178,9 +139,18 @@ export default function AiAnalysisDrawer({
     return Number.isFinite(parsed) ? new Date(parsed).toISOString().slice(0, 10) : String(raw ?? '');
   };
   const sortedSetups = visibleSetups.slice().sort((a, b) => {
-    // Past archive is chronological: first candle first, last closed bar last.
+    // Future: the live chart setup stays pinned first.
+    if (aiTab === 'future' && chartSetup) {
+      const rank = (row: any) => (row.id === chartSetup.id ? 0 : 1);
+      const byPin = rank(a) - rank(b);
+      if (byPin) return byPin;
+    }
+    // Past: current-symbol merged (fusion) trades first, then newest ->
+    // oldest so the 2017 first-candle era ends up at the tail.
     if (aiTab === 'past') {
-      const byDate = dateKeyOf(a).localeCompare(dateKeyOf(b));
+      const byMerged = Number(isCurrentFusion(b)) - Number(isCurrentFusion(a));
+      if (byMerged) return byMerged;
+      const byDate = dateKeyOf(b).localeCompare(dateKeyOf(a));
       if (byDate) return byDate;
     }
     const ca = assetClassOf(symbolKeyOf(a)); const cb = assetClassOf(symbolKeyOf(b));
@@ -385,6 +355,11 @@ export default function AiAnalysisDrawer({
                   const showGroupHeader = setupIdx === 0 || groupKeyOf(sortedSetups[setupIdx - 1]) !== gk;
                   return (
                   <>
+                  {aiTab === 'past' && setupIdx === 0 && isCurrentFusion(setup) && (
+                    <div className="rounded-lg border border-gold/40 bg-gold/10 px-2 py-1.5 text-[10px] font-bold text-gold" data-ai-past-merged="true">
+                      {`صفقات مجمعة — ${currentKey}`}
+                    </div>
+                  )}
                   {showGroupHeader && (
                     <div className="pt-1 text-[10px] font-bold tracking-wide text-gold" data-ai-group={gk} translate="no">{gk} · {sortedSetups.filter((x) => groupKeyOf(x) === gk).length}</div>
                   )}
@@ -406,6 +381,9 @@ export default function AiAnalysisDrawer({
                     data-trade-date={tradeDate?.value ?? ''}
                     className="block w-full rounded-lg border border-line bg-transparent p-3 text-right hover:border-gold"
                   >
+                    {chartSetup && setup.id === chartSetup.id && (
+                      <span className="mb-1.5 inline-block rounded border border-gold/60 bg-gold/15 px-1.5 py-0.5 text-[9px] font-bold text-gold" data-ai-chart-setup="true">الصفقة الحية على الشارت</span>
+                    )}
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="text-[11px] font-bold text-gold">
                         {t(TIER_LABELS[setup.tier])} · {setup.probability}%
@@ -453,79 +431,6 @@ export default function AiAnalysisDrawer({
                 })}
               </div>
             )}
-          </Group>
-
-          <div className="space-y-2" data-ai-summaries-below="true">
-          <div className="flex flex-wrap items-center gap-2 rounded-lg border border-line bg-transparent p-2 text-[9px] text-slate-400" data-ai-stage-summary>
-            <span className="text-slate-200" translate="no">
-              {t('analysis.stage1')}:
-              <b className="mx-1 text-gold" data-ai-stage1-count={independentCount}>{independentCount}</b>
-            </span>
-            <span className="text-slate-200" translate="no">
-              {t('analysis.stage2')}:
-              <b className="mx-1 text-gold" data-ai-stage2-count={fusionCount}>{fusionCount}</b>
-            </span>
-            <span className="text-slate-200" translate="no">
-              {t('institution.hits')}:
-              <b className="mx-1 text-gold" data-ai-institutional-count={effectiveScan?.institutionalSummary?.total ?? 0}>{effectiveScan?.institutionalSummary?.total ?? 0}</b>
-            </span>
-          </div>
-          {(trendDirection !== undefined || (astroEvents && astroEvents.length > 0)) && (
-            <div className="flex flex-wrap items-center gap-2 rounded-lg border border-line bg-transparent p-2" data-ai-market-strip="true">
-              {trendDirection !== undefined && (
-                <span className="flex items-center gap-2 text-[9px] text-slate-400">
-                  <span className="relative inline-block h-4 w-8 overflow-hidden rounded-t-full border border-line bg-ink align-middle">
-                    <span className="absolute bottom-0 left-1/2 h-3.5 w-0.5 origin-bottom rounded-full bg-gradient-to-t from-[#B45309] to-[#FDE68A]"
-                      style={{ transform: `translateX(-50%) rotate(${gaugeRotation ?? 0}deg)` }} />
-                  </span>
-                  {t(trendDirection === 'down' ? 'analysis.down' : trendDirection === 'up' ? 'analysis.up' : 'analysis.flat')}
-                </span>
-              )}
-              {insight && <span className="text-[9px] text-slate-500">{insight}</span>}
-              {astroEvents && astroEvents.slice(0, 3).map((ev, i) => (
-                <span key={i} className="rounded-full border border-line px-1.5 py-0.5 text-[9px] text-gold" translate="no">{ev.pair} · {ev.window}</span>
-              ))}
-            </div>
-          )}
-          </div>
-
-          <Group title={t('analysis.stage1')} dataKey="ai-independent" section="ai-independent">
-            <div data-ai-independent className="space-y-2">
-              {FRAME_ORDER.filter((frame) => chainFrame === 'ALL' || normDisp(frame) === normDisp(chainFrame)).map((frame) => {
-                const rows = independentSignals
-                  .filter((signal) => matchesChain(signal) && normDisp(signal.timeframe ?? displayFrame(signal.frame)) === normDisp(frame))
-                  .slice()
-                  .sort((a, b) => (b.probability ?? 0) - (a.probability ?? 0))
-                  .slice(0, 3);
-                return (
-                  <div key={frame} className="rounded-lg border border-line bg-ink/40 p-2" data-ai-independent-frame={frame}>
-                    <div className="mb-1 flex items-center justify-between text-[9px] text-slate-500" translate="no">
-                      <b className="text-slate-300">{frame}</b>
-                      <span>{rows.length}</span>
-                    </div>
-                    {rows.length === 0 && <p className="text-[9px] text-slate-600">—</p>}
-                    {rows.map((signal) => (
-                      <button
-                        type="button"
-                        key={signal.id}
-                        onClick={() => onJump?.(setupFromSignal(signal))}
-                        data-jump="true"
-                        data-scan-signal={signal.id}
-                        data-scan-timeframe={signal.timeframe ?? displayFrame(signal.frame)}
-                        data-scan-school={signal.school}
-                        data-scan-range={signal.range ?? 'live'}
-                        data-stage="independent"
-                        className="mb-1 block w-full rounded border border-line bg-transparent px-2 py-1 text-right text-[9px] text-slate-300 hover:border-gold"
-                      >
-                        <span className="font-semibold text-gold" translate="no">{schoolLabel(signal.school, t)} · {signal.probability}%</span>
-                        <span className="mx-1 text-slate-500" translate="no">{signal.range} · {priceText(signal.price)}</span>
-                        <span className="block leading-4 text-slate-400" translate="no">{signal.detail}</span>
-                      </button>
-                    ))}
-                  </div>
-                );
-              })}
-            </div>
           </Group>
 
           <button

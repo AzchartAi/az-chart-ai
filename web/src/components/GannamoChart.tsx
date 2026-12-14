@@ -3143,7 +3143,6 @@ export default function GannamoChart({
         if (layers.harmonic) chips.push({ key: 'harmonic', label: 'Harmonics', action: () => onToggleLayer('harmonic') });
         if (layers.liquidity) chips.push({ key: 'liquidity', label: 'Liquidity', action: () => onToggleLayer('liquidity') });
         if (layers.manipulation) chips.push({ key: 'manipulation', label: 'Manipulation', action: () => onToggleLayer('manipulation') });
-        if (orderFlow.sniper) chips.push({ key: 'sniper', label: '🎯 Sniper', action: () => onToggleFlowTool?.('sniper') });
         if (orderFlow.profile.enabled) chips.push({ key: 'profile', label: 'Profile', action: () => onToggleFlowTool?.('profile') });
         if (orderFlow.delta.enabled) chips.push({ key: 'delta', label: 'Delta', action: () => onToggleFlowTool?.('delta') });
         if (orderFlow.sweep.enabled) chips.push({ key: 'sweep', label: 'Sweep', action: () => onToggleFlowTool?.('sweep') });
@@ -3402,29 +3401,15 @@ export default function GannamoChart({
         </button>
         <button
           type="button"
-          data-flow="sniper"
-          data-control="sniper"
-          aria-pressed={Boolean(orderFlow.sniper)}
-          aria-label="Sniper Map"
-          title="خريطة القناص"
-          onClick={() => onToggleFlowTool?.('sniper')}
-          className={`flex h-8 min-w-8 items-center justify-center rounded-lg border px-1 text-[8px] font-bold ${orderFlow.sniper ? 'border-gold bg-gold/15 text-gold' : 'border-line bg-[rgba(11,15,26,.55)] text-slate-200 hover:border-gold'}`}
-          translate="no"
-        >
-          🎯
-        </button>
-        <button
-          type="button"
           data-chart-past-toggle="true"
           data-chart-targets-toggle="true"
           aria-pressed={showPastHits}
           aria-label="Toggle all targets (achieved + future)"
           title="الأهداف — محققة ومستقبلية"
           onClick={() => setShowPastHits((value) => !value)}
-          className="flex h-9 min-h-9 w-9 min-w-9 flex-col items-center justify-center gap-0.5 rounded-lg border border-line bg-[rgba(11,15,26,.55)] px-0.5 py-1 text-[7px] font-bold leading-none text-slate-300 hover:border-gold"
+          className={`flex h-8 min-h-8 w-8 min-w-8 items-center justify-center rounded-lg border px-0 text-[15px] leading-none ${showPastHits ? 'border-gold bg-gold/15 text-gold' : 'border-line bg-[rgba(11,15,26,.55)] text-slate-300 hover:border-gold'}`}
         >
-          <span className={`text-[13px] leading-none ${showPastHits ? '' : 'opacity-40 grayscale'}`} translate="no">🎯</span>
-          <span>{showPastHits ? 'أهداف' : 'مخفية'}</span>
+          <span className={`leading-none ${showPastHits ? '' : 'opacity-40 grayscale'}`} translate="no">🎯</span>
         </button>
       </div>
       {!bars.length && <div className="absolute inset-0 z-30 grid place-items-center text-xs text-slate-500">{t('chart.loading')}</div>}

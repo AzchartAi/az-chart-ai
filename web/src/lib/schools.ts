@@ -158,7 +158,8 @@ export function isolationFlow(id: SchoolId): {
   sniper: boolean;
   replay: boolean;
 } {
-  if (id === 'volume' || id === 'omni') return { profile: true, delta: true, sniper: true, replay: false };
+  // Sniper button removed by owner decision: school presets never enable it.
+  if (id === 'volume' || id === 'omni') return { profile: true, delta: true, sniper: false, replay: false };
   return { profile: false, delta: false, sniper: false, replay: false };
 }
 
