@@ -1525,7 +1525,6 @@ export default function Page() {
                   ['autoscan', '🔍', lang === 'en' ? 'Scan' : 'الماسح', Boolean(autoScan), () => runAutoScanPro()],
                   ['fullscreen', '⛶', lang === 'en' ? 'Full' : 'ملء', false, () => fullScreen()],
                   ['indicators', '∿', lang === 'en' ? 'Ind.' : 'مؤشرات', Boolean(gannCfg.showMacd || gannCfg.showRsi), () => toggleControl('indicators')],
-                  ['sniper', '🎯', t('tool.sniper'), Boolean(orderFlow.sniper), () => toggleControl('sniper')],
                   ['drawings', '✏️', lang === 'en' ? 'Draw' : 'رسم', Boolean(drawingTool) || drawingPanelOpen, () => setDrawingPanelOpen((v) => !v)],
                 ] as const).map(([id, glyph, label, pressed, onClick]) => (
                   <button

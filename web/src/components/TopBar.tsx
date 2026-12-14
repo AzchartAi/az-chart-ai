@@ -205,10 +205,7 @@ export default function TopBar({
               <button onClick={() => closeAndRun(onExport)} className={menuItemClass} data-menu-action="export">
                 <span translate="no">{lang === 'en' ? '📸 Export Chart HD' : '📸 تصدير صورة الشارت (Export Chart HD)'}</span><span translate="no">⬇</span>
               </button>
-              <button onClick={() => closeAndRun(() => { window.dispatchEvent(new CustomEvent('az:open-tool', { detail: 'providers' })); })} className={menuItemClass} data-menu-action="ai-providers">
-                <span translate="no">{lang === 'en' ? '🔌 AI Providers (BYOK)' : '🔌 مصادر الذكاء (BYOK)'}</span><span translate="no">🔌</span>
-              </button>
-              <div className="four-d-menu-section" translate="no">{lang === 'en' ? 'SETTINGS' : 'الإعدادات'}</div>
+                            <div className="four-d-menu-section" translate="no">{lang === 'en' ? 'SETTINGS' : 'الإعدادات'}</div>
               <button onClick={() => closeAndRun(onToggleLang)} className={menuItemClass}>
                 <span>{t('lang.switch')}</span><span translate="no">{lang === 'ar' ? 'EN' : 'AR'}</span>
               </button>
@@ -355,11 +352,6 @@ export default function TopBar({
           />
           <button onClick={(e) => { e.stopPropagation(); onOpenAdvancedSettings('aiComplete'); }} aria-label={`${t('tool.aiComplete')} ⚙️`} title={t('flow.settings')} data-settings="aiComplete" translate="no" className={gearClass}>⚙️</button>
         </div>
-        {visibility.sniper && (
-          <div className="hidden shrink-0 items-center gap-0.5 md:flex" data-flow="sniper" data-control="sniper">
-            <ToolButton glyph="🎯" label={t('tool.sniper')} active={orderFlow.sniper} open={activeTool === 'sniper'} onClick={() => onToggleFlow('sniper')} />
-          </div>
-        )}
         {visibility.profile && (
           <div className="hidden shrink-0 items-center gap-0.5 md:flex" data-flow="profile" data-control="profile">
             <ToolButton glyph="📊" label={t('tool.profile')} active={orderFlow.profile.enabled} open={activeTool === 'profile'} onClick={() => onToggleFlow('profile')} />

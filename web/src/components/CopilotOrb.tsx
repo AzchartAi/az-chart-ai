@@ -12,7 +12,6 @@ import { detectHarmonics, DEFAULT_HARMONIC } from '@/lib/harmonics';
 import { generateImage } from '@/lib/imageGen';
 import { getTrades, journalStats, saveTrades as saveJournalTrades, type TradeRecord } from '@/lib/analytics';
 
-type ToolId = 'chat' | 'web' | 'scan' | 'risk' | 'info' | 'explain' | 'studio' | 'providers' | 'social' | 'share' | 'admin';
 
 interface InfoContext {
   title: string;
@@ -36,18 +35,6 @@ interface ScanCard {
   tp3: number;
 }
 
-const TOOLS: { id: ToolId; icon: string; label: string }[] = [
-  { id: 'chat', icon: '✦', label: 'بحث AZ' },
-  { id: 'web', icon: '🌐', label: 'بحث ويب' },
-  { id: 'scan', icon: '🎯', label: 'القناص الفوري' },
-  { id: 'risk', icon: '🛡️', label: 'حاسبة المخاطر' },
-  { id: 'info', icon: 'ⓘ', label: 'شرح العنصر' },
-  { id: 'explain', icon: '🧠', label: 'مُفسِّر المدارس' },
-  { id: 'studio', icon: '🎨', label: 'استوديو المظهر' },
-  { id: 'providers', icon: '🔌', label: 'مصادر الذكاء' },
-  { id: 'social', icon: '📣', label: 'صانع المحتوى' },
-  { id: 'share', icon: '🔗', label: 'المشاركة الذكية' },
-];
 
 const THEMES: { id: ThemeId; label: string; color: string }[] = [
   { id: 'gold', label: 'Royal Gann Gold', color: '#F5C542' },
@@ -188,7 +175,6 @@ export default function CopilotOrb() {
   const orbRef = useRef<HTMLButtonElement>(null);
   const movedRef = useRef(false);
   const [open, setOpen] = useState(false);
-  const [tool, setTool] = useState<ToolId>('chat');
   const [clockDeg, setClockDeg] = useState(() => {
     const now = new Date();
     return ((now.getSeconds() + now.getMilliseconds() / 1000) / 60) * 360;
@@ -228,26 +214,16 @@ export default function CopilotOrb() {
   }, []);
 
   useEffect(() => {
-    const onOpenTool = (event: Event) => {
-      const detail = String((event as CustomEvent<string>).detail || '');
-      const valid: ToolId[] = ['chat', 'web', 'scan', 'risk', 'info', 'explain', 'studio', 'providers', 'social', 'share', 'admin'];
-      if (!valid.includes(detail as ToolId)) return;
-      setTool(detail as ToolId);
-      setHasInfo(false);
-      setOpen(true);
-    };
-    window.addEventListener('az:open-tool', onOpenTool);
     const onAskAi = (event: Event) => {
       const detail = (event as CustomEvent<{ question?: string; level?: { source: string; price: number; equation?: string; detail?: string } }>).detail;
       const question = String(detail?.question || '');
       if (detail?.level) setPendingLevel(detail.level);
       setMinimized(false);
-      setTool('chat');
       setOpen(true);
       if (question) setChatInput(question);
     };
     window.addEventListener('az:ask-ai', onAskAi);
-    return () => { window.removeEventListener('az:open-tool', onOpenTool); window.removeEventListener('az:ask-ai', onAskAi); };
+    return () => { window.removeEventListener('az:ask-ai', onAskAi); };
   }, []);
   const [byok, setByok] = useState<Partial<Record<ProviderId, string>>>({});
   const [cfAccountId, setCfAccountId] = useState('');
@@ -361,7 +337,6 @@ export default function CopilotOrb() {
       // Never force-open the hub (it felt like a freeze/ambush on chart taps);
       // flag the orb with a badge and let the user open it with one tap.
       setInfo(detail);
-      setTool('info');
       setHasInfo(true);
     };
     window.addEventListener('az:info', onInfo);
@@ -710,12 +685,10 @@ export default function CopilotOrb() {
             <strong translate="no">AZ AI Chat · محرك الذكاء</strong>
             <span className="az-provider-status" data-provider-live="true">{providerStatus.startsWith('local') ? 'وضع محلي' : providerStatus}</span>
             <button type="button" data-copilot-minimize="true" aria-label={minimized ? 'توسيع الشات' : 'تصغير الشات'} onClick={() => setMinimized((v) => !v)}>{minimized ? '⤢' : '−'}</button>
-            <button type="button" data-copilot-providers-gear="true" aria-label="مصادر الذكاء" title="مصادر الذكاء" onClick={() => setTool('providers')}>🔌</button>
             <button type="button" onClick={() => setOpen(false)} aria-label="close">✕</button>
           </div>
-          <div className="copilot-body" data-copilot-panel={tool}>
-            {tool === 'chat' && (
-              <>
+          <div className="copilot-body">
+            <>
                 <div className="az-chat-log" data-az-chat-log="true">
                   {chatMessages.map((message, index) => (
                     <div key={index} className={message.role === 'user' ? 'az-chat-user' : 'az-chat-az'}>
@@ -770,210 +743,7 @@ export default function CopilotOrb() {
                 )}
                 {generatedImage && <img className="az-generated-image" src={generatedImage} alt="AZ generated preview" data-generated-image="true" />}
               </>
-            )}
-            {tool === 'web' && (
-              <>
-                <div className="az-settings-head">
-                  <b>بحث ويب</b>
-                  <span>مصادر عامة: Wikipedia + DuckDuckGo · مستقل عن «بحث AZ» اللي بيقرأ الشارت</span>
-                </div>
-                <div className="copilot-row">
-                  <input aria-label="بحث ويب" value={webQuery} onChange={(e) => setWebQuery(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') void runWebSearch(); }} placeholder="دور على موضوع أو مصطلح..." translate="no" />
-                  <button type="button" onClick={() => void runWebSearch()} disabled={busy}>{busy ? '…' : 'ابحث'}</button>
-                </div>
-                <div className="az-web-results" data-web-results="true">
-                  {busy && (<>
-                    <div className="az-skeleton" aria-hidden="true" />
-                    <div className="az-skeleton" aria-hidden="true" />
-                    <div className="az-skeleton" aria-hidden="true" />
-                  </>)}
-                  {!busy && webSearched && webResults.length === 0 && <small>لا توجد نتائج مطابقة. جرّب كلمات مختلفة.</small>}
-                  {!busy && !webSearched && webResults.length === 0 && <small>اكتب كلمة وابحث. النتائج للتعليم فقط، مش توصية تداول.</small>}
-                  {webResults.map((row, index) => (
-                    <div className="az-web-item" key={`${row.url}-${index}`}>
-                      <span>{row.source}</span>
-                      {row.url ? <a href={row.url} target="_blank" rel="noreferrer">{row.title}</a> : <b>{row.title}</b>}
-                      <small>{row.snippet}</small>
-                    </div>
-                  ))}
-                </div>
-              </>
-            )}
-            {tool === 'scan' && (
-              <>
-                <div className="copilot-row">
-                  <input aria-label="symbol" value={symbol} onChange={(event) => setSymbol(event.target.value)} translate="no" />
-                  <input aria-label="timeframe" value={frame} onChange={(event) => setFrame(event.target.value)} translate="no" />
-                  <button type="button" onClick={() => void runScan()} disabled={busy}>{busy ? '…' : 'امسح'}</button>
-                </div>
-                {card ? (
-                  <div className="copilot-decision" data-decision-card="true">
-                    <b>{card.direction} · {card.confluence}%</b>
-                    <span translate="no">{card.school}</span>
-                    <div translate="no">Entry {fmt(card.entry)} · SL {fmt(card.sl)}</div>
-                    <div translate="no">TP1 {fmt(card.tp1)} · TP2 {fmt(card.tp2)} · TP3 {fmt(card.tp3)}</div>
-                  </div>
-                ) : <p className="copilot-empty">اضغط «امسح» لتوليد بطاقة القرار.</p>}
-              </>
-            )}
-            {tool === 'risk' && (
-              <>
-                <div className="copilot-row">
-                  <label>الرصيد $<input aria-label="balance" type="number" value={balance} onChange={(event) => setBalance(Number(event.target.value))} /></label>
-                  <label>الخطر %<input aria-label="risk" type="number" value={riskPct} onChange={(event) => setRiskPct(Number(event.target.value))} /></label>
-                </div>
-                <div className="copilot-decision" data-risk-result="true">
-                  <div translate="no">المخاطرة: ${fmt(riskAmount)}</div>
-                  <div translate="no">الكمية التقريبية: {fmt(qty)}</div>
-                  <div translate="no">R:R = 1 : {rr.toFixed(1)}</div>
-                </div>
-              </>
-            )}
-            {(tool === 'info' || tool === 'explain') && (() => {
-              const e = explainInfo(tool === 'info' ? info : {
-                title: card?.school ?? 'Gann / Price Action',
-                price: card?.sl,
-                detail: `Invalidation ${fmt(card?.sl ?? 0)}`,
-              });
-              return (
-                <div className="az-info-panel" data-info-panel="true" data-info-role={e.role}>
-                  <div className="az-info-head">
-                    <strong>{info?.title || e.role}</strong>
-                    <button type="button" onClick={() => { setInfo(null); setTool('chat'); }} aria-label="إغلاق الشرح">✕</button>
-                  </div>
-                  <div className="az-info-row"><span>الوظيفة</span><b>{e.role}</b></div>
-                  <div className="az-info-row"><span>اللي ياخده منه المستخدم</span><p>{e.meaning}</p></div>
-                  <div className="az-info-row"><span>كيف بيحصل</span><p>{e.calc}</p></div>
-                  <div className="az-info-row"><span>النتيجة</span><b translate="no">{e.result}</b></div>
-                  {tool === 'explain' && card && (
-                    <div className="az-info-row"><span>المدرسة</span><b>{card.school}</b></div>
-                  )}
-                  <p className="az-info-note">historical fixture · no livetrade claims · not advice</p>
-                </div>
-              );
-            })()}
-            {tool === 'studio' && (
-              <>
-                <div className="copilot-themes">
-                  {THEMES.map((item) => (
-                    <button key={item.id} type="button" data-theme-choice={item.id} className={theme === item.id ? 'theme-on' : ''} onClick={() => setTheme(item.id)}>
-                      <i style={{ background: item.color }} />{item.label}
-                    </button>
-                  ))}
-                </div>
-                <button type="button" className="copilot-action" onClick={snapshot}>📸 تصدير لقطة HD</button>
-                <label className="az-provider-field">
-                  <span>Image prompt · صورة فقط</span>
-                  <textarea
-                    value={imagePrompt}
-                    onChange={(event) => setImagePrompt(event.target.value)}
-                    rows={2}
-                    data-image-prompt="true"
-                  />
-                </label>
-                <button
-                  type="button"
-                  className="copilot-action"
-                  disabled={busy}
-                  onClick={async () => {
-                    setBusy(true);
-                    try {
-                      const url = await generateImage({
-                        prompt: imagePrompt,
-                        proxyEndpoint,
-                        cfAccountId,
-                        cfToken: String(byok.cloudflare || ''),
-                      });
-                      setGeneratedImage(url);
-                      setProviderStatus('cloudflare:flux-1-schnell');
-                    } catch (error) {
-                      setProviderStatus(`image fallback: ${String(error).slice(0, 60)}`);
-                    } finally { setBusy(false); }
-                  }}
-                >
-                  🖼️ ولّد صورة PNG
-                </button>
-                {generatedImage && <img className="az-generated-image" src={generatedImage} alt="AZ generated preview" data-generated-image="true" />}
-              </>
-            )}
-            {tool === 'providers' && (
-              <>
-                <div className="az-settings-head">
-                  <b>مصادر الذكاء</b>
-                  <span>مرتّبة من الأكبر مجانًا أولًا، والباقي احتياطي.</span>
-                </div>
-                <div className="az-provider-layout">
-                  <section className="az-provider-card az-provider-primary">
-                    <div className="az-provider-card-head"><span>١</span><b>المزودات المجانية الأساسية</b></div>
-                    <label className="az-provider-field">
-                      <span>Cloudflare · 10,000 Neurons/يوم <em>@cf/openai/gpt-oss-20b</em></span>
-                      <input type="password" value={byok.cloudflare || ''} onChange={(e) => { const next = { ...byok, cloudflare: e.target.value }; setByok(next); saveByokKeys(next); }} placeholder="CF API Token" translate="no" data-provider-key="cloudflare" />
-                    </label>
-                    <label className="az-provider-field">
-                      <span>Cloudflare Account ID <em>غير سري</em></span>
-                      <input value={cfAccountId} onChange={(e) => { const value = e.target.value; setCfAccountId(value); try { window.localStorage.setItem('az-cf-account-v1', value); } catch { /* optional */ } }} placeholder="account id" translate="no" data-provider-cf-account="true" />
-                    </label>
-                    <label className="az-provider-field">
-                      <span>Groq · 1,000 طلب/يوم <em>openai/gpt-oss-20b</em></span>
-                      <input type="password" value={byok.groq || ''} onChange={(e) => { const next = { ...byok, groq: e.target.value }; setByok(next); saveByokKeys(next); }} placeholder="Groq API key" translate="no" data-provider-key="groq" />
-                    </label>
-                    <label className="az-provider-field">
-                      <span>OpenRouter · 50/يوم <em>openrouter/free</em></span>
-                      <input type="password" value={byok.openrouter || ''} onChange={(e) => { const next = { ...byok, openrouter: e.target.value }; setByok(next); saveByokKeys(next); }} placeholder="sk-or-..." translate="no" data-provider-key="openrouter" />
-                    </label>
-                  </section>
-                  <section className="az-provider-card">
-                    <div className="az-provider-card-head"><span>٢</span><b>احتياطي إضافي</b></div>
-                    {(['requesty', 'gemini', 'deepseek'] as ProviderId[]).map((id) => (
-                      <label className="az-provider-field" key={id}>
-                        <span>{id === 'gemini' ? 'Google Gemini' : id === 'deepseek' ? 'DeepSeek' : id} <em>{id === 'requesty' ? '200/يوم' : id === 'gemini' ? 'مجاني AI Studio' : 'حسب الرصيد'}</em></span>
-                        <input type="password" value={byok[id] || ''} onChange={(e) => { const next = { ...byok, [id]: e.target.value }; setByok(next); saveByokKeys(next); }} placeholder="API key" translate="no" data-provider-key={id} />
-                      </label>
-                    ))}
-                  </section>
-                  <section className="az-provider-card">
-                    <div className="az-provider-card-head"><span>٣</span><b>Proxy اختياري</b></div>
-                    <label className="az-provider-field">
-                      <span>رابط الـ Worker <em>يخفي المفاتيح عن الجهاز</em></span>
-                      <input value={proxyEndpoint} onChange={(e) => { const value = e.target.value; setProxyEndpoint(value); try { window.localStorage.setItem('az-ai-proxy-v1', value); } catch { /* optional */ } }} placeholder="https://az-ai-proxy.workers.dev" translate="no" data-provider-proxy="true" />
-                    </label>
-                  </section>
-                </div>
-                <div className="az-provider-actions">
-                  <button type="button" className="copilot-action az-danger-action" data-clear-api-keys="true" onClick={clearApiKeys}>🗑️ مسح كل المفاتيح من الجهاز</button>
-                </div>
-                <p className="az-provider-note">مفيش مفتاح؟ الشات هيشتغل بالوضع المحلي. المفاتيح بتتخزن على جهازك فقط. لمسحها نهائيًا من حساب المزود، اعمل Revoke من موقع المزود كمان.</p>
-                <div className="az-provider-status" data-provider-status="true" translate="no">{providerStatus}</div>
-              </>
-            )}
-            {tool === 'social' && (
-              <>
-                <textarea readOnly value={socialText} aria-label="social script" translate="no" />
-                <button type="button" className="copilot-action" onClick={() => void navigator.clipboard?.writeText(socialText)}>نسخ النص</button>
-              </>
-            )}
-            {tool === 'share' && (
-              <>
-                <input readOnly value={shareUrl} aria-label="share url" translate="no" />
-                <button
-                  type="button"
-                  className="copilot-action"
-                  onClick={() => { void navigator.clipboard?.writeText(shareUrl); setCopied(true); window.setTimeout(() => setCopied(false), 1600); }}
-                >
-                  {copied ? 'تم النسخ ✓' : '🔗 نسخ الرابط'}
-                </button>
-              </>
-            )}
-            {tool === 'admin' && isAdmin && (
-              <div className="copilot-decision" data-admin-vault="true">
-                <b translate="no">PRIVATE ADMIN VAULT</b>
-                <p>مساحة معزولة لحساب المسؤول فقط. هنا تتجمع مصادر البحث والتوليد بعيدًا عن واجهة المستخدم.</p>
-                <button type="button" className="copilot-action" onClick={() => setTool('providers')}>
-                  🔌 إعدادات المزودين · Groq / Cloudflare / OpenRouter
-                </button>
-                <span translate="no">SCOPE: ADMIN · ISOLATED</span>
-              </div>
-            )}
+
           </div>
         </section>
       )}

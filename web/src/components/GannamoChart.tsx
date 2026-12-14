@@ -600,6 +600,27 @@ export default function GannamoChart({
   const inspectAt = useCallback((x: number, y: number) => {
     const candle = candleRef.current;
     if (!candle) return;
+    // Snap the touch onto the nearest candle so the hit marker never lands
+    // in empty space: above/below candles, or beyond the last candle's
+    // time at the right edge.
+    try {
+      const ts = chartRef.current?.timeScale();
+      if (ts) {
+        const logical = ts.coordinateToLogical(x);
+        if (Number.isFinite(logical)) {
+          const idx = Math.max(0, Math.min(bars.length - 1, Math.round(logical)));
+          const bar = bars[idx];
+          if (bar) {
+            const sx = ts.timeToCoordinate(chartTime(bar, frame));
+            const sy = candle.priceToCoordinate(bar.c);
+            if (Number.isFinite(sx) && Number.isFinite(sy) && (Math.abs(sx - x) > 2 || Math.abs(sy - y) > 2)) {
+              x = sx;
+              y = sy;
+            }
+          }
+        }
+      }
+    } catch { /* keep the touch point */ }
     let badgeHit: { x: number; y: number; text: string; info?: BadgeItem['info'] } | null = null;
     let badgeDistance = Infinity;
     for (const b of placedBadgesRef.current) {
@@ -3384,6 +3405,19 @@ export default function GannamoChart({
           translate="no"
         >
           الكل
+        </button>
+        <button
+          type="button"
+          data-flow="sniper"
+          data-control="sniper"
+          aria-pressed={Boolean(orderFlow.sniper)}
+          aria-label="Sniper Map"
+          title="خريطة القناص"
+          onClick={() => onToggleFlowTool?.('sniper')}
+          className={`flex h-8 min-w-8 items-center justify-center rounded-lg border px-1 text-[8px] font-bold ${orderFlow.sniper ? 'border-gold bg-gold/15 text-gold' : 'border-line bg-[rgba(11,15,26,.55)] text-slate-200 hover:border-gold'}`}
+          translate="no"
+        >
+          🎯
         </button>
         <button
           type="button"
