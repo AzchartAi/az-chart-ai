@@ -398,6 +398,41 @@ export default function Page() {
   const [drawingMagnet, setDrawingMagnet] = useState(true);
   const [drawingsHiddenToken, setDrawingsHiddenToken] = useState(0);
   const [drawingsClearToken, setDrawingsClearToken] = useState(0);
+  // Exness-style drawing state: style persisted, erase-one mode, hide-all
+  // toggle (this session), settings popover, selected-drawing actions.
+  const [drawingStyle, setDrawingStyle] = useState<{ color: string; width: number }>({ color: '#F5C042', width: 2 });
+  const [drawingErase, setDrawingErase] = useState(false);
+  const [drawingsHiddenAll, setDrawingsHiddenAll] = useState(false);
+  const [drawingSettingsOpen, setDrawingSettingsOpen] = useState(false);
+  const [drawingCancelToken, setDrawingCancelToken] = useState(0);
+  const [drawingRestyleToken, setDrawingRestyleToken] = useState(0);
+  const [drawingDeleteSelectedToken, setDrawingDeleteSelectedToken] = useState(0);
+  const [drawingHideSelectedToken, setDrawingHideSelectedToken] = useState(0);
+  const [selectedDrawingId, setSelectedDrawingId] = useState<string | null>(null);
+  const [confirmClearDrawings, setConfirmClearDrawings] = useState(false);
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem('az-drawing-style-v1');
+      const parsed = raw ? JSON.parse(raw) : null;
+      if (parsed && typeof parsed.color === 'string' && Number(parsed.width) > 0) {
+        setDrawingStyle({ color: parsed.color, width: Math.min(3, Math.max(1, Math.round(Number(parsed.width)))) });
+      }
+    } catch { /* default style */ }
+  }, []);
+  useEffect(() => {
+    try { window.localStorage.setItem('az-drawing-style-v1', JSON.stringify(drawingStyle)); } catch { /* quota */ }
+  }, [drawingStyle]);
+  const changeDrawingStyle = useCallback((patch: Partial<{ color: string; width: number }>) => {
+    setDrawingStyle((prev) => ({ ...prev, ...patch }));
+    if (selectedDrawingId) setDrawingRestyleToken((v) => v + 1);
+  }, [selectedDrawingId]);
+  const cancelDrawingTool = useCallback(() => {
+    setDrawingTool(null);
+    setDrawingErase(false);
+    setDrawingCancelToken((v) => v + 1);
+    setDrawingPanelOpen(false);
+    setDrawingSettingsOpen(false);
+  }, []);
   const [replayPlaying, setReplayPlaying] = useState(false);
   useEffect(() => {
     const onToggleDrawings = () => setDrawingPanelOpen((v) => !v);
@@ -698,7 +733,15 @@ export default function Page() {
       delta: { ...c.delta, enabled: flow.delta },
       replay: { ...c.replay, enabled: flow.replay },
     }));
-    setInstitutional((c) => ({ ...c, enabled: unionInstitutional(next) }));
+    // Institutional layer toggled by hand: switch its module on together with
+    // the drawn layer, so one tap really activates it (owner sync fix).
+    const isInstitutionalLayer = layer === 'smt' || layer === 'powerOfThree' || layer === 'unicorn';
+    setInstitutional((c) => ({
+      ...c,
+      enabled: true,
+      modules: isInstitutionalLayer ? { ...c.modules, [layer]: true } : c.modules,
+    }));
+    if (isInstitutionalLayer) setLayers((c) => ({ ...c, [layer]: true }));
     return true;
   }, [selectedSchools]);
 
@@ -709,6 +752,9 @@ export default function Page() {
       if (activateOwnerForLayer(layer)) return;
     }
     setLayers((current) => ({ ...current, [layer]: !current[layer] }));
+    if (layer === 'smt' || layer === 'powerOfThree' || layer === 'unicorn') {
+      setInstitutional((c) => ({ ...c, enabled: turningOn || c.enabled, modules: { ...c.modules, [layer]: turningOn } }));
+    }
   }, [layers, activateOwnerForLayer]);
 
   // Drawing tools toggle their layer directly; they must never flip schools
@@ -863,6 +909,18 @@ export default function Page() {
       if (!aiOpen) {
         setLaserToken((value) => value + 1);
       }
+      return;
+    }
+    // Institutional rows flip the drawn layer AND the engine module together
+    // (previously only the layer flipped, so the chip looked on while the
+    // module stayed off). `turningOn` is the combined on/off state.
+    if (id === 'smt' || id === 'powerOfThree' || id === 'unicorn') {
+      setLayers((c) => ({ ...c, [id]: turningOn }));
+      setInstitutional((c) => ({
+        ...c,
+        enabled: turningOn || c.enabled,
+        modules: { ...c.modules, [id]: turningOn },
+      }));
       return;
     }
     const layer = id as keyof StrategyLayers;
@@ -1447,7 +1505,13 @@ export default function Page() {
   };
 
   const pickDrawingTool = (tool: DrawingToolId) => {
-    setDrawingTool((prev) => (prev === tool ? null : tool));
+    if (drawingTool === tool) {
+      // Re-tapping the armed tool cancels it (and drops any half-drawn point).
+      cancelDrawingTool();
+      return;
+    }
+    setDrawingErase(false);
+    setDrawingTool(tool);
     setDrawingPanelOpen(false);
     if (tool === 'harmonic' || tool === 'elliott') {
       // Layer shortcut only: no school activation, no settings card.
@@ -1602,6 +1666,10 @@ export default function Page() {
                     onManualPivot={handleManualPivot} onStatus={setStatus} onPrice={setLastPrice} onChartBars={handleChartBars}
                     drawingTool={drawingTool} drawingMagnet={drawingMagnet}
                     drawingsHiddenToken={drawingsHiddenToken} drawingsClearToken={drawingsClearToken}
+                    drawingStyle={drawingStyle} drawingErase={drawingErase} drawingsHidden={drawingsHiddenAll}
+                    drawingCancelToken={drawingCancelToken} drawingRestyleToken={drawingRestyleToken}
+                    drawingDeleteSelectedToken={drawingDeleteSelectedToken} drawingHideSelectedToken={drawingHideSelectedToken}
+                    onDrawingSelect={setSelectedDrawingId}
                     onDrawingPlaced={() => {}}
                     onNetworkError={setNetworkError} retryKey={retryKey} t={t}
                  />
@@ -1611,7 +1679,7 @@ export default function Page() {
                   <button
                     type="button"
                     data-drawing-toggle="true"
-                    aria-pressed={drawingPanelOpen || Boolean(drawingTool)}
+                    aria-pressed={drawingPanelOpen || Boolean(drawingTool) || drawingErase}
                     aria-label={lang === 'en' ? 'Drawing tools' : 'أدوات الرسم'}
                     title={lang === 'en' ? 'Drawing tools' : 'أدوات الرسم'}
                     onClick={() => setDrawingPanelOpen((v) => !v)}
@@ -1632,7 +1700,7 @@ export default function Page() {
                         data-drawing-cancel="true"
                         aria-label={lang === 'en' ? 'Cancel tool' : 'إلغاء الأداة'}
                         title={lang === 'en' ? 'Cancel' : 'إلغاء'}
-                        onClick={() => { setDrawingTool(null); setDrawingPanelOpen(false); }}
+                        onClick={cancelDrawingTool}
                         className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-line bg-transparent text-[15px] font-bold text-slate-200 hover:border-gold"
                       >
                         <span aria-hidden="true">✛</span>
@@ -1669,23 +1737,135 @@ export default function Page() {
                       </button>
                       <button
                         type="button"
-                        data-drawing-hide-all="true"
-                        aria-label={lang === 'en' ? 'Hide all drawings' : 'إخفاء كل الرسومات'}
-                        title={lang === 'en' ? 'Hide all' : 'إخفاء الكل'}
-                        onClick={() => setDrawingsHiddenToken((v) => v + 1)}
-                        className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-line bg-transparent text-[15px] text-slate-200 hover:border-gold/60"
+                        data-drawing-settings="true"
+                        aria-pressed={drawingSettingsOpen}
+                        aria-label={lang === 'en' ? 'Drawing settings' : 'إعدادات الرسم'}
+                        title={lang === 'en' ? 'Drawing settings' : 'إعدادات الرسم'}
+                        onClick={() => { setDrawingSettingsOpen((v) => !v); setConfirmClearDrawings(false); }}
+                        className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border text-[15px] ${drawingSettingsOpen ? 'border-gold bg-gold/20 text-gold' : 'border-line bg-transparent text-slate-200 hover:border-gold/60'}`}
                       >
-                        <span aria-hidden="true">👁</span>
+                        <span aria-hidden="true">⚙️</span>
+                      </button>
+                      <button
+                        type="button"
+                        data-drawing-hide-all="true"
+                        aria-pressed={drawingsHiddenAll}
+                        aria-label={lang === 'en' ? 'Hide or show all drawings' : 'إخفاء أو إظهار كل الرسومات'}
+                        title={lang === 'en' ? 'Hide/show all' : 'إخفاء/إظهار الكل'}
+                        onClick={() => setDrawingsHiddenAll((v) => !v)}
+                        className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border text-[15px] ${drawingsHiddenAll ? 'border-gold bg-gold/20 text-gold' : 'border-line bg-transparent text-slate-200 hover:border-gold/60'}`}
+                      >
+                        <span aria-hidden="true">{drawingsHiddenAll ? '🙈' : '👁'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        data-drawing-erase="true"
+                        aria-pressed={drawingErase}
+                        aria-label={lang === 'en' ? 'Erase one drawing' : 'مسح رسمة واحدة'}
+                        title={lang === 'en' ? 'Erase one' : 'مسح واحدة'}
+                        onClick={() => { setDrawingErase((v) => !v); setDrawingTool(null); setDrawingSettingsOpen(false); }}
+                        className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border text-[15px] ${drawingErase ? 'border-rose-400 bg-rose-500/20 text-rose-300' : 'border-line bg-transparent text-slate-200 hover:border-rose-300/60'}`}
+                      >
+                        <span aria-hidden="true">🗑</span>
+                      </button>
+                    </div>
+                  )}
+                  {drawingPanelOpen && drawingSettingsOpen && (
+                    <div
+                      data-drawing-settings-panel="true"
+                      role="dialog"
+                      aria-label={lang === 'en' ? 'Drawing settings' : 'إعدادات الرسم'}
+                      className="absolute right-[60px] top-12 z-30 w-44 rounded-xl border border-gold/40 bg-[rgba(11,15,26,.9)] p-2 shadow-2xl backdrop-blur"
+                    >
+                      <div className="mb-1 text-[10px] font-bold text-gold">{lang === 'en' ? 'Color' : 'اللون'}</div>
+                      <div className="mb-2 flex flex-wrap gap-1">
+                        {['#F5C042', '#FACC15', '#22d3ee', '#34d399', '#f472b6', '#e2e8f0'].map((c) => (
+                          <button
+                            key={c}
+                            type="button"
+                            data-drawing-color={c}
+                            aria-pressed={drawingStyle.color === c}
+                            aria-label={c}
+                            onClick={() => changeDrawingStyle({ color: c })}
+                            className={`h-8 w-8 rounded-lg border ${drawingStyle.color === c ? 'border-white' : 'border-line'}`}
+                            style={{ backgroundColor: c }}
+                          />
+                        ))}
+                      </div>
+                      <div className="mb-1 text-[10px] font-bold text-gold">{lang === 'en' ? 'Width' : 'السُمك'}</div>
+                      <div className="mb-2 flex gap-1">
+                        {[1, 2, 3].map((w) => (
+                          <button
+                            key={w}
+                            type="button"
+                            data-drawing-width={String(w)}
+                            aria-pressed={drawingStyle.width === w}
+                            onClick={() => changeDrawingStyle({ width: w })}
+                            className={`flex h-8 flex-1 items-center justify-center rounded-lg border text-[11px] font-bold ${drawingStyle.width === w ? 'border-gold bg-gold/20 text-gold' : 'border-line text-slate-300'}`}
+                          >
+                            <span aria-hidden="true" style={{ width: 14, height: w, backgroundColor: drawingStyle.color, display: 'block' }} />
+                          </button>
+                        ))}
+                      </div>
+                      <button
+                        type="button"
+                        data-drawing-magnet-setting="true"
+                        aria-pressed={drawingMagnet}
+                        onClick={() => setDrawingMagnet((v) => !v)}
+                        className={`mb-2 flex min-h-9 w-full items-center justify-center gap-1 rounded-lg border text-[11px] font-bold ${drawingMagnet ? 'border-gold bg-gold/20 text-gold' : 'border-line text-slate-300'}`}
+                      >
+                        <span aria-hidden="true">🧲</span><span>{lang === 'en' ? 'Magnet' : 'المغناطيس'}</span>
                       </button>
                       <button
                         type="button"
                         data-drawing-clear-all="true"
-                        aria-label={lang === 'en' ? 'Clear all drawings' : 'مسح كل الرسومات'}
-                        title={lang === 'en' ? 'Clear all' : 'مسح الكل'}
-                        onClick={() => { setDrawingsClearToken((v) => v + 1); setDrawingTool(null); }}
-                        className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-line bg-transparent text-[15px] text-rose-300 hover:border-rose-400"
+                        onClick={() => {
+                          if (!confirmClearDrawings) { setConfirmClearDrawings(true); return; }
+                          setDrawingsClearToken((v) => v + 1);
+                          setConfirmClearDrawings(false);
+                          setDrawingSettingsOpen(false);
+                          setSelectedDrawingId(null);
+                          setStatus(lang === 'en' ? 'All drawings cleared' : 'تم مسح كل الرسومات');
+                        }}
+                        className="flex min-h-9 w-full items-center justify-center rounded-lg border border-rose-400/70 bg-rose-500/10 px-1 text-[11px] font-bold text-rose-300"
+                      >
+                        {confirmClearDrawings ? (lang === 'en' ? 'Sure? Tap again' : 'متأكد؟ اضغط تاني') : (lang === 'en' ? 'Clear all' : 'مسح الكل')}
+                      </button>
+                    </div>
+                  )}
+                  {(drawingTool || drawingErase) && (
+                    <div
+                      data-drawing-hint="true"
+                      className="pointer-events-none absolute left-1/2 top-2 z-30 -translate-x-1/2 rounded-full border border-gold/50 bg-[rgba(11,15,26,.85)] px-3 py-1 text-[10px] font-bold text-gold shadow-lg"
+                    >
+                      {drawingErase
+                        ? (lang === 'en' ? 'Erase: tap a drawing' : 'مسح: المس رسمة لحذفها')
+                        : (drawingTool === 'hline' || drawingTool === 'vline'
+                          ? (lang === 'en' ? 'Tap the chart to place' : 'المس الشارت للرسم')
+                          : (lang === 'en' ? 'Tap the first point' : 'المس النقطة الأولى'))}
+                    </div>
+                  )}
+                  {selectedDrawingId && (
+                    <div data-drawing-selected-actions="true" className="absolute left-2 top-2 z-30 flex gap-1">
+                      <button
+                        type="button"
+                        data-drawing-delete-selected="true"
+                        aria-label={lang === 'en' ? 'Delete selected drawing' : 'حذف الرسمة المحددة'}
+                        title={lang === 'en' ? 'Delete' : 'حذف'}
+                        onClick={() => { setDrawingDeleteSelectedToken((v) => v + 1); setSelectedDrawingId(null); }}
+                        className="flex h-9 w-9 items-center justify-center rounded-lg border border-rose-400/70 bg-[rgba(11,15,26,.85)] text-[15px] text-rose-300"
                       >
                         <span aria-hidden="true">🗑</span>
+                      </button>
+                      <button
+                        type="button"
+                        data-drawing-hide-selected="true"
+                        aria-label={lang === 'en' ? 'Hide selected drawing' : 'إخفاء الرسمة المحددة'}
+                        title={lang === 'en' ? 'Hide' : 'إخفاء'}
+                        onClick={() => { setDrawingHideSelectedToken((v) => v + 1); setSelectedDrawingId(null); }}
+                        className="flex h-9 w-9 items-center justify-center rounded-lg border border-gold/60 bg-[rgba(11,15,26,.85)] text-[15px] text-gold"
+                      >
+                        <span aria-hidden="true">👁</span>
                       </button>
                     </div>
                   )}

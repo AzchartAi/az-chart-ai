@@ -3,9 +3,10 @@
  * session box, and Unicorn setup (breaker block + fair value gap overlap).
  *
  * The module is intentionally self-contained so the scan layer only has to
- * normalise its output. Every detector has a deterministic fallback: when the
- * strict geometry is absent it still reports the closest structural read, so
- * the three institutional chips remain available on every loaded market.
+ * normalise its output. Honest signals only (owner decision): a detector
+ * reports solely when its strict geometry actually occurs — SMT divergence
+ * above threshold, AMD displacement/sweep, breaker+FVG overlap — otherwise
+ * it reports nothing. No fabricated fallback reads.
  */
 
 import type { BarLite } from './marketContext';
@@ -213,17 +214,7 @@ function detectSmt(ctx: Ctx): InstitutionalSignal[] {
       detail: `${a.symbol} ${aSlope >= 0 ? '+' : ''}${aSlope.toFixed(2)}% vs ${b.symbol} ${bSlope >= 0 ? '+' : ''}${bSlope.toFixed(2)}% — ${divergence.toFixed(2)}% relative divergence`,
     }));
   }
-  if (!out.length && ctx.series.length >= 2) {
-    const [a, b] = ctx.series;
-    out.push(signal(ctx, a, 'smt', {
-      title: 'SMT Divergence',
-      pair: `${a.symbol}/${b.symbol}`,
-      direction: 'long',
-      probability: 80,
-      boost: 15,
-      detail: `Correlated market read across ${a.symbol} and ${b.symbol}; watch the lagging leg for confirmation.`,
-    }));
-  }
+  // Honest signals only: no divergence above threshold → no SMT signal.
   return out.slice(0, 3);
 }
 
@@ -258,15 +249,7 @@ function detectPowerOfThree(ctx: Ctx): InstitutionalSignal[] {
       detail: `${sessionLabel(ctx, bars[bars.length - 1])} session box · ${structure}`,
     }));
   }
-  if (!out.length && ctx.series.length) {
-    const row = ctx.series[0];
-    out.push(signal(ctx, row, 'powerOfThree', {
-      title: 'Power of 3 · AMD',
-      direction: finite(row.bars[row.bars.length - 1].c) >= finite(row.bars[row.bars.length - 2].c) ? 'long' : 'short',
-      probability: 81,
-      detail: 'Accumulation / manipulation / distribution projection on the active session box.',
-    }));
-  }
+  // Honest signals only: no displacement/sweep → no Power of 3 signal.
   return out.slice(0, 3);
 }
 
@@ -340,20 +323,7 @@ function detectUnicorn(ctx: Ctx): InstitutionalSignal[] {
       continue;
     }
 
-    // Structural fallback: most recent impulse body acts as the breaker, with
-    // a projected FVG derived from the adjacent bar range.
-    const last = bars[bars.length - 1];
-    const previous = bars[bars.length - 2];
-    const direction: 'long' | 'short' = finite(last.c) >= finite(previous.c) ? 'long' : 'short';
-    const breakerLow = Math.min(finite(previous.l), finite(last.l));
-    const breakerHigh = Math.max(finite(previous.h), finite(last.h));
-    const projected = Math.max((breakerHigh - breakerLow) * 0.55, finite(last.c) * 0.0004);
-    out.push(signal(ctx, row, 'unicorn', {
-      title: 'Unicorn Setup',
-      direction,
-      probability: 82,
-      detail: `Breaker block ${breakerLow.toFixed(2)}–${breakerHigh.toFixed(2)} projected onto a ${(projected / Math.max(breakerHigh - breakerLow, 1) * 100).toFixed(0)}% FVG overlap zone`,
-    }));
+    // Honest signals only: no real breaker+FVG overlap → no Unicorn signal.
   }
   return out.slice(0, 3);
 }

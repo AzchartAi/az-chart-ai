@@ -1,5 +1,6 @@
 'use client';
 
+import { useState } from 'react';
 import { CONTROL_GLYPHS, CONTROL_LABELS, type ControlId } from '@/lib/controls';
 
 interface Props {
@@ -34,6 +35,11 @@ const SETTING_GLYPHS: Partial<Record<ControlId, string>> = {
 export default function StrategyControls({
   active, onToggle, onSettings, onAutoDraw, t, compact = false, settingsBadges = {},
 }: Props) {
+  // Institutional unit starts collapsed (owner: nothing opens by itself);
+  // any module switched on auto-expands so its state stays visible.
+  const [institutionalOpen, setInstitutionalOpen] = useState(false);
+  const anyInstitutionalOn = INSTITUTIONAL.some((id) => active[id]);
+  const institutionalExpanded = institutionalOpen || anyInstitutionalOn;
   const renderRow = (id: ControlId) => {
     const label = t(CONTROL_LABELS[id]);
     const isActive = active[id];
@@ -97,8 +103,19 @@ export default function StrategyControls({
         <div className="space-y-1">{QUANT.map(renderRow)}</div>
       </section>
       <section data-section="hub-institutional" data-institutional-section="true">
-        <h3 className="mb-1 text-[10px] font-bold tracking-wide text-gold">{t('institution.title')}</h3>
-        <div className="space-y-1">{INSTITUTIONAL.map(renderRow)}</div>
+        <button
+          type="button"
+          data-institutional-toggle="true"
+          aria-expanded={institutionalExpanded}
+          onClick={() => setInstitutionalOpen((v) => !v)}
+          className="mb-1 flex min-h-9 w-full items-center justify-between rounded-lg px-1 text-[10px] font-bold tracking-wide text-gold hover:border-gold/60"
+        >
+          <span>{t('institution.title')}</span>
+          <span translate="no" aria-hidden="true">{institutionalExpanded ? '▾' : '◂'}</span>
+        </button>
+        <div className={`space-y-1 ${institutionalExpanded ? '' : 'hidden'}`} data-institutional-body={institutionalExpanded ? 'open' : 'closed'}>
+          {INSTITUTIONAL.map(renderRow)}
+        </div>
       </section>
       <footer data-section="hub-footer" className="grid grid-cols-1 gap-1">
         <button
