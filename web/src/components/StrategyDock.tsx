@@ -8,18 +8,16 @@ interface Props {
   onOpenSettings: (kind: StrategyKind, section?: string) => void;
   onOpenAnalysis: () => void;
   onToggleWatchlist: () => void;
-  onCustomize: () => void;
   onAutoScan: () => void;
   onOpenAi: () => void;
   t: (key: string) => string;
   lang: 'ar' | 'en';
 }
 
-export default function StrategyDock({ layers, onToggle, onOpenSettings, onOpenAnalysis, onToggleWatchlist, onCustomize, onAutoScan, onOpenAi, t, lang }: Props) {
+export default function StrategyDock({ layers, onToggle, onOpenSettings, onOpenAnalysis, onToggleWatchlist, onAutoScan, onOpenAi, t, lang }: Props) {
   const actions = [
     { id: 'analysis', icon: '📊', label: 'التحليل / Analysis', onClick: onOpenAnalysis },
     { id: 'watchlist', icon: '★', label: 'القوائم / Watchlist', onClick: onToggleWatchlist },
-    { id: 'customize', icon: '⚙', label: 'تخصيص / Customize', onClick: onCustomize },
     { id: 'scan', icon: '🔍', label: 'مسح / Auto-Scan', onClick: onAutoScan },
     { id: 'ai', icon: '🧠', label: 'AI', onClick: onOpenAi },
   ] as const;

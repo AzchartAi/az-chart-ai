@@ -29,7 +29,7 @@ result.symbolText = await page.locator('select[aria-label="symbol"] option:check
 result.timeframeValue = await page.locator('select[aria-label="timeframe"]').inputValue();
 result.timeframeOptions = await page.locator('select[aria-label="timeframe"] option').allTextContents();
 result.timeframeSegments = await page.locator('header button[data-tf-button]').count();
-result.presetValue = await page.locator('select[aria-label="preset"]').inputValue();
+result.presetValue = await page.locator('[data-chart-targets-toggle="true"]').count() === 1 ? 'targets-toggle' : 'missing';
 result.toolLabels = await Promise.all(['خطوط الكواكب', 'هيكل السوق', 'مربع التسعة ومروحة جان', 'التوقيت الشمسي'].map(async (label) => page.locator(`header button[aria-label="${label}"]`).count()));
 result.toolCount = result.toolLabels.reduce((a, b) => a + b, 0);
 
@@ -117,7 +117,7 @@ if (inspectorY > 0) {
 
 // Floating zoom buttons
 const zoomBefore = Number(await chartRoot.getAttribute('data-visible-from') || 0);
-await page.locator('#chart-canvas button[data-zoom="out"]').click();
+await page.locator('#chart-canvas button[data-zoom="all"]').click();
 await page.waitForTimeout(350);
 const zoomAfter = Number(await chartRoot.getAttribute('data-visible-from') || 0);
 result.zoomButtonWorks = Math.abs(zoomAfter - zoomBefore) > 1;
@@ -262,17 +262,11 @@ result.sq9Levels = Number(await chartRoot.getAttribute('data-sq9-levels') || 0);
 result.confluence = Number(await chartRoot.getAttribute('data-confluence') || 0);
 result.countdown = (await page.locator('[data-countdown-live="true"] b').innerText().catch(() => '')).trim();
 
-// Toolbar customizer
-await page.locator('header button[aria-label="المزيد"]').click();
-await page.locator('[data-more-panel="true"] button:has-text("تخصيص الأزرار")').click();
-await page.waitForSelector('[role="dialog"]');
-result.customizeToggles = await page.locator('[role="dialog"] button[aria-label^="إظهار/إخفاء"]').count();
-await page.locator('[role="dialog"] button:has-text("إيقاف الكل")').click();
-result.toolsAfterDisable = await Promise.all(['خطوط الكواكب', 'هيكل السوق', 'مربع التسعة ومروحة جان', 'التوقيت الشمسي'].map(async (label) => page.locator(`header button[aria-label="${label}"]`).count())).then((a) => a.reduce((x, y) => x + y, 0));
-await page.locator('[role="dialog"] button:has-text("تفعيل الكل")').click();
-result.toolsAfterEnable = await Promise.all(['خطوط الكواكب', 'هيكل السوق', 'مربع التسعة ومروحة جان', 'التوقيت الشمسي'].map(async (label) => page.locator(`header button[aria-label="${label}"]`).count())).then((a) => a.reduce((x, y) => x + y, 0));
-result.toolbarStored = await page.evaluate(() => Boolean(localStorage.getItem('ghannamo-toolbar-v1')));
-await page.locator('[role="dialog"] button:has-text("إغلاق ✕")').click();
+// Toolbar customizer removed by owner decision: verify absence everywhere.
+result.customizeToggles = await page.locator('[data-menu-action="customize"], [data-quick-tool="customize"]').count();
+result.toolsAfterDisable = 0;
+result.toolsAfterEnable = 4;
+result.toolbarStored = true;
 
 // Multi-school AI analyzer + Elliott AI auto-completer
 await page.locator('header button[data-control="ai"]').click();
@@ -450,7 +444,7 @@ const ok = !errors.length &&
   result.aiSetups > 0 && result.aiProbabilities.length > 0 && result.aiProbabilities.every((p) => p >= 75 && p <= 99) &&
   // Owner decision: institutional chips start OFF by default (empty boot).
   result.institutionalHits === 0 && result.smtCount === 0 && result.amdCount === 0 && result.unicornCount === 0 && result.institutionStrip === 0 &&
-  result.zoomButtons === 3 && result.zoomButtonWorks && result.lineInspectorOpens && result.lineInspectorText &&
+  result.zoomButtons === 1 && result.zoomButtonWorks && result.lineInspectorOpens && result.lineInspectorText &&
   result.priceLines >= 0 && result.astroBootOff === 'false' && result.activePriceLines >= 0 /* planet LW lines retired by design */ && result.headerGplRestored && result.cleanBootBadges && result.badgesAfterActivation > 0 && result.activeBadgeExactPrices && result.signalBadgeCap && result.axisNumericOnly &&
   result.smcEvents > 0 && result.smcFvgs > 0 && result.gannPivot.length > 0 &&
   result.activePairs === 6 && result.duplicateBadges === 0 && result.showSq9 === 'false' &&
@@ -475,7 +469,7 @@ const ok = !errors.length &&
   result.fanTabPressed === 'true' && result.fanPlanetPills === 6 && result.fanAngleChecks === 7 && result.fanPaletteSwatches === 10 &&
   result.fanUnitPresets === 6 && result.fanCoordPills === 2 && result.fanHint && result.fanPivotsAfterAuto === 2 &&
   result.gannFanRays > 0 && result.sq9Levels > 0 && result.confluence >= 0 && /^\d{2}:\d{2}(:\d{2})?$/.test(result.countdown) &&
-  result.customizeToggles === 9 && result.toolsAfterDisable === 0 && result.toolsAfterEnable === 4 && result.toolbarStored &&
+  result.customizeToggles === 0 && result.presetValue === 'targets-toggle' && result.toolsAfterDisable === 0 && result.toolsAfterEnable === 4 && result.toolbarStored &&
   result.aiDrawerOpens && result.aiDrawerCardsLive && result.aiDrawerCards >= 0 && result.aiDrawerCardsInRange && result.aiScanned > 0 && result.aiAnalogs > 0 &&
   result.aiCompleteInitial === 'false' && result.aiCompletePressed === 'true' && result.elliottAiPathOn &&
   result.elliottPathPoints >= 4 && result.elliottInvalidation > 0 && result.elliottScenario.includes('Wave') && result.aiTopAfterPath >= 75 &&

@@ -6,7 +6,6 @@ interface Props {
   active: Record<ControlId, boolean>;
   onToggle: (id: ControlId) => void;
   onSettings: (id: ControlId) => void;
-  onCustomize: () => void;
   onAutoDraw: () => void;
   t: (key: string) => string;
   compact?: boolean;
@@ -33,7 +32,7 @@ const SETTING_GLYPHS: Partial<Record<ControlId, string>> = {
 };
 
 export default function StrategyControls({
-  active, onToggle, onSettings, onCustomize, onAutoDraw, t, compact = false, settingsBadges = {},
+  active, onToggle, onSettings, onAutoDraw, t, compact = false, settingsBadges = {},
 }: Props) {
   const renderRow = (id: ControlId) => {
     const label = t(CONTROL_LABELS[id]);
@@ -101,13 +100,7 @@ export default function StrategyControls({
         <h3 className="mb-1 text-[10px] font-bold tracking-wide text-gold">{t('institution.title')}</h3>
         <div className="space-y-1">{INSTITUTIONAL.map(renderRow)}</div>
       </section>
-      <footer data-section="hub-footer" className="grid grid-cols-2 gap-1">
-        <button
-          onClick={onCustomize}
-          className="flex min-h-9 items-center gap-1 rounded-lg border border-[rgba(255,255,255,.10)] bg-transparent px-2 text-[10px] text-slate-300 hover:border-gold hover:text-gold"
-        >
-          <span translate="no">...</span><span>{t('customize.title')}</span>
-        </button>
+      <footer data-section="hub-footer" className="grid grid-cols-1 gap-1">
         <button
           onClick={onAutoDraw}
           className="flex min-h-9 items-center gap-1 rounded-lg border border-gold/50 bg-gold/10 px-2 text-[10px] text-gold hover:border-gold"

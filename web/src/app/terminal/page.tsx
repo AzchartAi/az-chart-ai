@@ -19,6 +19,7 @@ import GannamoChart, { type AiChartUpdate } from '@/components/GannamoChart';
 import GannSettingsDrawer, { type GannSection } from '@/components/GannSettingsDrawer';
 import IndicatorsDrawer from '@/components/IndicatorsDrawer';
 import SchoolAtomPanel, { type AtomRow } from '@/components/SchoolAtomPanel';
+import DrawingToolsPanel, { type DrawingToolId } from '@/components/DrawingToolsPanel';
 import GplDrawer from '@/components/GplDrawer';
 import InstitutionalSettingsDrawer, { DEFAULT_INSTITUTIONAL, migrateInstitutionalConfig, type InstitutionalConfig } from '@/components/InstitutionalSettingsDrawer';
 import SmcSettingsDrawer from '@/components/SmcSettingsDrawer';
@@ -26,7 +27,7 @@ import SplitScreen from '@/components/SplitScreen';
 import StrategyControls from '@/components/StrategyControls';
 import StrategyDock from '@/components/StrategyDock';
 import TopBar, { type AdvancedToggleId, type ToolId } from '@/components/TopBar';
-import ToolbarCustomizer, { DEFAULT_VISIBILITY, type ToolbarVisibility } from '@/components/ToolbarCustomizer';
+import { DEFAULT_VISIBILITY, type ToolbarVisibility } from '@/components/ToolbarCustomizer';
 import type { StrategyKind, StrategyLayers } from '@/components/StrategyPills';
 import { buildFusionSetups, buildLiveAnalyzerSetups, chartFrameFor, DEFAULT_AI_CONFIG, mergeAiSetups, migrateAiConfig, type AiSetup } from '@/lib/aiConfluence';
 import { runAutoScan, scanInstitutional, type AutoScanResult } from '@/lib/autoScan';
@@ -182,7 +183,7 @@ export default function Page() {
   const [modal, setModal] = useState<SettingsModal | null>(null);
   const [solarOpen, setSolarOpen] = useState(false);
   const [toolbar, setToolbar] = useState<ToolbarVisibility>(DEFAULT_VISIBILITY);
-  const [customizeOpen, setCustomizeOpen] = useState(false);
+  // Toolbar customizer removed by owner decision; buttons always visible.
   const [watchlistOpen, setWatchlistOpen] = useState(false);
   const [aiOpen, setAiOpen] = useState(false);
   const [aiData, setAiData] = useState<AiChartUpdate>({ setups: [] as AiSetup[], status: '', generatedAt: 0 });
@@ -294,7 +295,7 @@ export default function Page() {
     });
     setInstitutional(migrateInstitutionalConfig(readStored<InstitutionalConfig>('az-institutional-v1', DEFAULT_INSTITUTIONAL)));
     setLang((window.localStorage.getItem('ghannamo-lang-v1') as Lang) || 'ar');
-    setToolbar(readStored<ToolbarVisibility>('ghannamo-toolbar-v1', DEFAULT_VISIBILITY));
+    setToolbar(readStored<ToolbarVisibility>('ghannamo-toolbar-v1', DEFAULT_VISIBILITY)); // legacy read kept; UI removed
     setAlertsEnabled(window.localStorage.getItem('az-alerts-v1') === '1');
     setIslamicMode(window.localStorage.getItem('az-islamic-v1') === '1');
   }, []);
@@ -358,7 +359,25 @@ export default function Page() {
   // must never open/close trades (they closed fresh trades on refresh).
   const demo = useDemoAccount(livePrice, lastPrice > 0);
   const [demoManageOpen, setDemoManageOpen] = useState(false);
+  const [drawingPanelOpen, setDrawingPanelOpen] = useState(false);
+  const [drawingTool, setDrawingTool] = useState<DrawingToolId | null>(null);
+  const [drawingMagnet, setDrawingMagnet] = useState(true);
+  const [drawingsHiddenToken, setDrawingsHiddenToken] = useState(0);
+  const [drawingsClearToken, setDrawingsClearToken] = useState(0);
   const [replayPlaying, setReplayPlaying] = useState(false);
+  useEffect(() => {
+    const onToggleDrawings = () => setDrawingPanelOpen((v) => !v);
+    window.addEventListener('az:toggle-drawings', onToggleDrawings);
+    return () => window.removeEventListener('az:toggle-drawings', onToggleDrawings);
+  }, []);
+  useEffect(() => {
+    const onPick = (event: Event) => {
+      const kind = String((event as CustomEvent<{ kind?: string }>).detail?.kind || '');
+      if (kind === 'fan' || kind === 'sq9') beginGannPicker(kind);
+    };
+    window.addEventListener('az:start-gann-pick', onPick);
+    return () => window.removeEventListener('az:start-gann-pick', onPick);
+  }, []);
   useEffect(() => {
     const onState = (event: Event) => {
       const d = (event as CustomEvent<{ playing?: boolean; enabled?: boolean }>).detail;
@@ -1391,7 +1410,7 @@ export default function Page() {
               onToggleAdvanced={toggleAdvanced}
               onOpenAdvancedSettings={openAdvancedSettings}
               onOpenAi={openAi}
-              onCustomize={() => setCustomizeOpen(true)}
+              
               onToggleLang={toggleLang} onFullScreen={fullScreen}
               user={user} onOpenAuth={openAuth} onSignOut={handleSignOut}
               onAutoScan={runAutoScanPro} autoScanActive={Boolean(autoScan)}
@@ -1435,7 +1454,7 @@ export default function Page() {
                 </div>
               )}
               t={t}
-            />
+           />
 
             <main className="four-d-chart-stage flex min-h-0 flex-col gap-0 p-0 md:p-3">
               <div className="mobile-top-frame">
@@ -1447,14 +1466,13 @@ export default function Page() {
                 futureVis={schoolTargetVis}
                 onToggleFuture={(school) => toggleSchoolTarget(school)}
                 t={t}
-              />
+             />
               <div className="no-scrollbar flex gap-1.5 overflow-x-auto px-1 pb-1.5 md:hidden" data-quick-tools="true" dir="ltr">
                 {([
-                  ['sniper', '🎯', t('tool.sniper'), Boolean(toolsActive.sniper), () => toggleControl('sniper')],
+                  // Sniper lives only in the VOL atom (first row); no duplicate here.
                   ['ai', '🧠', t('tool.ai'), Boolean(toolsActive.ai), () => openAi()],
                   ['autoscan', '🔍', lang === 'en' ? 'Auto-Scan' : 'الماسح الذكي', Boolean(autoScan), () => runAutoScanPro()],
                   // Indicators + Fullscreen moved beside the CLOSE countdown on the chart (data-chart-top-actions).
-                  ['customize', '⚙', t('customize.title'), false, () => setCustomizeOpen(true)],
                 ] as const).map(([id, glyph, label, pressed, onClick]) => (
                   <button
                     key={id}
@@ -1474,7 +1492,7 @@ export default function Page() {
               <aside className="hidden" data-sidebar="left">
                 <div className="sticky top-14 rounded-xl border border-line bg-panel p-2">
                   <h2 className="mb-2 px-1 text-[10px] font-bold text-gold">{t('nav.strategiesPanel')}</h2>
-                  <StrategyControls active={activeControls} onToggle={toggleControl} onSettings={openSettingsFor} onCustomize={() => setCustomizeOpen(true)} onAutoDraw={runAi} t={t} compact />
+                  <StrategyControls active={activeControls} onToggle={toggleControl} onSettings={openSettingsFor} onAutoDraw={runAi} t={t} compact />
                 </div>
               </aside>
               <section className="flex min-h-0 flex-1 flex-col overflow-hidden bg-panel shadow-2xl md:rounded-xl md:border md:border-line">
@@ -1511,8 +1529,12 @@ export default function Page() {
                     simpleMode={!proMode} declutter
                     disableAstro={juliusVip}
                     onManualPivot={handleManualPivot} onStatus={setStatus} onPrice={setLastPrice} onChartBars={handleChartBars}
+                    drawingTool={drawingTool} drawingMagnet={drawingMagnet}
+                    drawingsHiddenToken={drawingsHiddenToken} drawingsClearToken={drawingsClearToken}
+                    onDrawingPlaced={() => {}}
+                    drawingsPanelOpen={drawingPanelOpen}
                     onNetworkError={setNetworkError} retryKey={retryKey} t={t}
-                  />
+                 />
                   <div className="flex items-center gap-1" data-chart-top-actions="true">
                     <button type="button" data-chart-fullscreen="true" aria-label={lang === 'en' ? 'Full screen' : 'ملء الشاشة'} title={lang === 'en' ? 'Full screen' : 'ملء الشاشة'} onClick={() => fullScreen()} className="chart-top-action"><span translate="no">⛶</span><span className="hidden sm:inline">{lang === 'en' ? 'Full' : 'ملء الشاشة'}</span></button>
                     <button type="button" data-chart-indicators="true" aria-pressed={gannCfg.showMacd || gannCfg.showRsi} aria-label={lang === 'en' ? 'Indicators' : 'المؤشرات'} title={lang === 'en' ? 'Indicators' : 'المؤشرات'} onClick={() => toggleControl('indicators')} className={`chart-top-action ${(gannCfg.showMacd || gannCfg.showRsi) ? 'chart-top-action-on' : ''}`}><span translate="no">∿</span><span className="hidden sm:inline">{lang === 'en' ? 'Indicators' : 'المؤشرات'}</span></button>
@@ -1528,7 +1550,7 @@ export default function Page() {
                         ⟳ {t('chart.retry')}
                       </button>
                     )}
-                    <span>Binance</span>
+                    <span data-chart-source-word="true" className="hidden" aria-hidden="true">Binance</span>
                   </span>
                 </div>
               </section>
@@ -1536,7 +1558,7 @@ export default function Page() {
               <aside className="hidden" id="analysis-panel" data-sidebar="right" data-ai-top={aiData.setups[0]?.probability || 0}>
                 <div className="rounded-xl border border-line bg-panel p-4">
                   <h2 className="mb-2 text-[11px] font-bold text-gold">{t('nav.strategiesPanel')}</h2>
-                  <StrategyControls active={activeControls} onToggle={toggleControl} onSettings={openSettingsFor} onCustomize={() => setCustomizeOpen(true)} onAutoDraw={runAi} t={t} compact />
+                  <StrategyControls active={activeControls} onToggle={toggleControl} onSettings={openSettingsFor} onAutoDraw={runAi} t={t} compact />
                   <p className="mt-2 text-[9px] leading-4 text-slate-500">{t('hint.style')}</p>
                 </div>
               </aside>
@@ -1569,7 +1591,7 @@ export default function Page() {
                     lang={lang === 'en' ? 'en' : 'ar'}
                     livePrice={livePrice}
                     onJump={onJumpSchoolSetup}
-                  />
+                 />
                 </div>
 
                 <div className={dockTab === 'strategies' ? 'block' : 'hidden md:block'}>
@@ -1577,10 +1599,10 @@ export default function Page() {
                     active={activeControls}
                     onToggle={toggleControl}
                     onSettings={openSettingsFromHub}
-                    onCustomize={() => setCustomizeOpen(true)}
-                    onAutoDraw={runAi}
+                    
+                   onAutoDraw={runAi}
                     t={t}
-                  />
+                 />
                   {schoolPlan && <SchoolPerformanceCard plan={schoolPlan} onJump={onJumpSchoolSetup} />}
                 </div>
 
@@ -1634,16 +1656,16 @@ export default function Page() {
               onOpenSettings={openChartSettings}
               onOpenAnalysis={openAi}
               onToggleWatchlist={() => setWatchlistOpen((v) => !v)}
-              onCustomize={() => setCustomizeOpen(true)}
+              
               onAutoScan={runAutoScanPro}
               onOpenAi={openAi}
               t={t}
               lang={lang}
-            />
+           />
             </div>
           </>
         )}
-      />
+     />
 
       {selectedDemo && (
         <div
@@ -1777,7 +1799,7 @@ export default function Page() {
                 tp1: schoolPlan.futureSetup.tp1,
                 direction: schoolPlan.futureSetup.direction,
               } : null}
-            />
+           />
           </div>
         </div>
       )}
@@ -1890,6 +1912,27 @@ export default function Page() {
         return typeof document === 'undefined' ? deck : createPortal(deck, document.body);
       })()}
 
+      <DrawingToolsPanel
+        open={drawingPanelOpen}
+        onClose={() => setDrawingPanelOpen(false)}
+        active={drawingTool}
+        onPick={(tool) => {
+          setDrawingTool((prev) => (prev === tool ? null : tool));
+          // Close the drawer so chart clicks reach the canvas (TradingView-style).
+          if (tool !== 'harmonic' && tool !== 'elliott' && tool !== 'gann-fan' && tool !== 'gann-sq9') setDrawingPanelOpen(false);
+          if (tool === 'harmonic') toggleControl('harmonic');
+          if (tool === 'elliott') toggleControl('elliott');
+          if (tool === 'gann-fan' || tool === 'gann-sq9') {
+            setDrawingPanelOpen(false);
+            beginGannPicker(tool === 'gann-fan' ? 'fan' : 'sq9');
+          }
+        }}
+        magnet={drawingMagnet}
+        onToggleMagnet={() => setDrawingMagnet((v) => !v)}
+        onHideAll={() => setDrawingsHiddenToken((v) => v + 1)}
+        onClearAll={() => { setDrawingsClearToken((v) => v + 1); setDrawingTool(null); }}
+        lang={lang === 'en' ? 'en' : 'ar'}
+      />
       <GplDrawer open={modal === 'gpl'} onClose={closeModal} onBack={settingsFromHub ? settingsBack : undefined} cfg={cfg} unit={unit} onChange={setCfg} t={t}
         focus={focus?.modal === 'gpl' ? { section: focus.section, seq: focus.seq } : undefined} />
       <SmcSettingsDrawer open={modal === 'smc'} onClose={closeModal} onBack={settingsFromHub ? settingsBack : undefined} cfg={smcCfg} onChange={setSmcCfg} t={t} onlySections={smcOnlySections} onlyTitle={smcOnlyTitle || undefined}
@@ -1903,8 +1946,7 @@ export default function Page() {
         section={flowSection} onSection={setFlowSection}
         cfg={orderFlow} onChange={setOrderFlow} t={t}
         focus={focus?.modal === 'flow' ? { section: focus.section, seq: focus.seq } : undefined}
-      />
-      <ToolbarCustomizer open={customizeOpen} onClose={() => setCustomizeOpen(false)} value={toolbar} onChange={setToolbar} t={t} />
+     />
       <AdvancedSettingsDrawer
         open={modal === 'advanced'}
         onClose={closeModal}
@@ -1915,7 +1957,7 @@ export default function Page() {
         onlySection={advOnlySection}
         focus={focus?.modal === 'advanced' ? { section: focus.section, seq: focus.seq } : undefined}
         t={t}
-      />
+     />
       <InstitutionalSettingsDrawer
         open={modal === 'institutional'}
         onClose={closeModal}
@@ -1926,7 +1968,7 @@ export default function Page() {
         signals={institutionalHits}
         focus={focus?.modal === 'institutional' ? { section: focus.section, seq: focus.seq } : undefined}
         t={t}
-      />
+     />
       <AiAnalysisDrawer
         open={aiOpen || modal === 'ai'}
         onClose={() => { setAiOpen(false); setModal(null); setSettingsFromHub(false); }}
@@ -1949,7 +1991,7 @@ export default function Page() {
         status={aiData.status}
         focus={focus?.modal === 'ai' ? { section: focus.section, seq: focus.seq } : undefined}
         t={t}
-      />
+     />
       {atomSchool && (
         <SchoolAtomPanel
           anchor={atomAnchor}
@@ -1957,7 +1999,7 @@ export default function Page() {
           rows={atomRowsFor(atomSchool)}
           onClose={() => setAtomSchool(null)}
           closeLabel={lang === 'en' ? 'Close' : 'إغلاق'}
-        />
+       />
       )}
       {alertToast && (
         <div
@@ -2007,7 +2049,7 @@ export default function Page() {
         mode={authMode}
         onAuth={onAuthComplete}
         t={t}
-      />
+     />
     </div>
   );
 }

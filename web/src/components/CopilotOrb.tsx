@@ -541,26 +541,13 @@ export default function CopilotOrb() {
     if (/بوست|محتوى|انشر|صانع محتوى|social/i.test(question)) {
       const txt = safeResult
         ? `${symbol.toUpperCase()} · ${frame.toUpperCase()} — ${safeResult.direction} بثقة ${safeResult.confluence}%\nالمدرسة المهيمنة: ${safeResult.school}\nEntry ${fmt(safeResult.entry)} | SL ${fmt(safeResult.sl)}\nTP1 ${fmt(safeResult.tp1)} · TP2 ${fmt(safeResult.tp2)} · TP3 ${fmt(safeResult.tp3)}\n⚠️ تحليل تعليمي وليس نصيحة مالية. #AZChartAI`
-        : 'شغّل القناص أولاً بكتابة «قنص» لتوليد التحليل ثم اطلب البوست.';
+        : 'فعّل مدرسة من الشرائح العلوية وانتظر اكتمال الفحص ثم اطلب البوست.';
       setChatMessages((messages) => [...messages, { role: 'az', text: txt }]);
       setBusy(false);
       setPendingLevel(null);
       return;
     }
-    if (/قنص|قناص|أعلى احتمال|اعلى احتمال|snipe|scan/i.test(question) && safeResult) {
-      const r = safeResult;
-      const snipeSchoolAr: Record<string, string> = { gann: 'جان والفلك', smc: 'السيولة الذكية', elliott: 'موجات إليوت', harmonics: 'التوافقية', harmonic: 'التوافقية', priceaction: 'البرايس أكشن', quant: 'الكوانت', volume: 'الحجم وتدفق الأوامر', omni: 'الفيوجن الشامل' };
-      const snipeKey = String(r.school || '').trim().toLowerCase().replace(/[\s_-]/g, '');
-      const snipeSchool = snipeSchoolAr[snipeKey] || r.school || '—';
-      if (r.confluence < 75) {
-        setChatMessages((messages) => [...messages, { role: 'az', text: `لا قنص مؤهل الآن — أعلى ثقة ${r.confluence}% فقط (عتبة القنص 75%). مرجعياً: ${r.direction} عبر ${snipeSchool}${r.pattern ? ` بنمط ${r.pattern}` : ''} · Entry ${fmt(r.entry)} | SL ${fmt(r.sl)} · TP1 ${fmt(r.tp1)}` }]);
-      } else {
-        setChatMessages((messages) => [...messages, { role: 'az', text: `🎯 القناص الفوري: ${r.direction} بثقة ${r.confluence}% · المدرسة: ${snipeSchool}${r.pattern ? ` · نمط ${r.pattern}` : ''}\nEntry ${fmt(r.entry)} | SL ${fmt(r.sl)}\nTP1 ${fmt(r.tp1)} · TP2 ${fmt(r.tp2)} · TP3 ${fmt(r.tp3)}` }]);
-      }
-      setBusy(false);
-      setPendingLevel(null);
-      return;
-    }
+    // (Snipe intent removed by owner decision: chat answers analyses, hunting lives in VOL.)
     let answer: string;
     let providerLabel = 'local';
     try {

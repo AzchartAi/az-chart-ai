@@ -33,7 +33,6 @@ export default function YAxisCountdown({ frame }: { frame: string }) {
   }, [frame]);
   return (
     <div className="y-axis-countdown" data-countdown-live="true" data-countdown-frame={frame} translate="no">
-      <span className="y-axis-countdown-label">CLOSE</span>
       <b>{left === null ? '--:--' : format(left)}</b>
     </div>
   );

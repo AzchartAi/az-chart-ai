@@ -8,6 +8,7 @@ import type { MetaMap } from '@/lib/data';
 import type { FlowSettingsSection, FlowToolId, OrderFlowConfig } from '@/lib/orderFlow';
 import type { StrategyLayers } from './StrategyPills';
 import type { ToolbarVisibility } from './ToolbarCustomizer';
+import TemplatesPanel from './TemplatesPanel';
 
 type Translator = (key: string) => string;
 
@@ -20,7 +21,6 @@ const SYMBOL_KEYS = [
   'btc', 'eth', 'sol', 'bnb', 'xrp', 'ada', 'avax', 'link', 'dot', 'gold', 'silver', 'us500', 'nas100',
   'eurusd', 'gbpusd', 'usdjpy', 'aapl', 'nvda', 'tsla',
 ] as const;
-const PRESET_IDS = ['conj-fwd', 'conj-rev', 'square-fwd', 'square-rev', 'trine-fwd', 'trine-rev', 'helio-f+r'] as const;
 
 interface Props {
   symbol: string;
@@ -42,6 +42,7 @@ interface Props {
   onToggleCore: (id: ToolId) => void;
   onOpenCoreSettings: (id: ToolId) => void;
   onToggleFlow: (id: FlowToolId) => void;
+  onTemplatesAnchor?: (pt: { x: number; y: number }) => void;
   /** Replay play/pause state owned by the chart; button sits beside the timeframe. */
   replayPlaying?: boolean;
   onToggleReplayPlay?: () => void;
@@ -49,7 +50,6 @@ interface Props {
   onToggleAdvanced: (id: AdvancedToggleId) => void;
   onOpenAdvancedSettings: (id: AdvancedToggleId) => void;
   onOpenAi: () => void;
-  onCustomize: () => void;
   onToggleLang: () => void;
   onFullScreen: () => void;
   user: AuthUser | null;
@@ -97,12 +97,13 @@ function ToolButton({
 export default function TopBar({
   symbol, price, change24h, frame, template, meta, layers, toolsActive, activeTool, visibility, orderFlow, lang,
   onSymbol, onFrame, onTemplate, onToggleCore, onOpenCoreSettings, onToggleFlow, onOpenFlowSettings, replayPlaying, onToggleReplayPlay,
-  onToggleAdvanced, onOpenAdvancedSettings, onOpenAi, onCustomize, onToggleLang, onFullScreen,
+  onToggleAdvanced, onOpenAdvancedSettings, onOpenAi, onToggleLang, onFullScreen, onTemplatesAnchor,
   user, onOpenAuth, onSignOut, onAutoScan, autoScanActive,
   onTrackPivot, onMorningBrief, onAlerts, onIslamic, onExport, onBackup,
   alertsEnabled = false, islamicMode = false, modeToggle, t,
 }: Props) {
   const [moreOpen, setMoreOpen] = useState(false);
+  const [templatesOpen, setTemplatesOpen] = useState(false);
   const gearClass = 'flex h-7 min-h-7 w-7 min-w-7 shrink-0 items-center justify-center rounded-lg border border-line bg-slate-800/60 text-[10px] text-slate-400 hover:border-gold hover:text-gold';
   const menuItemClass = 'flex min-h-9 w-full items-center justify-between rounded-lg px-3 text-[11px] text-slate-200 hover:bg-white/5';
   const selectClass = 'h-8 min-w-[64px] rounded-lg border border-line bg-card px-1.5 text-[9px] text-slate-200 outline-none focus:border-gold';
@@ -208,9 +209,6 @@ export default function TopBar({
                 <span translate="no">{lang === 'en' ? '🔌 AI Providers (BYOK)' : '🔌 مصادر الذكاء (BYOK)'}</span><span translate="no">🔌</span>
               </button>
               <div className="four-d-menu-section" translate="no">{lang === 'en' ? 'SETTINGS' : 'الإعدادات'}</div>
-              <button onClick={() => closeAndRun(onCustomize)} className={menuItemClass} data-menu-action="customize">
-                <span translate="no">{lang === 'en' ? '⚙️ Customize Buttons' : '⚙️ تخصيص الأزرار (Customize Buttons)'}</span><span translate="no">⋯</span>
-              </button>
               <button onClick={() => closeAndRun(onToggleLang)} className={menuItemClass}>
                 <span>{t('lang.switch')}</span><span translate="no">{lang === 'ar' ? 'EN' : 'AR'}</span>
               </button>
@@ -287,9 +285,24 @@ export default function TopBar({
         </div>
 
         {visibility.presets && (
-          <select aria-label="preset" value={template} onChange={(e) => onTemplate(e.target.value)} className={`${selectClass} hidden max-w-[118px] md:block`} translate="no">
-            {PRESET_IDS.map((id) => <option key={id} value={id}>{id}</option>)}
-          </select>
+          <button
+            type="button"
+            data-preset-button="true"
+            aria-haspopup="dialog"
+            aria-expanded={templatesOpen}
+            aria-label={lang === 'en' ? 'GPL templates' : 'قوالب خطوط الكواكب'}
+            title={lang === 'en' ? 'GPL templates' : 'قوالب خطوط الكواكب'}
+            onClick={(event) => {
+              const rect = event.currentTarget.getBoundingClientRect();
+              onTemplatesAnchor?.({ x: rect.left, y: rect.bottom + 8 });
+              setTemplatesOpen((v) => !v);
+            }}
+            className="flex h-8 min-h-8 shrink-0 items-center gap-1 rounded-lg border border-line bg-card px-2 text-[9px] font-bold text-slate-200 hover:border-gold"
+          >
+            <span translate="no">▤</span>
+            <span>{lang === 'en' ? 'Templates' : 'القوالب'}</span>
+            <span translate="no" className="text-[8px] text-slate-500">{template}</span>
+          </button>
         )}
 
         <span className="h-6 w-px shrink-0 bg-line" />
@@ -384,6 +397,14 @@ export default function TopBar({
         {modeToggle && <div className="ml-auto flex shrink-0 md:hidden">{modeToggle}</div>}
       
       </div>
+          <TemplatesPanel
+        open={templatesOpen}
+        onClose={() => setTemplatesOpen(false)}
+        value={template}
+        onChange={(id) => onTemplate(id)}
+        lang={lang}
+        t={t}
+      />
     </header>
   );
 }
