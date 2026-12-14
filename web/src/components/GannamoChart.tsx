@@ -14,7 +14,7 @@ import { SQ9_ANGLES, solarDegreeMarks } from '@/utils/gannGeometry';
 import { mergeLiveBar, useBinanceLive } from '@/lib/useBinanceLive';
 import { detectElliottWaves, ELLIOTT_STRUCTURE_COLORS } from '@/lib/elliott';
 import { buildLevelLadder, nearestAnchors, type LadderLevel } from '@/lib/levels';
-import { detectFormingHarmonics, detectHarmonics, type FormingHarmonicPattern } from '@/lib/harmonics';
+import { classifyManualHarmonic, detectFormingHarmonics, detectHarmonics, type FormingHarmonicPattern } from '@/lib/harmonics';
 import { loadDeviceArchive, mergeWithArchive, persistDeviceArchive, type ArchivedHarmonic } from '@/lib/harmonicArchive';
 import { detectLiquidity } from '@/lib/liquidity';
 import { buildFusionSetups, mergeAiSetups, scoreConfluence, type AiSetup } from '@/lib/aiConfluence';
@@ -147,7 +147,7 @@ interface Props {
   drawingRestyleToken?: number;
   drawingDeleteSelectedToken?: number;
   drawingHideSelectedToken?: number;
-  onDrawingSelect?: (id: string | null) => void;
+  onDrawingSelect?: (id: string | null, tool?: string) => void;
   onDrawingPlaced?: () => void;
   drawingsPanelOpen?: boolean;
   onOpenSettings: (kind: StrategyKind, section?: string) => void;
@@ -254,7 +254,8 @@ export default function GannamoChart({
   const selectDrawing = (id: string | null) => {
     selectedDrawingRef.current = id;
     setSelectedDrawingId(id);
-    onDrawingSelect?.(id);
+    const tool = id ? userDrawingsRef.current.find((d) => d.id === id)?.tool : undefined;
+    onDrawingSelect?.(id, tool);
   };
   const drawingArmedAtRef = useRef(0);
   const drawingStoreKey = `az-drawings-v1:${symbol}:${frame}`;
@@ -292,12 +293,28 @@ export default function GannamoChart({
   }, [drawingStoreKey]);
   useEffect(() => { drawingsHydratingRef.current = false; }, [userDrawings]);
   useEffect(() => { if (drawingsClearToken) { setUserDrawings([]); pendingRef.current = null; previewRef.current = null; selectDrawing(null); persistDrawings([]); } }, [drawingsClearToken]);
-  // Switching/cancelling the tool must drop any half-drawn first point.
-  useEffect(() => { pendingRef.current = null; previewRef.current = null; }, [drawingTool]);
-  useEffect(() => {
-    if (!drawingCancelToken) return;
+  // Switching/cancelling: line tools drop their half point; a manual
+  // harmonic/Elliott sequence already started is saved instead of lost.
+  const flushPendingDrawing = () => {
+    const pend = pendingRef.current;
+    if (!pend) return;
     pendingRef.current = null;
     previewRef.current = null;
+    const minSave = pend.tool === 'harmonic' ? 3 : pend.tool === 'elliott' ? 2 : 0;
+    if (minSave > 0 && pend.points.length >= minSave) {
+      const style = drawingStyleRef.current;
+      setUserDrawings((prev) => {
+        const next = [...prev, { id: `u${Date.now()}-${prev.length}`, tool: pend.tool, points: pend.points, color: style?.color, width: style?.width }];
+        persistDrawings(next);
+        return next;
+      });
+      onStatus?.(pend.tool === 'harmonic' ? '✧ تم حفظ الهارمونك اليدوي' : '🌊 تم حفظ الموجي اليدوي');
+    }
+  };
+  useEffect(() => { flushPendingDrawing(); }, [drawingTool]);
+  useEffect(() => {
+    if (!drawingCancelToken) return;
+    flushPendingDrawing();
     requestAnimationFrame(() => drawRef.current());
   }, [drawingCancelToken]);
   useEffect(() => {
@@ -792,15 +809,11 @@ export default function GannamoChart({
           const idx = Math.max(0, Math.min(bars.length - 1, Math.round(logical)));
           const bar = bars[idx];
           if (bar && Number.isFinite(bar.c)) {
-            // Snap the marker onto this candle (nearest to the touch, clamped
-            // to the available range) so empty-space / future taps still land
-            // on a real candle body instead of floating off-chart.
-            let sx = x; let sy = y;
+            // Nearest-candle snap is only used to pick the reference line
+            // below; the inspector anchor itself stays at the exact touch.
+            let sy = y;
             try {
-              const tsSnap = chartRef.current?.timeScale();
-              const cx = tsSnap?.timeToCoordinate(chartTime(bar, frame));
               const cy = candle.priceToCoordinate(bar.c);
-              if (cx != null && Number.isFinite(cx)) sx = cx;
               if (cy != null && Number.isFinite(cy)) sy = cy;
             } catch { /* keep the touch point */ }
             const chg = bar.o ? ((bar.c - bar.o) / bar.o) * 100 : 0;
@@ -827,7 +840,9 @@ export default function GannamoChart({
                 detail: `O $${fmt(bar.o, unit)} H $${fmt(bar.h, unit)} L $${fmt(bar.l, unit)} C $${fmt(bar.c, unit)} (${chg >= 0 ? '+' : ''}${chg.toFixed(2)}%) · Vol ${fmt(bar.v, unit)}${nearestTxt}`,
               },
               distance: 0,
-              anchor: { x: sx, y: sy },
+              // Anchor stays at the exact touch (owner): the card describes the
+              // nearest candle, but its marker/gold line sit under the finger.
+              anchor: { x, y },
             });
             return;
           }
@@ -965,7 +980,9 @@ export default function GannamoChart({
         grid: { vertLines: { color: '#131b33' }, horzLines: { color: '#131b33' } },
         rightPriceScale: { borderColor: '#202a4a', scaleMargins: { top: 0.12, bottom: 0.2 } },
         timeScale: { borderColor: '#202a4a', timeVisible: intraday(frame), rightOffset: 25, barSpacing: 7 },
-        crosshair: { vertLine: { color: '#4a5a8a', labelBackgroundColor: '#202a4a' }, horzLine: { color: '#4a5a8a', labelBackgroundColor: '#202a4a' } },
+        // Normal (not Magnet): crosshair + price/time labels sit exactly under
+        // the finger everywhere — near candles and in empty space alike (owner).
+        crosshair: { mode: (LWC as any).CrosshairMode?.Normal ?? 0, vertLine: { color: '#4a5a8a', labelBackgroundColor: '#202a4a' }, horzLine: { color: '#4a5a8a', labelBackgroundColor: '#202a4a' } },
         localization: { locale: 'ar-EG', priceFormatter: (p: number) => fmt(p, unit), timeFormatter: (time: unknown) => formatChartTime(time) },
       });
       const candle = chart.addSeries(LWC.CandlestickSeries, {
@@ -991,7 +1008,7 @@ export default function GannamoChart({
       chart.subscribeCrosshairMove((param: any) => {
         if (disposed) return;
         const pt = param?.point;
-        if (pt && Number.isFinite(pt.x) && Number.isFinite(pt.y) && pendingRef.current?.points.length === 1) {
+        if (pt && Number.isFinite(pt.x) && Number.isFinite(pt.y) && (pendingRef.current?.points.length || 0) >= 1) {
           previewRef.current = { x: pt.x, y: pt.y };
           drawRef.current();
         } else if (previewRef.current) {
@@ -2818,7 +2835,7 @@ export default function GannamoChart({
         const selected = d.id === selectedDrawingId;
         const baseColor = d.color || drawingStyleRef.current?.color || '#F5C042';
         ctx.save();
-        ctx.lineWidth = d.width || drawingStyleRef.current?.width || 1.6;
+        ctx.lineWidth = d.width || drawingStyleRef.current?.width || 2;
         ctx.strokeStyle = baseColor;
         ctx.fillStyle = baseColor;
         const dot = (q: { x: number; y: number }) => {
@@ -2826,11 +2843,144 @@ export default function GannamoChart({
           if (selected) { ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.6; ctx.stroke(); ctx.strokeStyle = baseColor; }
         };
         if (d.tool === 'hline' && pts[0]) {
-          ctx.setLineDash([7, 4]); ctx.beginPath(); ctx.moveTo(0, pts[0].y); ctx.lineTo(w - axisWidth, pts[0].y); ctx.stroke(); ctx.setLineDash([]);
+          // Uniform line style for all four line tools: solid, same width.
+          ctx.beginPath(); ctx.moveTo(0, pts[0].y); ctx.lineTo(w - axisWidth, pts[0].y); ctx.stroke();
           ctx.fillStyle = '#FDE68A'; ctx.font = 'bold 9px Tahoma'; ctx.fillText(`$${fmt(d.points[0].price, unit)}`, 6, pts[0].y - 4);
           dot(pts[0]);
         } else if (d.tool === 'vline' && pts[0]) {
-          ctx.setLineDash([7, 4]); ctx.beginPath(); ctx.moveTo(pts[0].x, 0); ctx.lineTo(pts[0].x, h); ctx.stroke(); ctx.setLineDash([]); dot(pts[0]);
+          ctx.beginPath(); ctx.moveTo(pts[0].x, 0); ctx.lineTo(pts[0].x, h); ctx.stroke(); dot(pts[0]);
+        } else if (d.tool === 'ray' && pts.length >= 2) {
+          // Infinite line through both touches, extended to both chart edges.
+          const [a, b2] = [pts[0], pts[1]];
+          const dx = b2.x - a.x;
+          if (Math.abs(dx) < 0.001) {
+            ctx.beginPath(); ctx.moveTo(a.x, 0); ctx.lineTo(a.x, h); ctx.stroke();
+          } else {
+            const slope = (b2.y - a.y) / dx;
+            const yAt = (x: number) => a.y + slope * (x - a.x);
+            ctx.beginPath(); ctx.moveTo(0, yAt(0)); ctx.lineTo(w - axisWidth, yAt(w - axisWidth)); ctx.stroke();
+          }
+          dot(a); dot(b2);
+        } else if (d.tool === 'harmonic' && pts.length >= 2) {
+          // Manual XABCD: legs, letter labels, leg ratios, PRZ + classification.
+          const letters = ['X', 'A', 'B', 'C', 'D'];
+          ctx.beginPath();
+          pts.forEach((q, qi) => { if (qi === 0) ctx.moveTo(q.x, q.y); else ctx.lineTo(q.x, q.y); });
+          ctx.stroke();
+          const prices = d.points.map((p) => p.price);
+          const legRatio = (i: number, j: number, k: number) => {
+            const denom = Math.abs(prices[j] - prices[k]);
+            return denom > 0 ? Math.abs(prices[i] - prices[j]) / denom : NaN;
+          };
+          const legLabels: Array<[number, number, number]> = [];
+          if (prices.length >= 3) legLabels.push([0, 1, 2]); // AB retrace marker kept off X-A leg
+          if (prices.length >= 4) legLabels.push([1, 2, 3]);
+          if (prices.length >= 5) legLabels.push([2, 3, 4]);
+          ctx.font = 'bold 9px Tahoma';
+          legLabels.forEach(([i, j]) => {
+            const p1 = pts[i]; const p2 = pts[j];
+            const ratio = j === 2 ? legRatio(1, 2, 0) : j === 3 ? legRatio(2, 3, 1) : legRatio(3, 4, 2);
+            if (p1 && p2 && Number.isFinite(ratio)) {
+              ctx.fillStyle = '#FDE68A';
+              ctx.fillText(`${(ratio * 100).toFixed(0)}%`, (p1.x + p2.x) / 2 + 3, Math.min(p1.y, p2.y) - 5);
+            }
+          });
+          if (prices.length >= 4) {
+            const read = classifyManualHarmonic(prices);
+            if (read) {
+              const yHi = yOf2(read.prz.high); const yLo = yOf2(read.prz.low);
+              const cPt = pts[2]; const dPt = pts[4] || pts[3];
+              if (yHi != null && yLo != null && cPt && dPt) {
+                const x1 = Math.min(cPt.x, dPt.x); const x2 = Math.max(cPt.x, dPt.x) + 36;
+                ctx.save();
+                ctx.fillStyle = 'rgba(52,211,153,.14)';
+                ctx.fillRect(x1, Math.min(yHi, yLo), x2 - x1, Math.max(2, Math.abs(yLo - yHi)));
+                ctx.strokeStyle = 'rgba(52,211,153,.7)'; ctx.lineWidth = 1;
+                ctx.strokeRect(x1, Math.min(yHi, yLo), x2 - x1, Math.max(2, Math.abs(yLo - yHi)));
+                ctx.restore();
+                ctx.fillStyle = '#6ee7b7'; ctx.font = 'bold 9px Tahoma';
+                const przText = prices.length >= 5
+                  ? `PRZ · ${read.name} ${read.score}%`
+                  : `D ≈ $${fmt(read.projectedD, unit)}`;
+                ctx.fillText(przText, x1, Math.min(yHi, yLo) - 5);
+                ctx.strokeStyle = baseColor; ctx.lineWidth = d.width || 2;
+              }
+            }
+          }
+          pts.forEach((q, qi) => {
+            dot(q);
+            ctx.fillStyle = baseColor; ctx.font = 'bold 11px Tahoma';
+            ctx.fillText(letters[qi] || '', q.x + 7, q.y - 7);
+          });
+        } else if (d.tool === 'elliott' && pts.length >= 2) {
+          // Manual Elliott: numbered wave labels, trend channel, wave-3 target,
+          // rule violations ringed red.
+          const seq = ['0', '1', '2', '3', '4', '5', 'A', 'B', 'C'];
+          const prices = d.points.map((p) => p.price);
+          ctx.beginPath();
+          pts.forEach((q, qi) => { if (qi === 0) ctx.moveTo(q.x, q.y); else ctx.lineTo(q.x, q.y); });
+          ctx.stroke();
+          const dir = prices[1] >= prices[0] ? 1 : -1;
+          const viol = new Set<number>();
+          if (prices.length >= 3 && (dir > 0 ? prices[2] < prices[0] : prices[2] > prices[0])) viol.add(2);
+          if (prices.length >= 6) {
+            const w1 = Math.abs(prices[1] - prices[0]); const w3 = Math.abs(prices[3] - prices[2]); const w5 = Math.abs(prices[5] - prices[4]);
+            const minOf = Math.min(w1, w3, w5);
+            if (w3 === minOf && (w1 > w3 || w5 > w3)) viol.add(3);
+          }
+          if (prices.length >= 5 && (dir > 0 ? prices[4] < prices[1] : prices[4] > prices[1])) viol.add(4);
+          if (pts.length >= 3) {
+            // Trend channel: line 0->2 extended, parallel through 1.
+            ctx.save();
+            ctx.setLineDash([6, 4]);
+            ctx.strokeStyle = 'rgba(148,163,184,.65)'; ctx.lineWidth = 1.2;
+            const chan = (pA: { x: number; y: number }, pB: { x: number; y: number }) => {
+              const dx = pB.x - pA.x;
+              if (Math.abs(dx) < 0.001) return;
+              const slope = (pB.y - pA.y) / dx;
+              ctx.beginPath();
+              ctx.moveTo(pA.x, pA.y);
+              ctx.lineTo(w - axisWidth, pA.y + slope * (w - axisWidth - pA.x));
+              ctx.stroke();
+            };
+            chan(pts[0], pts[2]);
+            if (pts[1]) chan(pts[1], { x: pts[1].x + (pts[2].x - pts[0].x), y: pts[1].y + (pts[2].y - pts[0].y) });
+            ctx.restore();
+            ctx.strokeStyle = baseColor; ctx.lineWidth = d.width || 2;
+            // Wave-3 fib target (1.618 x wave 1) dashed from wave-2 point.
+            const target3 = prices[1] + dir * 1.618 * Math.abs(prices[1] - prices[0]);
+            const ty = yOf2(target3);
+            if (ty != null && pts[2]) {
+              ctx.save();
+              ctx.setLineDash([5, 4]); ctx.strokeStyle = 'rgba(253,230,138,.8)'; ctx.lineWidth = 1.4;
+              ctx.beginPath(); ctx.moveTo(pts[2].x, ty); ctx.lineTo(w - axisWidth, ty); ctx.stroke();
+              ctx.setLineDash([]);
+              ctx.fillStyle = '#FDE68A'; ctx.font = 'bold 9px Tahoma';
+              ctx.fillText(`W3 $${fmt(target3, unit)}`, pts[2].x + 4, ty - 4);
+              ctx.restore();
+              ctx.strokeStyle = baseColor; ctx.lineWidth = d.width || 2;
+            }
+          }
+          pts.forEach((q, qi) => {
+            dot(q);
+            const bad = viol.has(qi);
+            if (bad) {
+              ctx.save();
+              ctx.strokeStyle = '#f87171'; ctx.lineWidth = 2;
+              ctx.beginPath(); ctx.arc(q.x, q.y, 10, 0, Math.PI * 2); ctx.stroke();
+              ctx.restore();
+            }
+            const nextPt = pts[qi + 1];
+            const above = nextPt ? nextPt.y >= q.y : qi % 2 === 0;
+            const ly = above ? q.y - 16 : q.y + 16;
+            ctx.save();
+            ctx.beginPath(); ctx.arc(q.x, ly, 8, 0, Math.PI * 2);
+            ctx.fillStyle = bad ? '#7f1d1d' : baseColor; ctx.fill();
+            ctx.fillStyle = '#111827'; ctx.font = 'bold 9px Tahoma'; ctx.textAlign = 'center';
+            ctx.fillText(seq[qi] || '', q.x, ly + 3);
+            ctx.textAlign = 'left';
+            ctx.restore();
+          });
         } else if (d.tool === 'fib-retrace' || d.tool === 'fib-extension') {
           const [a, b2] = [pts[0], pts[1]];
           if (a && b2) {
@@ -2845,7 +2995,7 @@ export default function GannamoChart({
               ctx.fillStyle = '#FDE68A';
               ctx.fillText(`${(lv * 100).toFixed(1)}%`, Math.min(a.x, b2.x) + 4, y - 3);
             });
-            ctx.strokeStyle = baseColor; ctx.lineWidth = d.width || 1.4;
+            ctx.strokeStyle = baseColor; ctx.lineWidth = d.width || 2;
             ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b2.x, b2.y); ctx.stroke();
             dot(a); dot(b2);
           }
@@ -2868,16 +3018,24 @@ export default function GannamoChart({
       if (pend && pend.points.length) drawUser({ id: 'pending', tool: pend.tool, points: pend.points });
       // Rubber-band preview: live segment from the first point to the finger.
       const pv = previewRef.current;
-      if (pend && pend.points.length === 1 && pv && !drawingsHidden) {
-        const aPt = pend.points[0];
+      if (pend && pend.points.length >= 1 && pv && !drawingsHidden) {
+        const aPt = pend.points[pend.points.length - 1];
         const ax = xOfTime(aPt.time) ?? xOf2(aPt.index);
         const ay = yOf2(aPt.price);
         if (ax != null && ay != null) {
           ctx.save();
           ctx.setLineDash([6, 4]);
           ctx.strokeStyle = drawingStyleRef.current?.color || '#F5C042';
-          ctx.lineWidth = drawingStyleRef.current?.width || 1.6;
+          ctx.lineWidth = drawingStyleRef.current?.width || 2;
           ctx.beginPath(); ctx.moveTo(ax, ay); ctx.lineTo(pv.x, pv.y); ctx.stroke();
+          if (pend.tool === 'ray' && pend.points.length === 1) {
+            // Infinite-line preview: extend past the first point the other way.
+            const dx = pv.x - ax;
+            if (Math.abs(dx) > 0.001) {
+              const slope = (pv.y - ay) / dx;
+              ctx.beginPath(); ctx.moveTo(0, ay + slope * (0 - ax)); ctx.lineTo(w - axisWidth, ay + slope * (w - axisWidth - ax)); ctx.stroke();
+            }
+          }
           ctx.setLineDash([]);
           ctx.fillStyle = drawingStyleRef.current?.color || '#F5C042';
           ctx.beginPath(); ctx.arc(pv.x, pv.y, 3.2, 0, Math.PI * 2); ctx.fill();
@@ -2959,6 +3117,13 @@ export default function GannamoChart({
       const a = mapped[0].xy!;
       if (d.tool === 'hline') { if (Math.abs(y - a.y) <= 12) return { drawing: d, pointIndex: null }; continue; }
       if (d.tool === 'vline') { if (Math.abs(x - a.x) <= 12) return { drawing: d, pointIndex: null }; continue; }
+      if (d.tool === 'ray' && mapped.length >= 2) {
+        const bPt = mapped[1].xy!;
+        const dxl = bPt.x - a.x; const dyl = bPt.y - a.y;
+        const lenL = Math.hypot(dxl, dyl);
+        if (lenL > 0 && Math.abs((x - a.x) * dyl - (y - a.y) * dxl) / lenL <= 12) return { drawing: d, pointIndex: null };
+        continue;
+      }
       if (d.tool === 'fib-retrace' || d.tool === 'fib-extension') {
         const b = mapped[1]?.xy;
         if (!b) continue;
@@ -3056,12 +3221,14 @@ export default function GannamoChart({
       return false;
     }
     const kind = drawingTool;
-    if (kind === 'harmonic' || kind === 'elliott' || kind === 'gann-fan' || kind === 'gann-sq9') return true;
+    if (kind === 'gann-fan' || kind === 'gann-sq9') return true;
     const point = pointFromChartParam(param);
     if (!point) return true;
-    const twoClick = kind === 'trendline' || kind === 'ray' || kind === 'measure' || kind === 'fib-retrace' || kind === 'fib-extension';
     const style = drawingStyleRef.current;
-    if (!twoClick) {
+    const isHarmonic = kind === 'harmonic';
+    const isElliott = kind === 'elliott';
+    const twoClick = kind === 'trendline' || kind === 'ray' || kind === 'measure' || kind === 'fib-retrace' || kind === 'fib-extension';
+    if (!twoClick && !isHarmonic && !isElliott) {
       setUserDrawings((prev) => {
         const next = [...prev, { id: `u${Date.now()}-${prev.length}`, tool: kind, points: [point], color: style?.color, width: style?.width }];
         persistDrawings(next);
@@ -3071,21 +3238,47 @@ export default function GannamoChart({
       onDrawingPlaced?.();
       return true;
     }
+    const maxPoints = isHarmonic ? 5 : isElliott ? 9 : 2;
     const pend = pendingRef.current;
-    if (!pend || pend.tool !== kind) {
-      pendingRef.current = { tool: kind, points: [point] };
-      onStatus?.('المس النقطة الثانية');
+    const points = (!pend || pend.tool !== kind) ? [point] : [...pend.points, point];
+    if (points.length < maxPoints) {
+      pendingRef.current = { tool: kind, points };
+      if (isHarmonic) {
+        onStatus?.(`المس النقطة ${['X', 'A', 'B', 'C', 'D'][points.length]} ✧`);
+      } else if (isElliott) {
+        const pr = points.map((q) => q.price);
+        const bad2 = pr.length >= 3 && (pr[1] >= pr[0] ? pr[2] < pr[0] : pr[2] > pr[0]);
+        onStatus?.(`المس الموجة ${['0', '1', '2', '3', '4', '5', 'A', 'B', 'C'][points.length]} 🌊${bad2 ? ' ⚠ الموجة 2 تجاوزت 100% من 1' : ''}`);
+      } else {
+        onStatus?.('المس النقطة الثانية');
+      }
       requestAnimationFrame(() => drawRef.current());
       return true;
     }
     setUserDrawings((prev) => {
-      const next = [...prev, { id: `u${Date.now()}-${prev.length}`, tool: kind, points: [...pend.points, point], color: style?.color, width: style?.width }];
+      const next = [...prev, { id: `u${Date.now()}-${prev.length}`, tool: kind, points, color: style?.color, width: style?.width }];
       persistDrawings(next);
       return next;
     });
     pendingRef.current = null;
     previewRef.current = null;
-    onStatus?.(kind.startsWith('fib') ? '📐 تم رسم فيبوناتشي' : '📏 تم رسم الخط');
+    if (isHarmonic) {
+      const read = classifyManualHarmonic(points.map((q) => q.price));
+      onStatus?.(!read || read.name === '—'
+        ? '✧ هارمونك يدوي — النسب مش على نموذج معروف'
+        : `✧ ${read.name} · جودة ${read.score}% · ${read.passes}/${read.checks}`);
+    } else if (isElliott) {
+      const pr = points.map((q) => q.price);
+      const dirUp = pr[1] >= pr[0];
+      const issues: string[] = [];
+      if (dirUp ? pr[2] < pr[0] : pr[2] > pr[0]) issues.push('الموجة 2 تجاوزت 100% من 1');
+      const w1 = Math.abs(pr[1] - pr[0]); const w3 = Math.abs(pr[3] - pr[2]); const w5 = Math.abs(pr[5] - pr[4]);
+      if (w3 < w1 && w3 < w5) issues.push('الموجة 3 هي الأقصر');
+      if (dirUp ? pr[4] < pr[1] : pr[4] > pr[1]) issues.push('الموجة 4 دخلت على 1');
+      onStatus?.(issues.length ? `⚠ ${issues.join(' · ')}` : '🌊 موجي سليم ✓');
+    } else {
+      onStatus?.(kind.startsWith('fib') ? '📐 تم رسم فيبوناتشي' : '📏 تم رسم الخط');
+    }
     onDrawingPlaced?.();
     return true;
   };

@@ -398,40 +398,50 @@ export default function Page() {
   const [drawingMagnet, setDrawingMagnet] = useState(true);
   const [drawingsHiddenToken, setDrawingsHiddenToken] = useState(0);
   const [drawingsClearToken, setDrawingsClearToken] = useState(0);
-  // Exness-style drawing state: style persisted, erase-one mode, hide-all
-  // toggle (this session), settings popover, selected-drawing actions.
+  // Drawing state: ONE uniform width (2), a persisted COLOR PER TOOL chosen
+  // by long-pressing the tool button (owner), erase-one mode, hide-all
+  // toggle (this session), selected-drawing actions.
   const [drawingStyle, setDrawingStyle] = useState<{ color: string; width: number }>({ color: '#F5C042', width: 2 });
+  const [toolColors, setToolColors] = useState<Partial<Record<DrawingToolId, string>>>({});
+  const [colorTool, setColorTool] = useState<DrawingToolId | null>(null);
+  const longPressTimerRef = useRef<number | null>(null);
+  const longPressFiredRef = useRef(false);
   const [drawingErase, setDrawingErase] = useState(false);
   const [drawingsHiddenAll, setDrawingsHiddenAll] = useState(false);
-  const [drawingSettingsOpen, setDrawingSettingsOpen] = useState(false);
   const [drawingCancelToken, setDrawingCancelToken] = useState(0);
   const [drawingRestyleToken, setDrawingRestyleToken] = useState(0);
   const [drawingDeleteSelectedToken, setDrawingDeleteSelectedToken] = useState(0);
   const [drawingHideSelectedToken, setDrawingHideSelectedToken] = useState(0);
   const [selectedDrawingId, setSelectedDrawingId] = useState<string | null>(null);
+  const [selectedDrawingTool, setSelectedDrawingTool] = useState<string | null>(null);
   const [confirmClearDrawings, setConfirmClearDrawings] = useState(false);
   useEffect(() => {
     try {
-      const raw = window.localStorage.getItem('az-drawing-style-v1');
+      const raw = window.localStorage.getItem('az-drawing-tool-colors-v1');
       const parsed = raw ? JSON.parse(raw) : null;
-      if (parsed && typeof parsed.color === 'string' && Number(parsed.width) > 0) {
-        setDrawingStyle({ color: parsed.color, width: Math.min(3, Math.max(1, Math.round(Number(parsed.width)))) });
-      }
-    } catch { /* default style */ }
+      if (parsed && typeof parsed === 'object') setToolColors(parsed as Partial<Record<DrawingToolId, string>>);
+    } catch { /* defaults */ }
   }, []);
   useEffect(() => {
-    try { window.localStorage.setItem('az-drawing-style-v1', JSON.stringify(drawingStyle)); } catch { /* quota */ }
-  }, [drawingStyle]);
-  const changeDrawingStyle = useCallback((patch: Partial<{ color: string; width: number }>) => {
-    setDrawingStyle((prev) => ({ ...prev, ...patch }));
-    if (selectedDrawingId) setDrawingRestyleToken((v) => v + 1);
-  }, [selectedDrawingId]);
+    try { window.localStorage.setItem('az-drawing-tool-colors-v1', JSON.stringify(toolColors)); } catch { /* quota */ }
+  }, [toolColors]);
+  useEffect(() => {
+    if (!confirmClearDrawings) return;
+    const timer = window.setTimeout(() => setConfirmClearDrawings(false), 3000);
+    return () => window.clearTimeout(timer);
+  }, [confirmClearDrawings]);
+  const applyToolColor = useCallback((tool: DrawingToolId, color: string) => {
+    setToolColors((prev) => ({ ...prev, [tool]: color }));
+    setDrawingStyle({ color, width: 2 });
+    if (selectedDrawingId && selectedDrawingTool === tool) setDrawingRestyleToken((v) => v + 1);
+    setColorTool(null);
+  }, [selectedDrawingId, selectedDrawingTool]);
   const cancelDrawingTool = useCallback(() => {
     setDrawingTool(null);
     setDrawingErase(false);
     setDrawingCancelToken((v) => v + 1);
     setDrawingPanelOpen(false);
-    setDrawingSettingsOpen(false);
+    setColorTool(null);
   }, []);
   const [replayPlaying, setReplayPlaying] = useState(false);
   useEffect(() => {
@@ -756,12 +766,6 @@ export default function Page() {
       setInstitutional((c) => ({ ...c, enabled: turningOn || c.enabled, modules: { ...c.modules, [layer]: turningOn } }));
     }
   }, [layers, activateOwnerForLayer]);
-
-  // Drawing tools toggle their layer directly; they must never flip schools
-  // or pop the Gann/settings cards (owner requirement).
-  const toggleLayerDirect = useCallback((layer: keyof StrategyLayers) => {
-    setLayers((current) => ({ ...current, [layer]: !current[layer] }));
-  }, []);
 
   const beginGannPicker = useCallback((kind: 'sq9' | 'fan') => {
     setGannPicker(kind);
@@ -1511,14 +1515,12 @@ export default function Page() {
       return;
     }
     setDrawingErase(false);
+    setColorTool(null);
+    // Uniform width 2 for every tool; color comes from this tool's long-press
+    // choice (persisted), defaulting to the house gold.
+    setDrawingStyle({ color: toolColors[tool] || '#F5C042', width: 2 });
     setDrawingTool(tool);
     setDrawingPanelOpen(false);
-    if (tool === 'harmonic' || tool === 'elliott') {
-      // Layer shortcut only: no school activation, no settings card.
-      toggleLayerDirect(tool);
-      setDrawingTool(null);
-      return;
-    }
     if (tool === 'gann-fan' || tool === 'gann-sq9') {
       // Pivot picker only; placing the pivot must not open the Gann cards.
       setDrawingTool(null);
@@ -1669,7 +1671,7 @@ export default function Page() {
                     drawingStyle={drawingStyle} drawingErase={drawingErase} drawingsHidden={drawingsHiddenAll}
                     drawingCancelToken={drawingCancelToken} drawingRestyleToken={drawingRestyleToken}
                     drawingDeleteSelectedToken={drawingDeleteSelectedToken} drawingHideSelectedToken={drawingHideSelectedToken}
-                    onDrawingSelect={setSelectedDrawingId}
+                    onDrawingSelect={(id, tool) => { setSelectedDrawingId(id); setSelectedDrawingTool(tool || null); }}
                     onDrawingPlaced={() => {}}
                     onNetworkError={setNetworkError} retryKey={retryKey} t={t}
                  />
@@ -1716,7 +1718,19 @@ export default function Page() {
                             aria-pressed={on}
                             aria-label={label}
                             title={label}
-                            onClick={() => pickDrawingTool(tool.id)}
+                            onPointerDown={() => {
+                              longPressFiredRef.current = false;
+                              if (longPressTimerRef.current) window.clearTimeout(longPressTimerRef.current);
+                              longPressTimerRef.current = window.setTimeout(() => { longPressFiredRef.current = true; setColorTool(tool.id); }, 450);
+                            }}
+                            onPointerUp={() => { if (longPressTimerRef.current) window.clearTimeout(longPressTimerRef.current); }}
+                            onPointerLeave={() => { if (longPressTimerRef.current) window.clearTimeout(longPressTimerRef.current); }}
+                            onPointerCancel={() => { if (longPressTimerRef.current) window.clearTimeout(longPressTimerRef.current); }}
+                            onContextMenu={(e) => e.preventDefault()}
+                            onClick={() => {
+                              if (longPressFiredRef.current) { longPressFiredRef.current = false; return; }
+                              pickDrawingTool(tool.id);
+                            }}
                             className={`flex h-10 w-10 shrink-0 flex-col items-center justify-center rounded-lg border text-[9px] font-bold leading-none ${on ? 'border-gold bg-gold/20 text-gold' : 'border-line bg-transparent text-slate-200 hover:border-gold/60'}`}
                           >
                             <span translate="no" className="text-[15px] leading-none">{tool.icon}</span>
@@ -1737,17 +1751,6 @@ export default function Page() {
                       </button>
                       <button
                         type="button"
-                        data-drawing-settings="true"
-                        aria-pressed={drawingSettingsOpen}
-                        aria-label={lang === 'en' ? 'Drawing settings' : 'إعدادات الرسم'}
-                        title={lang === 'en' ? 'Drawing settings' : 'إعدادات الرسم'}
-                        onClick={() => { setDrawingSettingsOpen((v) => !v); setConfirmClearDrawings(false); }}
-                        className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border text-[15px] ${drawingSettingsOpen ? 'border-gold bg-gold/20 text-gold' : 'border-line bg-transparent text-slate-200 hover:border-gold/60'}`}
-                      >
-                        <span aria-hidden="true">⚙️</span>
-                      </button>
-                      <button
-                        type="button"
                         data-drawing-hide-all="true"
                         aria-pressed={drawingsHiddenAll}
                         aria-label={lang === 'en' ? 'Hide or show all drawings' : 'إخفاء أو إظهار كل الرسومات'}
@@ -1763,74 +1766,70 @@ export default function Page() {
                         aria-pressed={drawingErase}
                         aria-label={lang === 'en' ? 'Erase one drawing' : 'مسح رسمة واحدة'}
                         title={lang === 'en' ? 'Erase one' : 'مسح واحدة'}
-                        onClick={() => { setDrawingErase((v) => !v); setDrawingTool(null); setDrawingSettingsOpen(false); }}
+                        onClick={() => { setDrawingErase((v) => !v); setDrawingTool(null); setColorTool(null); }}
                         className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border text-[15px] ${drawingErase ? 'border-rose-400 bg-rose-500/20 text-rose-300' : 'border-line bg-transparent text-slate-200 hover:border-rose-300/60'}`}
                       >
                         <span aria-hidden="true">🗑</span>
                       </button>
+                      <button
+                        type="button"
+                        data-drawing-clear-all="true"
+                        aria-pressed={confirmClearDrawings}
+                        aria-label={lang === 'en' ? 'Clear all drawings' : 'مسح كل الرسومات'}
+                        title={confirmClearDrawings ? (lang === 'en' ? 'Sure? Tap again' : 'متأكد؟ اضغط تاني') : (lang === 'en' ? 'Clear all' : 'مسح الكل')}
+                        onClick={() => {
+                          if (!confirmClearDrawings) {
+                            setConfirmClearDrawings(true);
+                            setStatus(lang === 'en' ? 'Clear ALL drawings? Tap again' : 'متأكد يمسح الكل؟ اضغط تاني');
+                            return;
+                          }
+                          setDrawingsClearToken((v) => v + 1);
+                          setConfirmClearDrawings(false);
+                          setSelectedDrawingId(null);
+                          setSelectedDrawingTool(null);
+                          setStatus(lang === 'en' ? 'All drawings cleared' : 'تم مسح كل الرسومات');
+                        }}
+                        className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border text-[15px] font-bold ${confirmClearDrawings ? 'border-rose-400 bg-rose-500/30 text-rose-200' : 'border-line bg-transparent text-rose-300 hover:border-rose-400/60'}`}
+                      >
+                        <span aria-hidden="true">{confirmClearDrawings ? '؟' : '✕'}</span>
+                      </button>
                     </div>
                   )}
-                  {drawingPanelOpen && drawingSettingsOpen && (
+                  {drawingPanelOpen && colorTool && (
                     <div
-                      data-drawing-settings-panel="true"
+                      data-drawing-color-panel="true"
+                      data-drawing-color-tool={colorTool}
                       role="dialog"
-                      aria-label={lang === 'en' ? 'Drawing settings' : 'إعدادات الرسم'}
-                      className="absolute right-[60px] top-12 z-30 w-44 rounded-xl border border-gold/40 bg-[rgba(11,15,26,.9)] p-2 shadow-2xl backdrop-blur"
+                      aria-label={lang === 'en' ? 'Tool color' : 'لون الأداة'}
+                      className="absolute right-[60px] top-12 z-30 w-44 rounded-xl border border-gold/40 bg-[rgba(11,15,26,.92)] p-2 shadow-2xl backdrop-blur"
                     >
-                      <div className="mb-1 text-[10px] font-bold text-gold">{lang === 'en' ? 'Color' : 'اللون'}</div>
-                      <div className="mb-2 flex flex-wrap gap-1">
+                      <div className="mb-1 flex items-center justify-between">
+                        <span className="text-[10px] font-bold text-gold">{lang === 'en' ? 'Line color' : 'لون الخط'}</span>
+                        <button
+                          type="button"
+                          data-drawing-color-close="true"
+                          aria-label={lang === 'en' ? 'Close colors' : 'إغلاق الألوان'}
+                          onClick={() => setColorTool(null)}
+                          className="flex h-6 w-6 items-center justify-center rounded border border-line text-[11px] text-slate-300"
+                        >
+                          <span aria-hidden="true">✕</span>
+                        </button>
+                      </div>
+                      <div className="flex flex-wrap gap-1">
                         {['#F5C042', '#FACC15', '#22d3ee', '#34d399', '#f472b6', '#e2e8f0'].map((c) => (
                           <button
                             key={c}
                             type="button"
                             data-drawing-color={c}
-                            aria-pressed={drawingStyle.color === c}
+                            data-drawing-color-for={colorTool}
+                            aria-pressed={(toolColors[colorTool] || '#F5C042') === c}
                             aria-label={c}
-                            onClick={() => changeDrawingStyle({ color: c })}
-                            className={`h-8 w-8 rounded-lg border ${drawingStyle.color === c ? 'border-white' : 'border-line'}`}
+                            onClick={() => applyToolColor(colorTool, c)}
+                            className={`h-9 w-9 rounded-lg border ${ (toolColors[colorTool] || '#F5C042') === c ? 'border-white' : 'border-line'}`}
                             style={{ backgroundColor: c }}
                           />
                         ))}
                       </div>
-                      <div className="mb-1 text-[10px] font-bold text-gold">{lang === 'en' ? 'Width' : 'السُمك'}</div>
-                      <div className="mb-2 flex gap-1">
-                        {[1, 2, 3].map((w) => (
-                          <button
-                            key={w}
-                            type="button"
-                            data-drawing-width={String(w)}
-                            aria-pressed={drawingStyle.width === w}
-                            onClick={() => changeDrawingStyle({ width: w })}
-                            className={`flex h-8 flex-1 items-center justify-center rounded-lg border text-[11px] font-bold ${drawingStyle.width === w ? 'border-gold bg-gold/20 text-gold' : 'border-line text-slate-300'}`}
-                          >
-                            <span aria-hidden="true" style={{ width: 14, height: w, backgroundColor: drawingStyle.color, display: 'block' }} />
-                          </button>
-                        ))}
-                      </div>
-                      <button
-                        type="button"
-                        data-drawing-magnet-setting="true"
-                        aria-pressed={drawingMagnet}
-                        onClick={() => setDrawingMagnet((v) => !v)}
-                        className={`mb-2 flex min-h-9 w-full items-center justify-center gap-1 rounded-lg border text-[11px] font-bold ${drawingMagnet ? 'border-gold bg-gold/20 text-gold' : 'border-line text-slate-300'}`}
-                      >
-                        <span aria-hidden="true">🧲</span><span>{lang === 'en' ? 'Magnet' : 'المغناطيس'}</span>
-                      </button>
-                      <button
-                        type="button"
-                        data-drawing-clear-all="true"
-                        onClick={() => {
-                          if (!confirmClearDrawings) { setConfirmClearDrawings(true); return; }
-                          setDrawingsClearToken((v) => v + 1);
-                          setConfirmClearDrawings(false);
-                          setDrawingSettingsOpen(false);
-                          setSelectedDrawingId(null);
-                          setStatus(lang === 'en' ? 'All drawings cleared' : 'تم مسح كل الرسومات');
-                        }}
-                        className="flex min-h-9 w-full items-center justify-center rounded-lg border border-rose-400/70 bg-rose-500/10 px-1 text-[11px] font-bold text-rose-300"
-                      >
-                        {confirmClearDrawings ? (lang === 'en' ? 'Sure? Tap again' : 'متأكد؟ اضغط تاني') : (lang === 'en' ? 'Clear all' : 'مسح الكل')}
-                      </button>
                     </div>
                   )}
                   {(drawingTool || drawingErase) && (
@@ -1840,9 +1839,13 @@ export default function Page() {
                     >
                       {drawingErase
                         ? (lang === 'en' ? 'Erase: tap a drawing' : 'مسح: المس رسمة لحذفها')
-                        : (drawingTool === 'hline' || drawingTool === 'vline'
-                          ? (lang === 'en' ? 'Tap the chart to place' : 'المس الشارت للرسم')
-                          : (lang === 'en' ? 'Tap the first point' : 'المس النقطة الأولى'))}
+                        : drawingTool === 'harmonic'
+                          ? (lang === 'en' ? 'Tap point X' : 'المس نقطة X')
+                          : drawingTool === 'elliott'
+                            ? (lang === 'en' ? 'Tap wave origin 0' : 'المس أصل الموجة 0')
+                            : (drawingTool === 'hline' || drawingTool === 'vline'
+                              ? (lang === 'en' ? 'Tap the chart to place' : 'المس الشارت للرسم')
+                              : (lang === 'en' ? 'Tap the first point' : 'المس النقطة الأولى'))}
                     </div>
                   )}
                   {selectedDrawingId && (

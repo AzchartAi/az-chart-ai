@@ -248,6 +248,107 @@ function computeRatios(points: HarmonicPoint[]): Record<CheckKey, number> {
   };
 }
 
+export interface ManualHarmonicRead {
+  name: HarmonicName | '—';
+  direction: 'bull' | 'bear';
+  score: number;
+  ratios: Record<string, number>;
+  prz: { low: number; high: number };
+  projectedD: number;
+  passes: number;
+  checks: number;
+}
+
+/**
+ * Classify a hand-drawn XABCD sequence (4 points = forming, 5 = complete)
+ * against the same canonical specs the auto scanner uses. Returns the best
+ * fitting pattern name, a 1-99 geometric score, the PRZ band around D, and
+ * the projected D price. No fit within tolerance → name '—'.
+ */
+export function classifyManualHarmonic(prices: number[]): ManualHarmonicRead | null {
+  const clean = (Array.isArray(prices) ? prices : []).filter((p) => Number.isFinite(p)).slice(0, 5);
+  if (clean.length < 4) return null;
+  const [x, a, b, c] = clean;
+  const xa = a - x;
+  const direction: 'bull' | 'bear' = xa >= 0 ? 'bear' : 'bull';
+  const relErr = (ratio: number, values: number[]) => {
+    if (!Number.isFinite(ratio)) return 1;
+    return Math.min(...values.map((v) => Math.abs(ratio - v) / Math.max(Math.abs(v), 0.001)));
+  };
+  const scoreOf = (avgErr: number) => Math.max(1, Math.min(99, Math.round(100 - avgErr * 160)));
+  if (clean.length === 4) {
+    const ax = Math.abs(xa);
+    const bx = Math.abs(b - x);
+    const ab = Math.abs(b - a);
+    const bc = Math.abs(c - b);
+    const ratios: Record<string, number> = {
+      XAB: bx > 0 ? ax / bx : NaN,
+      ABC: ab > 0 ? bc / ab : NaN,
+    };
+    let best: { spec: HarmonicSpec; avg: number; passes: number } | null = null;
+    for (const spec of PATTERNS) {
+      const errs: number[] = [];
+      let passes = 0;
+      for (const chk of spec.checks) {
+        if (chk.key !== 'XAB' && chk.key !== 'ABC') continue;
+        const e = relErr(ratios[chk.key], chk.values);
+        errs.push(e);
+        if (e <= 0.12) passes += 1;
+      }
+      if (!errs.length) continue;
+      const avg = errs.reduce((s, v) => s + v, 0) / errs.length;
+      if (!best || avg < best.avg) best = { spec, avg, passes };
+    }
+    if (!best) return null;
+    const projectedD = c + (c - b) * best.spec.projection;
+    const band = Math.max(Math.abs(xa) * 0.06, Math.abs(projectedD) * 0.002);
+    return {
+      name: best.avg <= 0.35 ? best.spec.name : '—',
+      direction,
+      score: scoreOf(best.avg),
+      ratios,
+      prz: { low: Math.min(projectedD - band, projectedD + band), high: Math.max(projectedD - band, projectedD + band) },
+      projectedD,
+      passes: best.passes,
+      checks: 2,
+    };
+  }
+  const d = clean[4];
+  const pts: HarmonicPoint[] = clean.map((price) => ({ index: 0, price }));
+  const ratios = computeRatios(pts) as Record<string, number>;
+  let best: { spec: HarmonicSpec; avg: number; passes: number } | null = null;
+  for (const spec of PATTERNS) {
+    const errs: number[] = [];
+    let passes = 0;
+    for (const chk of spec.checks) {
+      const e = relErr(ratios[chk.key], chk.values);
+      errs.push(e);
+      if (e <= 0.12) passes += 1;
+    }
+    if (!errs.length) continue;
+    const avg = errs.reduce((s, v) => s + v, 0) / errs.length;
+    if (!best || avg < best.avg) best = { spec, avg, passes };
+  }
+  if (!best) return null;
+  const xadCheck = best.spec.checks.find((chk) => chk.key === 'XAD' || chk.key === 'XD');
+  const idealD = xadCheck ? x + xa * xadCheck.values[0] : d;
+  const abcdD = c + (b - a);
+  const candidates = [d, idealD, abcdD].filter((v) => Number.isFinite(v));
+  let low = Math.min(...candidates);
+  let high = Math.max(...candidates);
+  if (!(high > low)) { const pad = Math.abs(xa) * 0.03 || 1; low = d - pad; high = d + pad; }
+  return {
+    name: best.avg <= 0.35 ? best.spec.name : '—',
+    direction,
+    score: scoreOf(best.avg),
+    ratios,
+    prz: { low, high },
+    projectedD: d,
+    passes: best.passes,
+    checks: best.spec.checks.length,
+  };
+}
+
 export function detectHarmonics(
   bars: Bar[],
   swings: Swing[],

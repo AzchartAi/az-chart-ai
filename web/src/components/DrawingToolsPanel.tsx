@@ -11,17 +11,17 @@ export type DrawingToolId =
 export interface DrawingToolDef { id: DrawingToolId; icon: string; labelAr: string; labelEn: string }
 
 export const DRAWING_TOOLS: DrawingToolDef[] = [
-  { id: 'trendline', icon: '╱', labelAr: 'خط اتجاه', labelEn: 'Trend Line' },
-  { id: 'ray', icon: '⟶', labelAr: 'شعاع ممتد', labelEn: 'Ray' },
-  { id: 'hline', icon: '—', labelAr: 'خط أفقي (سعر)', labelEn: 'Horizontal (Price)' },
+  { id: 'trendline', icon: '╱', labelAr: 'قطعة بين نقطتين', labelEn: 'Segment' },
+  { id: 'ray', icon: '∞', labelAr: 'خط ممتد الاتجاهين', labelEn: 'Infinite Line' },
   { id: 'vline', icon: '│', labelAr: 'خط رأسي (زمن)', labelEn: 'Vertical (Time)' },
+  { id: 'hline', icon: '—', labelAr: 'خط أفقي (سعر)', labelEn: 'Horizontal (Price)' },
   { id: 'measure', icon: '↔', labelAr: 'قياس المسافة', labelEn: 'Measure' },
   { id: 'fib-retrace', icon: '▤', labelAr: 'تصحيح فيبوناتشي', labelEn: 'Fib Retracement' },
   { id: 'fib-extension', icon: '▥', labelAr: 'امتداد فيبوناتشي', labelEn: 'Fib Extension' },
   { id: 'gann-fan', icon: '◢', labelAr: 'مروحة جان', labelEn: 'Gann Fan' },
   { id: 'gann-sq9', icon: '▦', labelAr: 'مربع التسعة', labelEn: 'Square of 9' },
-  { id: 'harmonic', icon: '🌀', labelAr: 'نماذج هارمونيك', labelEn: 'Harmonic Patterns' },
-  { id: 'elliott', icon: '🌊', labelAr: 'موجات إليوت', labelEn: 'Elliott Waves' },
+  { id: 'harmonic', icon: '🌀', labelAr: 'هارمونك يدوي XABCD', labelEn: 'Manual Harmonic' },
+  { id: 'elliott', icon: '🌊', labelAr: 'موجي يدوي إليوت', labelEn: 'Manual Elliott Wave' },
 ];
 
 interface Props {
