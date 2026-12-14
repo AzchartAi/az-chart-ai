@@ -63,8 +63,10 @@ function mapSetup(setup: SchoolSetup, school: string, symbol: string, frame: str
   const long = setup.direction === 'long';
   const entry = setup.entry;
   const pad = Math.max(setup.risk * 0.08, entry * 0.0005);
-  const measured = Number.isFinite(probabilityOverride) ? Number(probabilityOverride) : 0;
-  const probability = Math.max(1, Math.min(99, Math.round(measured || setup.confidence || 50)));
+  const measured = Number.isFinite(probabilityOverride) ? Number(probabilityOverride) : NaN;
+  // Never turn a legitimate 0% measured rate into a fabricated 50%.
+  const base = Number.isFinite(measured) ? measured : (Number.isFinite(setup.confidence) ? setup.confidence : 50);
+  const probability = Math.max(1, Math.min(99, Math.round(base)));
   const tier: AiSetup['tier'] = probability >= 90 ? 'ULTRA' : probability >= 80 ? 'HIGH' : 'VALIDATED';
   const schoolId = school === 'harmonics' ? 'harmonic' : school;
   const entryDate = stamp(setup.anchorTime);
@@ -186,8 +188,13 @@ async function buildArchive(symbolKey: string, frame: string, school: string): P
     if (setup.rMultiple > 0) row.wins += 1;
     counts.set(key, row);
   }
-  counts.forEach((row, key) => { if (row.total >= 3) rates.set(key, Math.round((row.wins / row.total) * 100)); });
-  const merged = raw.map((setup) => mapSetup(setup, setup.school || school, symbolKey, frame, rates.get(setup.school || school)));
+  counts.forEach((row, key) => { if (row.total > 0) rates.set(key, Math.round((row.wins / row.total) * 100)); });
+  const globalWins = raw.filter((setup) => setup.rMultiple > 0).length;
+  const globalRate = raw.length ? Math.round((globalWins / raw.length) * 100) : 50;
+  const merged = raw.map((setup) => {
+    const key = setup.school || school;
+    return mapSetup(setup, key, symbolKey, frame, rates.get(key) ?? globalRate);
+  });
   merged.sort((a, b) => String(a.time).localeCompare(String(b.time)));
   const setups = downsample(merged, MAX_CARDS);
 
