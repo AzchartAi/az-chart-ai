@@ -600,27 +600,10 @@ export default function GannamoChart({
   const inspectAt = useCallback((x: number, y: number) => {
     const candle = candleRef.current;
     if (!candle) return;
-    // Snap the touch onto the nearest candle so the hit marker never lands
-    // in empty space: above/below candles, or beyond the last candle's
-    // time at the right edge.
-    try {
-      const ts = chartRef.current?.timeScale();
-      if (ts) {
-        const logical = ts.coordinateToLogical(x);
-        if (Number.isFinite(logical)) {
-          const idx = Math.max(0, Math.min(bars.length - 1, Math.round(logical)));
-          const bar = bars[idx];
-          if (bar) {
-            const sx = ts.timeToCoordinate(chartTime(bar, frame));
-            const sy = candle.priceToCoordinate(bar.c);
-            if (Number.isFinite(sx) && Number.isFinite(sy) && (Math.abs(sx - x) > 2 || Math.abs(sy - y) > 2)) {
-              x = sx;
-              y = sy;
-            }
-          }
-        }
-      }
-    } catch { /* keep the touch point */ }
+    // Hit-tests (badges / price lines / levels) run at the exact touch point.
+    // Only the generic candle fallback snaps onto the nearest candle, so the
+    // marker never floats in empty space above/below candles or beyond the
+    // last candle's time at the right edge.
     let badgeHit: { x: number; y: number; text: string; info?: BadgeItem['info'] } | null = null;
     let badgeDistance = Infinity;
     for (const b of placedBadgesRef.current) {
@@ -741,6 +724,17 @@ export default function GannamoChart({
           const idx = Math.max(0, Math.min(bars.length - 1, Math.round(logical)));
           const bar = bars[idx];
           if (bar && Number.isFinite(bar.c)) {
+            // Snap the marker onto this candle (nearest to the touch, clamped
+            // to the available range) so empty-space / future taps still land
+            // on a real candle body instead of floating off-chart.
+            let sx = x; let sy = y;
+            try {
+              const tsSnap = chartRef.current?.timeScale();
+              const cx = tsSnap?.timeToCoordinate(chartTime(bar, frame));
+              const cy = candle.priceToCoordinate(bar.c);
+              if (cx != null && Number.isFinite(cx)) sx = cx;
+              if (cy != null && Number.isFinite(cy)) sy = cy;
+            } catch { /* keep the touch point */ }
             const chg = bar.o ? ((bar.c - bar.o) / bar.o) * 100 : 0;
             let nearestTxt = '';
             let bestLine: (typeof aspectLines)[number] | null = null;
@@ -748,7 +742,7 @@ export default function GannamoChart({
             for (const line of aspectLines) {
               const ly = candle.priceToCoordinate(line.price);
               if (ly == null) continue;
-              const d = Math.abs(ly - y);
+              const d = Math.abs(ly - sy);
               if (d < bestDist) { bestDist = d; bestLine = line; }
             }
             if (bestLine) {
@@ -765,7 +759,7 @@ export default function GannamoChart({
                 detail: `O $${fmt(bar.o, unit)} H $${fmt(bar.h, unit)} L $${fmt(bar.l, unit)} C $${fmt(bar.c, unit)} (${chg >= 0 ? '+' : ''}${chg.toFixed(2)}%) · Vol ${fmt(bar.v, unit)}${nearestTxt}`,
               },
               distance: 0,
-              anchor: { x, y },
+              anchor: { x: sx, y: sy },
             });
             return;
           }
