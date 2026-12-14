@@ -56,12 +56,13 @@ async function json<T>(url: string): Promise<T> {
   return res.json() as Promise<T>;
 }
 
-export async function fetchBinanceKlines(symbolCode: string, interval: string, limit = 1000, endTime?: number): Promise<Bar[]> {
+export async function fetchBinanceKlines(symbolCode: string, interval: string, limit = 1000, endTime?: number, startTime?: number): Promise<Bar[]> {
   let lastError: unknown = new Error('No Binance kline endpoint available');
   const endTimeQuery = typeof endTime === 'number' && Number.isFinite(endTime) ? `&endTime=${Math.floor(endTime)}` : '';
+  const startTimeQuery = typeof startTime === 'number' && Number.isFinite(startTime) && startTime >= 0 ? `&startTime=${Math.floor(startTime)}` : '';
   for (const endpoint of BINANCE_KLINE_ENDPOINTS) {
     try {
-      const query = `symbol=${encodeURIComponent(symbolCode)}&interval=${encodeURIComponent(interval)}&limit=${limit}${endTimeQuery}`;
+      const query = `symbol=${encodeURIComponent(symbolCode)}&interval=${encodeURIComponent(interval)}&limit=${limit}${startTimeQuery}${endTimeQuery}`;
       const res = await fetch(`${endpoint}?${query}`, { cache: 'no-store' });
       if (!res.ok) throw new Error(`${res.status} ${endpoint}`);
       const rows: unknown = await res.json();

@@ -209,6 +209,8 @@ export default function GannamoChart({
   const autoAnchorMountedRef = useRef(false);
   const autoAnchorRef = useRef({ kind: autoAnchorKind, onAddSq9Pivot, onAddFanPivot });
   const clickInspectorRef = useRef<((x: number, y: number) => void) | null>(null);
+  const drawingClickRef = useRef<((param: any) => boolean) | null>(null);
+  const drawingsHydratingRef = useRef(false);
   const pickersRef = useRef({ gannPicker, pivotPicker, manual: gannCfg.pivotMode === 'manual' });
   const replayRef = useRef<{ enabled: boolean; index: number | null }>({ enabled: orderFlow.replay.enabled, index: null });
   const sweepAlertRef = useRef<number | null>(null);
@@ -232,13 +234,48 @@ export default function GannamoChart({
   const [userDrawings, setUserDrawings] = useState<UserDrawing[]>([]);
   const pendingRef = useRef<{ tool: string; points: UserDrawing['points'] } | null>(null);
   const drawingArmedAtRef = useRef(0);
+  const drawingStoreKey = `az-drawings-v1:${symbol}:${frame}`;
+  const persistDrawings = (next: UserDrawing[]) => {
+    try { window.localStorage.setItem(drawingStoreKey, JSON.stringify(next)); } catch { /* quota */ }
+  };
   const [showPastHits, setShowPastHits] = useState(true);
   // Single targets switch: past achieved + future targets together (owner).
   const showFutureTargets = showPastHits;
   useEffect(() => { requestAnimationFrame(() => drawRef.current()); }, [showPastHits]);
   useEffect(() => { drawingArmedAtRef.current = Date.now(); }, [drawingTool]);
-  useEffect(() => { if (drawingsClearToken) { setUserDrawings([]); pendingRef.current = null; } }, [drawingsClearToken]);
-  useEffect(() => { if (drawingsHiddenToken) setUserDrawings((prev) => prev.map((d) => ({ ...d, hidden: true }))); }, [drawingsHiddenToken]);
+  // Restore this symbol/frame's manual drawings on load (owner: refresh must keep them).
+  useEffect(() => {
+    drawingsHydratingRef.current = true;
+    let restored: UserDrawing[] = [];
+    try {
+      const raw = window.localStorage.getItem(drawingStoreKey);
+      const parsed = raw ? JSON.parse(raw) : null;
+      if (Array.isArray(parsed)) {
+        restored = parsed.filter((d: any) => d && typeof d.id === 'string' && Array.isArray(d.points) && d.points.length)
+          .map((d: any) => ({
+            id: String(d.id),
+            tool: String(d.tool || 'trendline'),
+            points: d.points.filter((pt: any) => pt && Number.isFinite(Number(pt.price)))
+              .map((pt: any) => ({ index: Number(pt.index) || 0, price: Number(pt.price), time: Number(pt.time) || 0 })),
+            hidden: false,
+          }))
+          .filter((d: UserDrawing) => d.points.length);
+      }
+    } catch { restored = []; }
+    pendingRef.current = null;
+    setUserDrawings(restored);
+  }, [drawingStoreKey]);
+  useEffect(() => { drawingsHydratingRef.current = false; }, [userDrawings]);
+  useEffect(() => { if (drawingsClearToken) { setUserDrawings([]); pendingRef.current = null; persistDrawings([]); } }, [drawingsClearToken]);
+  useEffect(() => {
+    if (drawingsHiddenToken) {
+      setUserDrawings((prev) => {
+        const next = prev.map((d) => ({ ...d, hidden: true }));
+        persistDrawings(next);
+        return next;
+      });
+    }
+  }, [drawingsHiddenToken]);
   useEffect(() => { requestAnimationFrame(() => drawRef.current()); }, [userDrawings]);
   const [demoDrafts, setDemoDrafts] = useState<Record<string, { sl?: number; tp1?: number }>>({});
   const demoDraftsRef = useRef(demoDrafts);
@@ -867,11 +904,11 @@ export default function GannamoChart({
           setReplayPlaying(false);
           return;
         }
+        if (!disposed && drawingClickRef.current?.(param)) return;
         if (!disposed && !pickersRef.current.gannPicker && !pickersRef.current.pivotPicker && !pickersRef.current.manual) {
           const pt = param?.point;
           if (pt && Number.isFinite(pt.x) && Number.isFinite(pt.y)) clickInspectorRef.current?.(pt.x, pt.y);
         }
-        // (Drawing placement is handled by the canvas click handler.)
       });
       observer = new ResizeObserver(() => drawRef.current());
       observer.observe(boxRef.current);
@@ -2664,10 +2701,14 @@ export default function GannamoChart({
       const xOf2 = (i: number) => {
         try { return ts.timeToCoordinate(chartTime(bars[i], frame)); } catch { return null; }
       };
+      const xOfTime = (t: number) => {
+        if (!Number.isFinite(t) || t <= 0) return null;
+        try { return ts.timeToCoordinate(t as UTCTimestamp); } catch { return null; }
+      };
       const yOf2 = (p2: number) => { try { return candleRef.current.priceToCoordinate(p2); } catch { return null; } };
       const drawUser = (d: UserDrawing) => {
         if (d.hidden || !d.points.length) return;
-        const pts = d.points.map((pt) => ({ x: xOf2(pt.index), y: yOf2(pt.price) })).filter((q) => q.x != null && q.y != null) as Array<{ x: number; y: number }>;
+        const pts = d.points.map((pt) => ({ x: xOfTime(pt.time) ?? xOf2(pt.index), y: yOf2(pt.price) })).filter((q) => q.x != null && q.y != null) as Array<{ x: number; y: number }>;
         if (!pts.length) return;
         ctx.save();
         ctx.lineWidth = 1.6;
@@ -2742,63 +2783,68 @@ export default function GannamoChart({
     root?.setAttribute('data-unicorn-count', String(institutionalCounts.unicorn));
 
     ctx.restore();
-  }, [bars, frame, mode, cfg, smcCfg, gannCfg, layers, ephemeris, aspectLines, smc, pivot, fanRays, renderSq9Pivots, unit, visibleRange, olderLoads, macd, gannCfg.showMacd, inspector, orderFlow, profiles, deltaData, sweeps, replayIndex, flowAlert, displayBars, elliott, harmonics, liquidityData, mergedSetups, advanced, market, autoScan, schoolPlan, schoolTargetExtras, institutionalCounts, target, laserToken, simpleMode, ladder, ladderAnchors, levelFocus, showPastHits, demoPositions, drawLiquidity, rsiSeries, liveForming]);
+  }, [bars, frame, mode, cfg, smcCfg, gannCfg, layers, ephemeris, aspectLines, smc, pivot, fanRays, renderSq9Pivots, unit, visibleRange, olderLoads, macd, gannCfg.showMacd, inspector, orderFlow, profiles, deltaData, sweeps, replayIndex, flowAlert, displayBars, elliott, harmonics, liquidityData, mergedSetups, advanced, market, autoScan, schoolPlan, schoolTargetExtras, institutionalCounts, target, laserToken, simpleMode, ladder, ladderAnchors, levelFocus, showPastHits, demoPositions, drawLiquidity, rsiSeries, liveForming, userDrawings]);
 
   drawRef.current = draw;
   useEffect(() => { if (ready) requestAnimationFrame(draw); }, [draw, ready]);
 
-  const handleCanvasClick = (event: React.MouseEvent<HTMLCanvasElement>) => {
-    // Professional drawing placement (before picker routing).
-    if (drawingTool && chartRef.current && candleRef.current && bars.length) {
-      // Ignore the synthetic click that closes the tools drawer right after
-      // picking a tool (same gesture) — only real subsequent clicks place.
-      if (Date.now() - drawingArmedAtRef.current < 350) return;
-      const kind = drawingTool;
-      if (kind === 'harmonic' || kind === 'elliott') {
-        // Layer shortcut via the inspector path: just highlight via status.
-        onStatus?.(kind === 'harmonic' ? '🌀 طبقة الهارمونيك مفعّلة' : '🌊 طبقة إليوت مفعّلة');
-        return;
-      }
-      if (kind === 'gann-fan' || kind === 'gann-sq9') {
-        // Hand off to the existing pivot pickers (owner-approved reuse).
-        window.dispatchEvent(new CustomEvent('az:start-gann-pick', { detail: { kind: kind === 'gann-fan' ? 'fan' : 'sq9' } }));
-        return;
-      }
-      const rect = event.currentTarget.getBoundingClientRect();
-      const x = event.clientX - rect.left;
-      const y = event.clientY - rect.top;
-      const logical = chartRef.current.timeScale().coordinateToLogical(x);
-      const rawPrice = candleRef.current.coordinateToPrice(y);
-      if (logical == null || rawPrice == null || !Number.isFinite(rawPrice)) return;
-      const index = Math.max(0, Math.min(bars.length - 1, Math.round(logical)));
-      const bar = bars[index];
-      let price = rawPrice;
-      if (drawingMagnet && bar) {
-        const topY = candleRef.current.priceToCoordinate(bar.h);
-        const botY = candleRef.current.priceToCoordinate(bar.l);
-        const dTop = topY == null ? Infinity : Math.abs(y - topY);
-        const dBot = botY == null ? Infinity : Math.abs(y - botY);
-        price = dTop <= dBot ? bar.h : bar.l;
-      }
-      const point = { index, price, time: bar?.t ? (typeof bar.t === 'number' ? bar.t : Date.parse(String(bar.t)) / 1000) : 0 };
-      const twoClick = kind === 'trendline' || kind === 'ray' || kind === 'measure' || kind === 'fib-retrace' || kind === 'fib-extension';
-      if (!twoClick) {
-        setUserDrawings((prev) => [...prev, { id: `u${Date.now()}-${prev.length}`, tool: kind, points: [point] }]);
-        onDrawingPlaced?.();
-        return;
-      }
-      const pend = pendingRef.current;
-      if (!pend || pend.tool !== kind) {
-        pendingRef.current = { tool: kind, points: [point] };
-        requestAnimationFrame(() => drawRef.current());
-        return;
-      }
-      setUserDrawings((prev) => [...prev, { id: `u${Date.now()}-${prev.length}`, tool: kind, points: [...pend.points, point] }]);
-      pendingRef.current = null;
-      onStatus?.(kind.startsWith('fib') ? '📐 تم رسم فيبوناتشي' : '📏 تم رسم الخط');
-      onDrawingPlaced?.();
-      return;
+  // Manual drawing placement through the chart's own click event. Using
+  // subscribeClick (not an overlay) means panning never drops a point.
+  const placeDrawingFromChart = (param: any): boolean => {
+    if (!drawingTool) return false;
+    const kind = drawingTool;
+    if (kind === 'harmonic' || kind === 'elliott' || kind === 'gann-fan' || kind === 'gann-sq9') return true;
+    if (!chartRef.current || !candleRef.current || !bars.length) return true;
+    const pt = param?.point;
+    if (!pt || !Number.isFinite(pt.x) || !Number.isFinite(pt.y)) return true;
+    const logical = Number.isFinite(param?.logical) ? param.logical : chartRef.current.timeScale().coordinateToLogical(pt.x);
+    if (logical == null) return true;
+    const index = Math.max(0, Math.min(bars.length - 1, Math.round(logical)));
+    const bar = bars[index];
+    const price = candleRef.current.coordinateToPrice(pt.y);
+    if (!bar || price == null) return true;
+    let snapped = price;
+    if (drawingMagnet) {
+      const hi = candleRef.current.priceToCoordinate(bar.h);
+      const lo = candleRef.current.priceToCoordinate(bar.l);
+      const dHi = hi == null ? Infinity : Math.abs(pt.y - hi);
+      const dLo = lo == null ? Infinity : Math.abs(pt.y - lo);
+      if (Math.min(dHi, dLo) < 10) snapped = dHi <= dLo ? bar.h : bar.l;
     }
+    const time = Number(bar.ts) || (typeof bar.t === 'number' ? bar.t : Date.parse(String(bar.t)) / 1000) || 0;
+    const point = { index, price: snapped, time };
+    const twoClick = kind === 'trendline' || kind === 'ray' || kind === 'measure' || kind === 'fib-retrace' || kind === 'fib-extension';
+    if (!twoClick) {
+      setUserDrawings((prev) => {
+        const next = [...prev, { id: `u${Date.now()}-${prev.length}`, tool: kind, points: [point] }];
+        persistDrawings(next);
+        return next;
+      });
+      onDrawingPlaced?.();
+      return true;
+    }
+    const pend = pendingRef.current;
+    if (!pend || pend.tool !== kind) {
+      pendingRef.current = { tool: kind, points: [point] };
+      requestAnimationFrame(() => drawRef.current());
+      return true;
+    }
+    setUserDrawings((prev) => {
+      const next = [...prev, { id: `u${Date.now()}-${prev.length}`, tool: kind, points: [...pend.points, point] }];
+      persistDrawings(next);
+      return next;
+    });
+    pendingRef.current = null;
+    onStatus?.(kind.startsWith('fib') ? '📐 تم رسم فيبوناتشي' : '📏 تم رسم الخط');
+    onDrawingPlaced?.();
+    return true;
+  };
+  drawingClickRef.current = placeDrawingFromChart;
+
+  const handleCanvasClick = (event: React.MouseEvent<HTMLCanvasElement>) => {
+    // Drawing placement is routed through the chart click event so panning
+    // never drops a point; the overlay must not add a pivot on the same tap.
+    if (drawingTool) return;
     const picking = gannPicker === 'sq9' || gannPicker === 'fan';
     if (!picking && !pivotPicker && gannCfg.pivotMode !== 'manual') {
       const r0 = event.currentTarget.getBoundingClientRect();
@@ -2820,11 +2866,11 @@ export default function GannamoChart({
       const lowY = candleRef.current.priceToCoordinate(bar.l);
       const highDist = highY == null ? Infinity : Math.abs(y - highY);
       const lowDist = lowY == null ? Infinity : Math.abs(y - lowY);
-      // A click nearer the high snaps to a ▼ (LOW) pivot; nearer the low snaps to a ▲ (HIGH) pivot.
+      // A click nearer the high snaps to a low pivot; nearer the low snaps to a high pivot.
       const snappedPrice = highDist <= lowDist ? bar.h : bar.l;
       const pivotData: ManualPivot = { index, time: bar.t, ts: bar.ts, price: snappedPrice };
-      if (gannPicker === 'sq9') onAddSq9Pivot(pivotData);
-      else onAddFanPivot(pivotData);
+      if (gannPicker === 'sq9') onAddSq9Pivot(pivotData, true);
+      else onAddFanPivot(pivotData, true);
       return;
     }
     onManualPivot({ index, time: bar.t, ts: bar.ts, price });
@@ -2944,7 +2990,7 @@ export default function GannamoChart({
       <canvas
         ref={canvasRef}
         onClick={handleCanvasClick}
-        className={`absolute inset-0 z-10 ${pivotPicker || gannPicker || gannCfg.pivotMode === 'manual' || drawingTool ? 'cursor-crosshair pointer-events-auto' : 'pointer-events-none'}`}
+        className={`absolute inset-0 z-10 ${!drawingTool && (pivotPicker || gannPicker || gannCfg.pivotMode === 'manual') ? 'cursor-crosshair pointer-events-auto' : 'pointer-events-none'}`}
       />
       {demoPositions.map((pos) => {
         if (!ready || !candleRef.current) return null;
@@ -3261,15 +3307,34 @@ export default function GannamoChart({
           </button>
         </div>
       )}
-      <div data-chart-status-line="true" className="pointer-events-none absolute -bottom-7 left-2 z-20 whitespace-nowrap rounded-md border border-line bg-[rgba(11,15,26,.55)] px-2 py-0.5 text-[9px] text-slate-400" translate="no" dir="ltr">
+      <div data-chart-status-line="true" className="pointer-events-none absolute bottom-7 left-2 z-20 max-w-[calc(100%-130px)] truncate rounded-md border border-line bg-[rgba(11,15,26,.55)] px-2 py-0.5 text-[9px] text-slate-400" translate="no" dir="ltr">
         {status}
       </div>
+      {(() => {
+        // Continue the chart's date row through the price-scale corner so the
+        // axis reaches the right edge (owner request, image 2).
+        if (!displayBars.length) return null;
+        const idx = Math.max(0, Math.min(displayBars.length - 1, Math.round(visibleRange?.to ?? displayBars.length - 1)));
+        const ts = Number(displayBars[idx]?.ts) * 1000;
+        if (!Number.isFinite(ts) || ts <= 0) return null;
+        const date = new Date(ts).toISOString().slice(0, 10);
+        return (
+          <div
+            data-chart-date-corner="true"
+            className="pointer-events-none absolute bottom-0 right-0 z-20 flex h-7 w-[70px] items-center justify-center border-l border-t border-[#202a4a] bg-[#070a16] text-[9px] font-bold text-slate-400"
+            translate="no"
+            dir="ltr"
+          >
+            {date}
+          </div>
+        );
+      })()}
       <div
         className="pointer-events-auto absolute right-[76px] z-30 flex flex-col gap-1"
         style={{
           bottom: gannCfg.showMacd || gannCfg.showRsi
-            ? (gannCfg.showMacd && gannCfg.showRsi ? 'calc(max(128px, 34%) + 8px)' : 'calc(max(64px, 17%) + 8px)')
-            : '8px',
+            ? (gannCfg.showMacd && gannCfg.showRsi ? 'calc(max(128px, 34%) + 36px)' : 'calc(max(64px, 17%) + 36px)')
+            : '36px',
         }}
         data-chart-toolbar="true"
       >
@@ -3321,18 +3386,6 @@ export default function GannamoChart({
         >
           <span className={`text-[13px] leading-none ${showPastHits ? '' : 'opacity-40 grayscale'}`} translate="no">🎯</span>
           <span>{showPastHits ? 'أهداف' : 'مخفية'}</span>
-        </button>
-        <button
-          type="button"
-          data-chart-drawings-toggle="true"
-          aria-pressed={Boolean(drawingTool) || drawingsPanelOpen}
-          aria-label="Drawings"
-          title="رسومات الشارت"
-          onClick={() => window.dispatchEvent(new CustomEvent('az:toggle-drawings'))}
-          className="flex h-9 min-h-9 w-9 min-w-9 flex-col items-center justify-center gap-0.5 rounded-lg border border-line bg-[rgba(11,15,26,.55)] px-0.5 py-1 text-[7px] font-bold leading-none text-slate-300 hover:border-gold"
-        >
-          <span className={`text-[13px] leading-none ${drawingTool ? 'text-gold' : 'text-slate-300'}`} translate="no">✏️</span>
-          <span>رسم</span>
         </button>
       </div>
       {!bars.length && <div className="absolute inset-0 z-30 grid place-items-center text-xs text-slate-500">{t('chart.loading')}</div>}

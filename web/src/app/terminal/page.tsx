@@ -34,7 +34,8 @@ import { runAutoScan, scanInstitutional, type AutoScanResult } from '@/lib/autoS
 import { signInDemo, signOut, useAuth, type AuthMode, type AuthUser } from '@/lib/auth';
 import { CONTROL_GLYPHS, CONTROL_LABELS, CONTROL_SETTINGS, type ControlId, type SettingsModal } from '@/lib/controls';
 import type { DailyMap, MarketMeta, MetaMap } from '@/lib/data';
-import { isBinanceLiveSymbol, loadDaily, loadMeta, loadPlanets } from '@/lib/data';
+import { loadHistoryArchive, type HistoryArchive } from '@/lib/historyArchive';
+import { canUseRest, isBinanceLiveSymbol, loadDaily, loadMeta, loadPlanets } from '@/lib/data';
 import { DEFAULT_ELLIOTT, migrateElliottConfig } from '@/lib/elliott';
 import { DEFAULT_GPL, effectiveUnit, migrateGplConfig, pairKey, PLANETS, TEMPLATES, type Ephemeris, type GplConfig, type PlanetName } from '@/lib/gann';
 import { DEFAULT_GANN, migrateGannConfig, type GannConfig, type ManualPivot, type Sq9Mark } from '@/lib/gannTools';
@@ -153,10 +154,25 @@ function readStored<T>(key: string, fallback: T): T {
   }
 }
 
+function readInitialView(): { symbol: string; frame: string } {
+  if (typeof window === 'undefined') return { symbol: 'btc', frame: '4h' };
+  try {
+    const stored = JSON.parse(window.localStorage.getItem('az-view-v1') || '{}') as { symbol?: string; frame?: string };
+    const params = new URLSearchParams(window.location.search);
+    const symbol = params.get('symbol') || stored.symbol || 'btc';
+    const frame = params.get('frame') || stored.frame || '4h';
+    return { symbol, frame };
+  } catch {
+    return { symbol: 'btc', frame: '4h' };
+  }
+}
+
 export default function Page() {
   const [meta, setMeta] = useState<MetaMap>({});
   const [daily, setDaily] = useState<DailyMap>({});
   const [ephemeris, setEphemeris] = useState<Ephemeris>({});
+  // SSR/hydration renders the defaults; the stored view is applied after mount
+  // so a refresh keeps its symbol/frame without a hydration mismatch.
   const [symbol, setSymbol] = useState('btc');
   const [frame, setFrame] = useState('4h');
   const [mode] = useState('ghannamo');
@@ -200,7 +216,7 @@ export default function Page() {
     });
   }, []);
   const [activeTab, setActiveTab] = useState<Tab>('chart');
-  const [dockTab, setDockTab] = useState<'trade' | 'strategies' | 'analysis' | 'lists' | 'none'>('none');
+  const [dockTab, setDockTab] = useState<'strategies' | 'analysis' | 'lists' | 'none'>('none');
   const dockRef = useRef<HTMLDivElement | null>(null);
   const [focus, setFocus] = useState<{ modal: SettingsModal; section: string; seq: number } | null>(null);
   const [insight, setInsight] = useState('—');
@@ -234,6 +250,12 @@ export default function Page() {
   const dict = useMemo(() => (lang === 'ar' ? ar : en) as Record<string, string>, [lang]);
   const t = useCallback((key: string) => dict[key] ?? key, [dict]);
   const onAiUpdate = useCallback((update: AiChartUpdate) => setAiData(update), []);
+
+  useEffect(() => {
+    const view = readInitialView();
+    setSymbol((current) => (view.symbol && view.symbol !== current ? view.symbol : current));
+    setFrame((current) => (view.frame && view.frame !== current ? view.frame : current));
+  }, []);
 
   useEffect(() => {
     Promise.all([loadMeta(), loadDaily(), loadPlanets()])
@@ -312,6 +334,18 @@ export default function Page() {
   }, [cfg, smcCfg, gannCfg, advanced, institutional, orderFlow, lang, toolbar]);
 
   useEffect(() => { setManualPivot(null); setPivotPicker(false); setGannPicker(null); }, [symbol, frame]);
+
+  // Persist the exact symbol/frame (owner: refresh used to snap back to 4h)
+  // and mirror it into the URL so reloads/deep links restore the same view.
+  useEffect(() => {
+    try { window.localStorage.setItem('az-view-v1', JSON.stringify({ symbol, frame })); } catch { /* quota */ }
+    try {
+      const url = new URL(window.location.href);
+      url.searchParams.set('symbol', symbol);
+      url.searchParams.set('frame', frame);
+      window.history.replaceState(null, '', url);
+    } catch { /* ignore */ }
+  }, [symbol, frame]);
 
   const currentMeta: MarketMeta | undefined = meta[symbol];
   const livePrice = lastPrice > 0 ? lastPrice : currentMeta?.last || 0;
@@ -430,12 +464,31 @@ export default function Page() {
     const id = window.setInterval(run, 5 * 60 * 1000);
     return () => { cancelled = true; window.clearInterval(id); };
   }, [symbol, advanced.ai.frames, advanced.ai.minProbability]);
+  // Past tab: point-in-time archive from the symbol's first candle to the last
+  // closed bar (Binance pagination), built only while the analyzer is open.
+  const [historyArchive, setHistoryArchive] = useState<HistoryArchive | null>(null);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const archiveSchool = selectedSchools.includes('omni') || !selectedSchools.length ? 'omni' : selectedSchools[0];
+  useEffect(() => {
+    if (!aiOpen) return;
+    if (!canUseRest(symbol)) { setHistoryArchive(null); return; }
+    let cancelled = false;
+    setHistoryLoading(true);
+    setHistoryArchive(null);
+    void loadHistoryArchive(symbol, frame, archiveSchool)
+      .then((data) => { if (!cancelled) setHistoryArchive(data); })
+      .catch(() => { if (!cancelled) setHistoryArchive(null); })
+      .finally(() => { if (!cancelled) setHistoryLoading(false); });
+    return () => { cancelled = true; };
+  }, [aiOpen, symbol, frame, archiveSchool]);
+
   const mergedSetups = useMemo(
     () => mergeAiSetups(
-      [...liveAnalyzerSetups, ...aiData.setups.filter((s2) => s2.range === 'historical')],
+      [...liveAnalyzerSetups, ...(historyArchive?.setups ?? []), ...aiData.setups.filter((s2) => s2.range === 'historical')],
       fusionSetups.filter((s2) => s2.range === 'historical'),
+      500,
     ),
-    [aiData.setups, fusionSetups, liveAnalyzerSetups],
+    [aiData.setups, fusionSetups, liveAnalyzerSetups, historyArchive],
   );
   const institutionalHits = useMemo(
     () => scanInstitutional(market, institutional),
@@ -651,6 +704,12 @@ export default function Page() {
     }
     setLayers((current) => ({ ...current, [layer]: !current[layer] }));
   }, [layers, activateOwnerForLayer]);
+
+  // Drawing tools toggle their layer directly; they must never flip schools
+  // or pop the Gann/settings cards (owner requirement).
+  const toggleLayerDirect = useCallback((layer: keyof StrategyLayers) => {
+    setLayers((current) => ({ ...current, [layer]: !current[layer] }));
+  }, []);
 
   const beginGannPicker = useCallback((kind: 'sq9' | 'fan') => {
     setGannPicker(kind);
@@ -1194,13 +1253,6 @@ export default function Page() {
       : (lang === 'en' ? 'All schools shown' : 'تم إظهار كل المدارس'));
     setActiveTab('chart');
   }, [selectedSchools, applySchoolUnion, lang]);
-  const toggleFusionSheet = useCallback(() => {
-    if (dockTab === 'trade') { setDockTab('none'); return; }
-    if (!selectedSchools.includes('omni')) applyAllSchools();
-    setDockTab('trade');
-    setActiveTab('chart');
-  }, [dockTab, selectedSchools, applyAllSchools]);
-
   const onJumpSchoolSetup = useCallback((setup: SchoolSetup) => {
     const price = setup.entry > 0 ? setup.entry : (livePrice || currentMeta?.last || 1);
     targetSeqRef.current += 1;
@@ -1467,12 +1519,14 @@ export default function Page() {
                 onToggleFuture={(school) => toggleSchoolTarget(school)}
                 t={t}
              />
-              <div className="no-scrollbar flex gap-1.5 overflow-x-auto px-1 pb-1.5 md:hidden" data-quick-tools="true" dir="ltr">
+              <div className="no-scrollbar flex gap-1 overflow-x-auto px-1 pb-1.5" data-quick-tools="true" dir="ltr">
                 {([
-                  // Sniper lives only in the VOL atom (first row); no duplicate here.
                   ['ai', '🧠', t('tool.ai'), Boolean(toolsActive.ai), () => openAi()],
-                  ['autoscan', '🔍', lang === 'en' ? 'Auto-Scan' : 'الماسح الذكي', Boolean(autoScan), () => runAutoScanPro()],
-                  // Indicators + Fullscreen moved beside the CLOSE countdown on the chart (data-chart-top-actions).
+                  ['autoscan', '🔍', lang === 'en' ? 'Scan' : 'الماسح', Boolean(autoScan), () => runAutoScanPro()],
+                  ['fullscreen', '⛶', lang === 'en' ? 'Full' : 'ملء', false, () => fullScreen()],
+                  ['indicators', '∿', lang === 'en' ? 'Ind.' : 'مؤشرات', Boolean(gannCfg.showMacd || gannCfg.showRsi), () => toggleControl('indicators')],
+                  ['sniper', '🎯', t('tool.sniper'), Boolean(orderFlow.sniper), () => toggleControl('sniper')],
+                  ['drawings', '✏️', lang === 'en' ? 'Draw' : 'رسم', Boolean(drawingTool) || drawingPanelOpen, () => setDrawingPanelOpen((v) => !v)],
                 ] as const).map(([id, glyph, label, pressed, onClick]) => (
                   <button
                     key={id}
@@ -1480,11 +1534,10 @@ export default function Page() {
                     data-quick-tool={id}
                     aria-pressed={pressed}
                     onClick={onClick}
-                    className={`flex min-h-9 shrink-0 items-center gap-1 rounded-lg border px-2.5 text-[10px] font-bold ${pressed ? 'border-gold bg-gold/15 text-gold' : 'border-line bg-panel text-slate-300'}`}
+                    className={`flex min-h-9 min-w-0 flex-1 flex-col items-center justify-center gap-0 rounded-lg border px-1 py-0.5 text-[9px] font-bold leading-none md:flex-none md:px-2.5 ${pressed ? 'border-gold bg-gold/15 text-gold' : 'border-line bg-panel text-slate-300'}`}
                   >
-                    <span translate="no">{glyph}</span>
-                    <span>{label}</span>
-                    {pressed && <span className="text-[8px]" aria-hidden="true">●</span>}
+                    <span translate="no" className="text-[13px]">{glyph}</span>
+                    <span className="max-w-full truncate">{label}</span>
                   </button>
                 ))}
               </div>
@@ -1532,13 +1585,8 @@ export default function Page() {
                     drawingTool={drawingTool} drawingMagnet={drawingMagnet}
                     drawingsHiddenToken={drawingsHiddenToken} drawingsClearToken={drawingsClearToken}
                     onDrawingPlaced={() => {}}
-                    drawingsPanelOpen={drawingPanelOpen}
                     onNetworkError={setNetworkError} retryKey={retryKey} t={t}
                  />
-                  <div className="flex items-center gap-1" data-chart-top-actions="true">
-                    <button type="button" data-chart-fullscreen="true" aria-label={lang === 'en' ? 'Full screen' : 'ملء الشاشة'} title={lang === 'en' ? 'Full screen' : 'ملء الشاشة'} onClick={() => fullScreen()} className="chart-top-action"><span translate="no">⛶</span><span className="hidden sm:inline">{lang === 'en' ? 'Full' : 'ملء الشاشة'}</span></button>
-                    <button type="button" data-chart-indicators="true" aria-pressed={gannCfg.showMacd || gannCfg.showRsi} aria-label={lang === 'en' ? 'Indicators' : 'المؤشرات'} title={lang === 'en' ? 'Indicators' : 'المؤشرات'} onClick={() => toggleControl('indicators')} className={`chart-top-action ${(gannCfg.showMacd || gannCfg.showRsi) ? 'chart-top-action-on' : ''}`}><span translate="no">∿</span><span className="hidden sm:inline">{lang === 'en' ? 'Indicators' : 'المؤشرات'}</span></button>
-                  </div>
                   <YAxisCountdown frame={frame} />
                 </div>
 
@@ -1582,24 +1630,23 @@ export default function Page() {
                     </button>
                   </div>
                 )}
-                <div className={dockTab === 'trade' ? 'block' : 'hidden md:block'}>
-                  <TradePlanPanel
-                    plans={schoolAudit.members.length ? schoolAudit.members : schoolAudit.plans}
-                    fused={schoolAudit.result}
-                    symbol={symbol}
-                    frame={frame}
-                    lang={lang === 'en' ? 'en' : 'ar'}
-                    livePrice={livePrice}
-                    onJump={onJumpSchoolSetup}
-                 />
-                </div>
-
                 <div className={dockTab === 'strategies' ? 'block' : 'hidden md:block'}>
+                  {/* Merged/combined trades now live inside Strategies (owner: remove the standalone button). */}
+                  <div data-combined-trades="true">
+                    <TradePlanPanel
+                      plans={schoolAudit.members.length ? schoolAudit.members : schoolAudit.plans}
+                      fused={schoolAudit.result}
+                      symbol={symbol}
+                      frame={frame}
+                      lang={lang === 'en' ? 'en' : 'ar'}
+                      livePrice={livePrice}
+                      onJump={onJumpSchoolSetup}
+                   />
+                  </div>
                   <StrategyControls
                     active={activeControls}
                     onToggle={toggleControl}
                     onSettings={openSettingsFromHub}
-                    
                    onAutoDraw={runAi}
                     t={t}
                  />
@@ -1638,7 +1685,7 @@ export default function Page() {
                           key={key}
                           type="button"
                           data-frame-watchlist-symbol={key}
-                          onClick={() => { selectSymbol(key); setDockTab('trade'); }}
+                          onClick={() => { selectSymbol(key); setDockTab('none'); }}
                           className={`min-h-9 rounded-lg border px-2 py-2 text-left ${key === symbol ? 'border-gold bg-gold/10' : 'border-line bg-card'}`}
                         >
                           <div className="text-[11px] font-bold text-slate-100">{m.code}</div>
@@ -1842,12 +1889,9 @@ export default function Page() {
                     ['strategies', '⚙', t('nav.strategies'), 54],
                     ['analysis', '✦', t('nav.analysis'), 126],
                     ['lists', '★', t('nav.watchlists'), 198],
-                    ['fusion', '✦', t('fusion.chip'), 270],
                   ] as const).map(([id, icon, label, angle]) => {
                     const rad = (angle * Math.PI) / 180;
-                    const active = id === 'fusion'
-                      ? dockTab === 'trade' && selectedSchools.includes('omni')
-                      : id === 'trade' ? (dockTab === 'none' || dockTab === 'trade') : id === dockTab;
+                    const active = id === 'trade' ? dockTab === 'none' : id === dockTab;
                     return (
                       <button
                         key={id}
@@ -1864,9 +1908,6 @@ export default function Page() {
                             setDockTab('none');
                             window.scrollTo(0, 0);
                             window.location.assign('/app-next/?from=chart');
-                          }
-                          else if (id === 'fusion') {
-                            toggleFusionSheet();
                           }
                           else if (id === 'trade') {
                             setDockTab('none');
@@ -1892,16 +1933,15 @@ export default function Page() {
                     data-deck-center="true"
                     aria-label={dockTab}
                     onClick={() => {
-                      if (dockTab === 'trade') { setDockTab('none'); return; }
-                      setDockTab('trade');
+                      setDockTab((prev) => (prev === 'strategies' ? 'none' : 'strategies'));
                       setActiveTab('chart');
                       /* floating sheet: no page scroll (chart stays fixed) */
                     }}
                     className="absolute left-1/2 top-1/2 flex h-12 w-12 -translate-x-1/2 -translate-y-1/2 flex-col items-center justify-center rounded-full border border-gold/50 bg-panel/95 text-gold"
                   >
-                    <span aria-hidden="true" className="text-sm leading-none">{dockTab === 'strategies' ? '⚙' : dockTab === 'analysis' ? '✦' : dockTab === 'lists' ? '★' : '▥'}</span>
+                    <span aria-hidden="true" className="text-sm leading-none">{dockTab === 'strategies' || dockTab === 'none' ? '⚙' : dockTab === 'analysis' ? '✦' : '★'}</span>
                     <span className="max-w-[44px] truncate text-[7px] font-bold">
-                      {dockTab === 'strategies' ? t('nav.strategies') : dockTab === 'analysis' ? t('nav.analysis') : dockTab === 'lists' ? t('nav.watchlists') : t('nav.chart')}
+                      {dockTab === 'strategies' || dockTab === 'none' ? t('nav.strategies') : dockTab === 'analysis' ? t('nav.analysis') : t('nav.watchlists')}
                     </span>
                   </button>
                 </div>
@@ -1918,13 +1958,18 @@ export default function Page() {
         active={drawingTool}
         onPick={(tool) => {
           setDrawingTool((prev) => (prev === tool ? null : tool));
-          // Close the drawer so chart clicks reach the canvas (TradingView-style).
-          if (tool !== 'harmonic' && tool !== 'elliott' && tool !== 'gann-fan' && tool !== 'gann-sq9') setDrawingPanelOpen(false);
-          if (tool === 'harmonic') toggleControl('harmonic');
-          if (tool === 'elliott') toggleControl('elliott');
+          setDrawingPanelOpen(false);
+          if (tool === 'harmonic' || tool === 'elliott') {
+            // Layer shortcut only: no school activation, no settings card.
+            toggleLayerDirect(tool);
+            setDrawingTool(null);
+            return;
+          }
           if (tool === 'gann-fan' || tool === 'gann-sq9') {
-            setDrawingPanelOpen(false);
+            // Pivot picker only; placing the pivot must not open the Gann cards.
+            setDrawingTool(null);
             beginGannPicker(tool === 'gann-fan' ? 'fan' : 'sq9');
+            return;
           }
         }}
         magnet={drawingMagnet}
@@ -1974,6 +2019,11 @@ export default function Page() {
         onClose={() => { setAiOpen(false); setModal(null); setSettingsFromHub(false); }}
         onBack={settingsFromHub ? settingsBack : undefined}
         setups={mergedSetups}
+        historyMeta={historyLoading
+          ? { loading: true, count: 0, firstTs: 0, lastTs: 0, bars: 0, sampled: false }
+          : historyArchive
+            ? { loading: false, count: historyArchive.setups.length, firstTs: historyArchive.firstTs, lastTs: historyArchive.lastTs, bars: historyArchive.bars, sampled: historyArchive.sampled }
+            : null}
         frameStats={schoolPlan && schoolPlan.symbol === symbol ? (schoolAudit.members?.length ? schoolAudit.members : [schoolPlan]).flatMap((m) => (m.byFrame ?? []).map((fs) => ({ ...fs, school: m.school, schoolLabel: m.label }))) : []}
         trendDirection={trend?.direction || 'flat'}
         gaugeRotation={gaugeRotation}

@@ -37,6 +37,8 @@ export interface SchoolSetup extends TradePlan {
   reachedLeg: boolean;
   targetsHit: number;
   rMultiple: number;
+  /** Candle time (seconds) when the trade resolved — used by the history archive dates. */
+  resultTime?: number;
 }
 
 export interface SchoolFrameStat {
@@ -368,8 +370,43 @@ function evaluateAll(
       pattern: candidate.pattern,
     });
     const evaluation = evaluatePlan(plan, bars, 160);
-    return toSetup(plan, evaluation);
+    const setup = toSetup(plan, evaluation);
+    const exitIndex = Math.min(bars.length - 1, plan.anchorIndex + Math.max(1, evaluation.barsToResult));
+    const resultBar = bars[exitIndex] as BarLite & { ts?: number };
+    return { ...setup, resultTime: Number(resultBar?.ts) || 0 };
   });
+}
+
+/**
+ * Full-history audit on raw bars. Used by the past analyzer archive, which
+ * paginates Binance from the first candle to the last closed bar instead of
+ * reading the fixed fixture market payload.
+ */
+export function auditBarsForHistory(
+  school: SchoolId | string,
+  frame: string,
+  bars: BarLite[],
+  perRun = 40,
+): SchoolSetup[] {
+  const picked = schoolById(school);
+  const id = (picked?.id ?? 'omni') as SchoolId;
+  const families: SchoolId[] = id === 'omni'
+    ? ['gann', 'smc', 'elliott', 'harmonics', 'priceAction', 'quant', 'volume']
+    : [id];
+  const out: SchoolSetup[] = [];
+  if (!bars.length || bars.length < 12) return out;
+  const limit = Math.max(8, Math.min(120, Math.round(perRun)));
+  for (const family of families) {
+    const candidates = detectCandidates(family, bars);
+    if (!candidates.length) continue;
+    // Keep the first and last sample so the archive truly spans the range.
+    const step = Math.max(1, Math.ceil(candidates.length / limit));
+    const sampled = candidates.filter((_, i) => i % step === 0 || i === candidates.length - 1);
+    for (const setup of evaluateAll(family, frame, bars, sampled)) {
+      if (setup.completed) out.push(setup);
+    }
+  }
+  return out.sort((a, b) => a.anchorTime - b.anchorTime);
 }
 
 function emptyPlan(school: SchoolId, symbol: string, frame: string): SchoolPlan {

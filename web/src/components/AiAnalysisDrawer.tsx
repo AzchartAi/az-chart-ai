@@ -29,6 +29,8 @@ interface Props {
   livePrice?: number;
   livePrices?: Record<string, number>;
   currentSymbolKey?: string;
+  /** Past-analyzer archive coverage (first candle -> last closed bar). */
+  historyMeta?: { loading: boolean; count: number; firstTs: number; lastTs: number; bars: number; sampled: boolean } | null;
   /** One jump callback is used for both fused cards and Stage 1 signal rows. */
   onJump?: (setup: AiSetup) => void;
 }
@@ -117,7 +119,7 @@ function setupFromSignal(signal: AutoScanSignal): AiSetup {
 }
 
 export default function AiAnalysisDrawer({
-  open, onClose, onBack, t, setups, config, onConfig, onRescan, market, status, focus, scan, onJump, frameStats, trendDirection, gaugeRotation, astroEvents, insight, livePrice, livePrices, currentSymbolKey,
+  open, onClose, onBack, t, setups, config, onConfig, onRescan, market, status, focus, scan, onJump, frameStats, trendDirection, gaugeRotation, astroEvents, insight, livePrice, livePrices, currentSymbolKey, historyMeta,
 }: Props) {
   const effectiveScan = useMemo(() => scan ?? (market ? runAutoScan(market) : null), [scan, market]);
   const scanned = market?.scanned ?? 0;
@@ -163,7 +165,24 @@ export default function AiAnalysisDrawer({
   // Summary counts derive from the SAME visible lists the user sees (single source).
   const independentCount = independentSignals.filter((sig) => matchesChain(sig)).length;
   const fusionCount = visibleSetups.length;
+  const dateKeyOf = (row: any): string => {
+    // Some legacy cards stamp `time` as epoch seconds, others as ISO strings.
+    const rangeDate = String(row?.historicalRange ?? '').match(/\d{4}-\d{2}-\d{2}/)?.[0];
+    if (rangeDate) return rangeDate;
+    const raw = row?.time;
+    if (typeof raw === 'number' || /^\d{9,}$/.test(String(raw ?? ''))) {
+      const n = Number(raw);
+      if (Number.isFinite(n) && n > 0) return new Date(n * 1000).toISOString().slice(0, 10);
+    }
+    const parsed = Date.parse(String(raw ?? ''));
+    return Number.isFinite(parsed) ? new Date(parsed).toISOString().slice(0, 10) : String(raw ?? '');
+  };
   const sortedSetups = visibleSetups.slice().sort((a, b) => {
+    // Past archive is chronological: first candle first, last closed bar last.
+    if (aiTab === 'past') {
+      const byDate = dateKeyOf(a).localeCompare(dateKeyOf(b));
+      if (byDate) return byDate;
+    }
     const ca = assetClassOf(symbolKeyOf(a)); const cb = assetClassOf(symbolKeyOf(b));
     const classRank = (c: string) => (c === 'Crypto' ? 0 : c === 'Gold/Metals' ? 1 : 2);
     const cr = classRank(ca) - classRank(cb);
@@ -333,6 +352,15 @@ export default function AiAnalysisDrawer({
             ))}
           </div>
           <p className="text-[9px] text-slate-500" data-ai-tab-hint="true">{t(aiTab === 'past' ? 'analysis.pastHint' : 'analysis.futureHint')}</p>
+          {aiTab === 'past' && historyMeta && (
+            <p className="text-[9px] text-gold/80" data-history-archive="true">
+              {historyMeta.loading
+                ? '⏳ يقرأ التاريخ من أول شمعة حتى آخر شمعة مغلقة…'
+                : historyMeta.count && historyMeta.firstTs > 0
+                  ? `📚 ${historyMeta.count} صفقة من ${new Date(historyMeta.firstTs * 1000).toISOString().slice(0, 10)} إلى ${new Date(historyMeta.lastTs * 1000).toISOString().slice(0, 10)} · ${historyMeta.bars.toLocaleString('en-US')} شمعة${historyMeta.sampled ? ' (عينة موزعة على كامل التاريخ)' : ' (كامل التاريخ)'}`
+                  : 'لا يوجد تاريخ متاح لهذا الرمز على Binance.'}
+            </p>
+          )}
           {frameStatsRows.length > 0 && (
             <div className="flex flex-wrap items-center gap-1.5" data-ai-frame-stats="true" data-ai-frame-stats-scope={frameStatsSchools.length > 1 ? 'fusion' : (frameStatsSchools[0] ?? 'single')}>
               <span className="text-[9px] font-bold text-slate-400">{frameStatsTitle}:</span>

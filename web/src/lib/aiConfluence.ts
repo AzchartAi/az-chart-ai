@@ -897,7 +897,7 @@ export function buildFusionSetups(args: {
 }
 
 /** Fusion first, then local setups; ids are unique and the list is capped at 24. */
-export function mergeAiSetups(local: AiSetup[], fusion: AiSetup[]): AiSetup[] {
+export function mergeAiSetups(local: AiSetup[], fusion: AiSetup[], limit = 24): AiSetup[] {
   const seen = new Set<string>();
   const merged: AiSetup[] = [];
   for (const setup of [...(fusion ?? []), ...(local ?? [])]) {
@@ -905,7 +905,7 @@ export function mergeAiSetups(local: AiSetup[], fusion: AiSetup[]): AiSetup[] {
     seen.add(setup.id);
     merged.push(setup);
   }
-  return merged.slice(0, 24);
+  return merged.slice(0, Math.max(0, limit));
 }
 
 /* -------------------------------------------------------------------------- */
