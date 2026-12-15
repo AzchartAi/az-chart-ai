@@ -1005,8 +1005,14 @@ export default function GannamoChart({
         }
       });
       chart.timeScale().subscribeVisibleTimeRangeChange(() => drawRef.current());
+      let lastCrosshairDraw = 0;
       chart.subscribeCrosshairMove((param: any) => {
         if (disposed) return;
+        const now = performance.now();
+        // Throttle drawing to every 100ms to prevent performance issues
+        if (now - lastCrosshairDraw < 100) return;
+        lastCrosshairDraw = now;
+        
         const pt = param?.point;
         if (pt && Number.isFinite(pt.x) && Number.isFinite(pt.y) && (pendingRef.current?.points.length || 0) >= 1) {
           previewRef.current = { x: pt.x, y: pt.y };
@@ -3082,7 +3088,7 @@ export default function GannamoChart({
   }, [bars, frame, mode, cfg, smcCfg, gannCfg, layers, ephemeris, aspectLines, smc, pivot, fanRays, renderSq9Pivots, unit, visibleRange, olderLoads, macd, gannCfg.showMacd, inspector, orderFlow, profiles, deltaData, sweeps, replayIndex, flowAlert, displayBars, elliott, harmonics, liquidityData, mergedSetups, advanced, market, autoScan, schoolPlan, schoolTargetExtras, institutionalCounts, target, laserToken, simpleMode, ladder, ladderAnchors, levelFocus, showPastHits, demoPositions, drawLiquidity, rsiSeries, liveForming, userDrawings, drawingsHidden, selectedDrawingId]);
 
   drawRef.current = draw;
-  useEffect(() => { if (ready) requestAnimationFrame(draw); }, [draw, ready]);
+  useEffect(() => { if (ready) requestAnimationFrame(draw); }, [ready]);
 
   // --- Exness-style drawing hit-tests (tap on the drawing itself) ---
   const chartXYOfDrawingPoint = (pt: { index: number; price: number; time: number }): { x: number; y: number } | null => {

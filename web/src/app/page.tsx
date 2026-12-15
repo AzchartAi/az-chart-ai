@@ -738,6 +738,7 @@ export default function Page() {
   useEffect(() => {
     let cancelled = false;
     const loadTickers = async () => {
+      if (document.visibilityState !== 'visible') return;
       try {
         const res = await fetch('https://api.binance.com/api/v3/ticker/24hr', { cache: 'no-store' });
         if (!res.ok) return;
@@ -753,7 +754,7 @@ export default function Page() {
       } catch { /* keep indicative fallback, labeled honestly */ }
     };
     void loadTickers();
-    const id = window.setInterval(loadTickers, 60000);
+    const id = window.setInterval(loadTickers, 300000);
     return () => { cancelled = true; window.clearInterval(id); };
   }, []);
 
