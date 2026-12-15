@@ -224,27 +224,60 @@ function sourceName(symbol: string): string {
   return 'Indicative';
 }
 
+// --- Performance caches (owner: switching coins/frames must feel instant) ---
+// Static TF fixtures are ~800KB each; never download one when live REST works,
+// and never download the same one twice in a session.
+const tfJsonCache = new Map<string, Promise<{ bars: Bar[]; source?: string }>>();
+const loadBarsResultCache = new Map<string, { bars: Bar[]; source: string; ts: number }>();
+const LOADBARS_FRESH_MS = 45000;
+
+function fetchTfFixture(symbol: string, frame: string): Promise<{ bars: Bar[]; source?: string }> {
+  const url = `${BASE}/data/tf/${symbol}/${frame}.json`;
+  let pending = tfJsonCache.get(url);
+  if (!pending) {
+    pending = json<{ bars: Bar[]; source?: string }>(url);
+    tfJsonCache.set(url, pending);
+    pending.catch(() => tfJsonCache.delete(url));
+  }
+  return pending;
+}
+
 export async function loadBars(symbol: string, frame: string, daily: DailyMap): Promise<{ bars: Bar[]; source: string; error?: string }> {
+  const cacheKey = `${symbol}:${frame}`;
+  const hit = loadBarsResultCache.get(cacheKey);
+  if (hit && Date.now() - hit.ts < LOADBARS_FRESH_MS) return { bars: [...hit.bars], source: hit.source };
+
   const list = daily[symbol] || [];
   const label = sourceName(symbol);
-  try {
-    let fallback: { bars: Bar[]; source: string };
+  const remember = (result: { bars: Bar[]; source: string }) => {
+    loadBarsResultCache.set(cacheKey, { bars: result.bars, source: result.source, ts: Date.now() });
+    return { bars: [...result.bars], source: result.source };
+  };
+  const fixtureFallback = async (errorNote?: string, cacheIt = false) => {
     try {
-      const j = await json<{ bars: Bar[]; source?: string }>(`${BASE}/data/tf/${symbol}/${frame}.json`);
+      const j = await fetchTfFixture(symbol, frame);
       if (!j.bars?.length) throw new Error('empty');
-      fallback = { bars: j.bars, source: `${j.source || label} · ${frame}` };
+      const fb = { bars: j.bars, source: `${j.source || label} · ${frame}` };
+      const out = cacheIt ? remember(fb) : fb;
+      return errorNote ? { ...out, error: errorNote } : out;
     } catch {
       if (frame === '1D') {
-        fallback = { bars: list, source: `${label} · يومي` };
-      } else if (frame === '1W') {
-        fallback = { bars: weekly(list), source: `${label} · أسبوعي` };
-      } else {
-        fallback = { bars: list, source: `${label} · يومي (بديل)` };
+        const fb = { bars: list, source: `${label} · يومي` };
+        return errorNote ? { ...fb, error: errorNote } : fb;
       }
+      if (frame === '1W') {
+        const fb = { bars: weekly(list), source: `${label} · أسبوعي` };
+        return errorNote ? { ...fb, error: errorNote } : fb;
+      }
+      const fb = { bars: list, source: `${label} · يومي (بديل)` };
+      return errorNote ? { ...fb, error: errorNote } : fb;
     }
+  };
 
-    // Global spot/futures assets (gold, silver, indices, major FX): route to
-    // Yahoo Finance live bars when live mode is on; honest local fallback otherwise.
+  try {
+    // Global spot/futures assets (gold, silver, indices, major FX): Yahoo
+    // Finance live bars when live mode is on; honest local fallback otherwise.
+    // Not result-cached: Yahoo quotes should stay fresh on every visit.
     if (GLOBAL_YAHOO_SYMBOLS[symbol] && !liveDisabled()) {
       try {
         const yahooBars = await fetchYahooBars(symbol, frame);
@@ -258,20 +291,25 @@ export async function loadBars(symbol: string, frame: string, daily: DailyMap): 
           if (paxg.length >= 20) return { bars: paxg, source: `Binance · PAXG مربوط بالذهب · ${frame}` };
         } catch { /* fall through to local fallback */ }
       }
-      return { ...fallback, source: `${label} · بيانات محلية بديلة · ${frame}` };
+      const fb = await fixtureFallback();
+      return { ...fb, source: `${label} · بيانات محلية بديلة · ${frame}` };
+    }
+
+    // Live crypto: REST first (1000 bars ≈ 60KB). The 800KB static fixture is
+    // downloaded only when REST fails — switching coins must not pay for both.
+    if (canUseRest(symbol)) {
+      const code = `${symbol.toUpperCase()}USDT`;
+      try {
+        const bars = await fetchBinanceKlines(code, TIMEFRAME_INTERVAL[frame] || '4h', 1000);
+        if (bars.length) return remember({ bars, source: `Binance REST · ${frame}` });
+      } catch (error) {
+        return fixtureFallback(`Binance REST unavailable — ${shortError(error)}`);
+      }
     }
 
     // Indicative assets (gold/silver/indices) are static fixtures: no REST or socket traffic.
     // GHANNAMO_LIVE === false keeps the existing full offline bypass.
-    if (!canUseRest(symbol)) return fallback;
-
-    const code = `${symbol.toUpperCase()}USDT`;
-    try {
-      const bars = await fetchBinanceKlines(code, TIMEFRAME_INTERVAL[frame] || '4h', 1000);
-      return { bars, source: `Binance REST · ${frame}` };
-    } catch (error) {
-      return { ...fallback, error: `Binance REST unavailable — ${shortError(error)}` };
-    }
+    return fixtureFallback(undefined, true);
   } catch (error) {
     return { bars: list, source: `${label} · يومي (بديل)`, error: `Data unavailable — ${shortError(error)}` };
   }

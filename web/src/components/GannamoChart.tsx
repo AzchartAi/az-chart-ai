@@ -44,16 +44,29 @@ const frameSeconds: Record<string, number> = {
   '1W': 604800, '1M': 2592000,
 };
 
+// Chart-side history only (the past analyzer paginates Binance independently
+// to inception). 90k-120k-bar backfills made every detector cascade take
+// seconds on mobile; 20-24k bars is plenty for the visible chart + archive.
 const historyCapForFrame = (frame: string): number => {
   switch (frame) {
-    case '1m': return 60000;
-    case '5m': return 60000;
-    case '15m': return 120000;
-    case '30m': return 120000;
-    case '1h': return 90000;
+    case '1m': return 20000;
+    case '5m': return 20000;
+    case '15m': return 24000;
+    case '30m': return 24000;
+    case '1h': return 24000;
     default: return 24000;
   }
 };
+
+// Detectors run on at most this many trailing bars regardless of how much
+// history the chart holds (scroll-loading can grow cleanBars unboundedly).
+const ANALYSIS_CAP = 5000;
+
+// Completed backfilled history per symbol:frame (2-min TTL), so revisiting a
+// frame never re-paginates Binance from scratch.
+const historyCache = new Map<string, { bars: Bar[]; ts: number }>();
+const HISTORY_CACHE_MAX = 6;
+const HISTORY_CACHE_TTL_MS = 120000;
 
 const countdownText = (frame: string): string => {
   const step = frameSeconds[frame] || 86400;
@@ -227,10 +240,24 @@ export default function GannamoChart({
   const targetTokenRef = useRef<number | null>(null);
 
   const [bars, setBars] = useState<Bar[]>([]);
+  // Throttled snapshot feeding the heavy detectors (see snapshot effect below).
+  const [analysisBars, setAnalysisBars] = useState<Bar[]>([]);
   const [status, setStatus] = useState(t('chart.loading'));
   const [ready, setReady] = useState(false);
   const [visibleRange, setVisibleRange] = useState<{ from: number; to: number } | null>(null);
-  const [olderLoads, setOlderLoads] = useState(0);
+  // olderLoads as a ref (not state): backfill batches bump it constantly and a
+  // state there re-ran the whole draw cascade per batch. Draw reads the ref.
+  const olderLoadsRef = useRef(0);
+  // Performance throttles: parent price/chart-bars updates and tick redraws
+  // were firing on every websocket tick and re-rendering the whole terminal.
+  const lastPriceSentRef = useRef(0);
+  const tickDrawRef = useRef(0);
+  const chartBarsSentRef = useRef<{ ts: number; key: string }>({ ts: 0, key: '' });
+  const chartBarsTimerRef = useRef<number | null>(null);
+  const analysisKeyRef = useRef('');
+  const analysisLastRef = useRef(0);
+  const analysisTimerRef = useRef<number | null>(null);
+  const prevCompleteRef = useRef(false);
   const [tick, setTick] = useState(0);
   const [countdown, setCountdown] = useState('--:--:--');
   const [inspector, setInspector] = useState<any>(null);
@@ -444,11 +471,46 @@ export default function GannamoChart({
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [barKey]);
+  // Throttled analysis snapshot: heavy detectors (SMC/MACD/harmonics/Elliott/
+  // liquidity/profiles) recompute at most every 2s from this instead of on
+  // every backfill flush / new candle over tens of thousands of bars (that
+  // cascade locked the main thread for seconds on switch). Symbol/frame
+  // switches and replay flush immediately.
+  useEffect(() => {
+    const key = `${symbol}:${frame}`;
+    const flush = () => {
+      analysisKeyRef.current = key;
+      analysisLastRef.current = performance.now();
+      setAnalysisBars(cleanBars.length > ANALYSIS_CAP ? cleanBars.slice(-ANALYSIS_CAP) : cleanBars);
+    };
+    const becameComplete = historyComplete && !prevCompleteRef.current;
+    prevCompleteRef.current = historyComplete;
+    if (analysisKeyRef.current !== key || orderFlow.replay.enabled) {
+      if (analysisTimerRef.current) { window.clearTimeout(analysisTimerRef.current); analysisTimerRef.current = null; }
+      flush();
+      return;
+    }
+    if (becameComplete) {
+      // Briefly defer the big completion cascade so it never lands on the
+      // tap that follows a frame switch; the user settles first.
+      if (analysisTimerRef.current) window.clearTimeout(analysisTimerRef.current);
+      analysisTimerRef.current = window.setTimeout(() => { analysisTimerRef.current = null; flush(); }, 600);
+      return;
+    }
+    // While older history is still paging in, keep detectors on the snapshot
+    // they have: a mid-backfill flush blocks the main thread for ~seconds on
+    // mobile and swallows taps. The completion flush above refreshes once.
+    const backfilling = !historyComplete && cleanBars.length > 1000;
+    if (backfilling) return;
+    if (performance.now() - analysisLastRef.current >= 2000) { flush(); return; }
+    if (analysisTimerRef.current) window.clearTimeout(analysisTimerRef.current);
+    analysisTimerRef.current = window.setTimeout(flush, 2000);
+  }, [cleanBars, symbol, frame, orderFlow.replay.enabled, historyComplete]);
   const sealedLast = cleanBars[cleanBars.length - 1];
   const aspectLines = useMemo(() => sealedLast
     ? buildAspectLines({ ephemeris, time: sealedLast.t, unit, cfg, price: sealedLast.c })
     : [], [ephemeris, sealedLast?.t, sealedLast?.c, unit, cfg]);
-  const smc = useMemo(() => computeSmc(cleanBars, { ...smcCfg, maxActiveObs: 6000, showMitigatedObs: true }), [cleanBars, smcCfg]);
+  const smc = useMemo(() => computeSmc(analysisBars, { ...smcCfg, maxActiveObs: 6000, showMitigatedObs: true }), [analysisBars, smcCfg]);
   const pivot = useMemo(() => {
     if (mode !== 'ghannamo') return null;
     if (gannCfg.pivotMode === 'manual') return normalizeManualPivot(manualPivot || gannCfg.manualPivot || null);
@@ -465,13 +527,23 @@ export default function GannamoChart({
   }, [sq9Pivots, gannCfg.showSq9, pivot]);
 
   useEffect(() => {
-    if (cleanBars.length >= 20) {
+    if (cleanBars.length < 20) return;
+    const key = `${symbol}:${frame}`;
+    const send = () => {
+      chartBarsSentRef.current = { ts: performance.now(), key };
       onChartBars?.(cleanBars.slice(-24000).map((b) => ({ ts: b.ts, c: b.c, h: b.h, l: b.l, v: b.v })));
+    };
+    const lastSent = chartBarsSentRef.current;
+    if (lastSent.key !== key || performance.now() - lastSent.ts >= 2500) {
+      send();
+      return;
     }
-  }, [cleanBars, onChartBars]);
+    if (chartBarsTimerRef.current) window.clearTimeout(chartBarsTimerRef.current);
+    chartBarsTimerRef.current = window.setTimeout(() => { chartBarsTimerRef.current = null; send(); }, 2500);
+  }, [cleanBars, onChartBars, symbol, frame]);
   const macd = useMemo(
-    () => computeMacd(cleanBars, gannCfg.macdFast, gannCfg.macdSlow, gannCfg.macdSignal),
-    [cleanBars, gannCfg.macdFast, gannCfg.macdSlow, gannCfg.macdSignal],
+    () => computeMacd(analysisBars, gannCfg.macdFast, gannCfg.macdSlow, gannCfg.macdSignal),
+    [analysisBars, gannCfg.macdFast, gannCfg.macdSlow, gannCfg.macdSignal],
   );
 
   const dayKeys = useMemo(() => {
@@ -479,11 +551,11 @@ export default function GannamoChart({
     // last earlier bar = yesterday) so POC/VA levels work on every timeframe
     // from the first loaded chunk, instead of fixed fixture daily dates that
     // intraday live bars may not contain yet.
-    const lastBar = cleanBars[cleanBars.length - 1];
+    const lastBar = analysisBars[analysisBars.length - 1];
     const today = lastBar?.t ? String(lastBar.t).slice(0, 10) : '';
     let prev = '';
-    for (let i = cleanBars.length - 2; i >= 0; i--) {
-      const d = String(cleanBars[i]?.t || '').slice(0, 10);
+    for (let i = analysisBars.length - 2; i >= 0; i--) {
+      const d = String(analysisBars[i]?.t || '').slice(0, 10);
       if (d && d !== today) { prev = d; break; }
     }
     if (!today && daily[symbol]?.length) {
@@ -491,20 +563,26 @@ export default function GannamoChart({
       return { prev: src.length > 1 ? src[src.length - 2].t.slice(0, 10) : '', today: src[src.length - 1].t.slice(0, 10) };
     }
     return { prev, today };
-  }, [cleanBars, daily, symbol]);
+  }, [analysisBars, daily, symbol]);
   const profiles = useMemo(() => ({
-    prev: computeVolumeProfile(cleanBars, dayKeys.prev),
-    today: computeVolumeProfile(cleanBars, dayKeys.today),
-  }), [cleanBars, dayKeys]);
-  const deltaData = useMemo(() => computeDelta(cleanBars, orderFlow.delta.spikeMultiplier), [cleanBars, orderFlow.delta.spikeMultiplier]);
-  const sweeps = useMemo(() => detectSweeps(cleanBars, orderFlow.sweep.wickRatio), [cleanBars, orderFlow.sweep.wickRatio]);
+    prev: computeVolumeProfile(analysisBars, dayKeys.prev),
+    today: computeVolumeProfile(analysisBars, dayKeys.today),
+  }), [analysisBars, dayKeys]);
+  const deltaData = useMemo(() => computeDelta(analysisBars, orderFlow.delta.spikeMultiplier), [analysisBars, orderFlow.delta.spikeMultiplier]);
+  const sweeps = useMemo(() => detectSweeps(analysisBars, orderFlow.sweep.wickRatio), [analysisBars, orderFlow.sweep.wickRatio]);
   const displayBars = useMemo(
     () => (orderFlow.replay.enabled && replayIndex != null ? cleanBars.slice(0, replayIndex + 1) : cleanBars),
     [cleanBars, orderFlow.replay.enabled, replayIndex],
   );
+  // Detector-facing bars: replay slices the live set (snapshot flushes
+  // immediately in replay), otherwise the throttled analysis snapshot.
+  const analysisDisplayBars = useMemo(
+    () => (orderFlow.replay.enabled && replayIndex != null ? cleanBars.slice(0, replayIndex + 1) : analysisBars),
+    [cleanBars, analysisBars, orderFlow.replay.enabled, replayIndex],
+  );
   const rsiSeries = useMemo(
-    () => computeRsi(displayBars, gannCfg.rsiPeriod),
-    [displayBars, gannCfg.rsiPeriod],
+    () => computeRsi(analysisDisplayBars, gannCfg.rsiPeriod),
+    [analysisDisplayBars, gannCfg.rsiPeriod],
   );
 
   const profileRows = useMemo(
@@ -513,24 +591,24 @@ export default function GannamoChart({
     [profiles],
   );
   const liveHarmonics = useMemo(
-    () => detectHarmonics(displayBars, smc.swings, { ...advanced.harmonic, enabled: advanced.harmonic.enabled || layers.harmonic, fullHistory: historyComplete, maxPatterns: historyComplete ? 2000 : advanced.harmonic.maxPatterns }),
-    [displayBars, smc.swings, advanced.harmonic, layers.harmonic, historyComplete],
+    () => detectHarmonics(analysisDisplayBars, smc.swings, { ...advanced.harmonic, enabled: advanced.harmonic.enabled || layers.harmonic, fullHistory: historyComplete, maxPatterns: historyComplete ? 2000 : advanced.harmonic.maxPatterns }),
+    [analysisDisplayBars, smc.swings, advanced.harmonic, layers.harmonic, historyComplete],
   );
   // Archived drawings (seed + this device) merge under live detections by
   // timestamp fingerprint, so old patterns never vanish when the window moves.
   const harmonics = useMemo(() => {
     if (!layers.harmonic) return liveHarmonics;
     const archived = [...seedArchive, ...loadDeviceArchive(symbol, frame)];
-    return { patterns: mergeWithArchive(liveHarmonics.patterns, archived, displayBars) };
-  }, [liveHarmonics, seedArchive, symbol, frame, displayBars, layers.harmonic, archiveTick]);
+    return { patterns: mergeWithArchive(liveHarmonics.patterns, archived, analysisDisplayBars) };
+  }, [liveHarmonics, seedArchive, symbol, frame, analysisDisplayBars, layers.harmonic, archiveTick]);
   useEffect(() => {
     if (!layers.harmonic || !liveHarmonics.patterns.length) return;
-    const added = persistDeviceArchive(liveHarmonics.patterns, displayBars, symbol, frame);
+    const added = persistDeviceArchive(liveHarmonics.patterns, analysisDisplayBars, symbol, frame);
     if (added > 0) setArchiveTick((n) => n + 1);
-  }, [liveHarmonics, displayBars, symbol, frame, layers.harmonic]);
+  }, [liveHarmonics, analysisDisplayBars, symbol, frame, layers.harmonic]);
   const liveForming = useMemo<Array<FormingHarmonicPattern & { prob: number | null }>>(() => {
     if (!layers.harmonic) return [];
-    const forming = detectFormingHarmonics(displayBars, smc.swings, { ...advanced.harmonic, enabled: true });
+    const forming = detectFormingHarmonics(analysisDisplayBars, smc.swings, { ...advanced.harmonic, enabled: true });
     const probFor = (name: string, stage: string): number | null => {
       const by = forecastStats?.byPattern?.[`${name}|${stage}`];
       if (by && by.n >= 15) return by.hitRate;
@@ -539,17 +617,17 @@ export default function GannamoChart({
       return forecastStats?.overall?.D?.hitRate ?? null;
     };
     return forming.slice(0, 3).map((f) => ({ ...f, prob: probFor(f.name, f.stage) }));
-  }, [displayBars, smc.swings, advanced.harmonic, layers.harmonic, forecastStats]);
-  const elliott = useMemo(() => detectElliottWaves(displayBars, smc.swings, { ...advanced.elliott, enabled: advanced.elliott.enabled || layers.elliott, maxSequences: 200 }, {
+  }, [analysisDisplayBars, smc.swings, advanced.harmonic, layers.harmonic, forecastStats]);
+  const elliott = useMemo(() => detectElliottWaves(analysisDisplayBars, smc.swings, { ...advanced.elliott, enabled: advanced.elliott.enabled || layers.elliott, maxSequences: 200 }, {
     macd,
     rsi: rsiSeries,
     sweeps,
     gannPrices: aspectLines.map((l) => ({ label: l.name, price: l.price })),
     harmonicPrz: harmonics.patterns.map((p) => ({ name: p.name, low: p.prz.low, high: p.prz.high })),
-  }), [displayBars, smc.swings, advanced.elliott, layers.elliott, macd, rsiSeries, sweeps, aspectLines, harmonics]);
+  }), [analysisDisplayBars, smc.swings, advanced.elliott, layers.elliott, macd, rsiSeries, sweeps, aspectLines, harmonics]);
   const liquidityData = useMemo(
-    () => detectLiquidity(displayBars, smc, profileRows, deltaData, macd, { ...advanced.liquidity, enabled: advanced.liquidity.enabled || layers.liquidity || layers.manipulation }),
-    [displayBars, smc, profileRows, deltaData, macd, advanced.liquidity, layers.liquidity, layers.manipulation],
+    () => detectLiquidity(analysisDisplayBars, smc, profileRows, deltaData, macd, { ...advanced.liquidity, enabled: advanced.liquidity.enabled || layers.liquidity || layers.manipulation }),
+    [analysisDisplayBars, smc, profileRows, deltaData, macd, advanced.liquidity, layers.liquidity, layers.manipulation],
   );
   const drawLiquidity = useMemo(() => {
     if (!declutter) return liquidityData;
@@ -565,8 +643,8 @@ export default function GannamoChart({
     return { ...liquidityData, pools, ironclad, manipulations: [] as typeof liquidityData.manipulations };
   }, [declutter, liquidityData, sealedLast?.c]);
   const ladder = useMemo(
-    () => buildLevelLadder(symbol, frame, daily[symbol] || [], cleanBars, sealedLast?.c || 0),
-    [symbol, frame, daily, cleanBars, sealedLast?.c],
+    () => buildLevelLadder(symbol, frame, daily[symbol] || [], analysisBars, sealedLast?.c || 0),
+    [symbol, frame, daily, analysisBars, sealedLast?.c],
   );
   const ladderAnchors = useMemo(() => nearestAnchors(ladder), [ladder]);
   const gannAnchorPrices = useMemo(() => [
@@ -579,7 +657,7 @@ export default function GannamoChart({
   const aiSetups = useMemo(() => scoreConfluence({
     symbol,
     frame,
-    bars: displayBars,
+    bars: analysisDisplayBars,
     price: sealedLast?.c || 0,
     gannPrices: gannAnchorPrices,
     elliott: { ...elliott, targets: elliott.sequences.flatMap((s) => s.targets) },
@@ -589,7 +667,7 @@ export default function GannamoChart({
     macd,
     delta: deltaData,
     market,
-  }, advanced.ai), [symbol, frame, displayBars, sealedLast?.c, gannAnchorPrices, elliott, harmonics, liquidityData, smc, macd, deltaData, market, advanced.ai]);
+  }, advanced.ai), [symbol, frame, analysisDisplayBars, sealedLast?.c, gannAnchorPrices, elliott, harmonics, liquidityData, smc, macd, deltaData, market, advanced.ai]);
   const fusionSetups = useMemo(
     () => buildFusionSetups({ market, scan: autoScan ?? null, config: advanced.ai }),
     [market, autoScan, advanced.ai],
@@ -865,7 +943,12 @@ export default function GannamoChart({
   clickInspectorRef.current = inspectAt;
 
   useEffect(() => {
-    if (last && Number.isFinite(last.c)) onPrice?.(last.c);
+    if (!last || !Number.isFinite(last.c)) return;
+    // Parent re-renders the whole terminal page per price update; cap at ~400ms.
+    const now = performance.now();
+    if (now - lastPriceSentRef.current < 400) return;
+    lastPriceSentRef.current = now;
+    onPrice?.(last.c);
   }, [last?.c, onPrice]);
 
   const fanPivots = useMemo(() => gannCfg.fanPivots.filter((p) => p.visible), [gannCfg.fanPivots]);
@@ -873,11 +956,11 @@ export default function GannamoChart({
     if (!gannCfg.showFan) return [];
     if (mode !== 'ghannamo') return [];
     if (fanPivots.length) {
-      return fanPivots.flatMap((fan) => buildFanRays({ bars: cleanBars, fan, cfg: gannCfg, frame, ephemeris }));
+      return fanPivots.flatMap((fan) => buildFanRays({ bars: analysisBars, fan, cfg: gannCfg, frame, ephemeris }));
     }
     if (!gannCfg.showFan || !pivot) return [];
-    return buildFanSeries(cleanBars, pivot, gannCfg, frame).map((ray, i) => ({ id: `legacy-${i}`, ...ray }));
-  }, [cleanBars, fanPivots, gannCfg, frame, ephemeris, mode, pivot]);
+    return buildFanSeries(analysisBars, pivot, gannCfg, frame).map((ray, i) => ({ id: `legacy-${i}`, ...ray }));
+  }, [analysisBars, fanPivots, gannCfg, frame, ephemeris, mode, pivot]);
 
   const applyLive = useCallback((bar: Bar & { ts: number }) => {
     setBars((prev) => mergeLiveBar(prev, bar, frame));
@@ -891,32 +974,51 @@ export default function GannamoChart({
     if (!Object.keys(daily).length) return;
     loadBars(symbol, frame, daily).then(({ bars: next, source, error }) => {
       if (cancelled) return;
-      setBars(next);
-      const text = error ? `${source} · ${error}` : `${next.length} · ${source}`;
+      // Reuse a recently completed backfill for this symbol:frame instead of
+      // re-paginating Binance from scratch on every revisit (fresh REST bars
+      // win on overlap, so the tail stays current).
+      const cacheKey = `${symbol}:${frame}`;
+      const cachedHist = historyCache.get(cacheKey);
+      const freshHist = cachedHist && Date.now() - cachedHist.ts < HISTORY_CACHE_TTL_MS ? cachedHist.bars : null;
+      let initialBars = next;
+      if (freshHist?.length) {
+        const byTs = new Map<number, Bar>();
+        for (const b of [...freshHist, ...next]) byTs.set(b.ts, b);
+        initialBars = [...byTs.values()].sort((a, b) => a.ts - b.ts);
+      }
+      setBars(initialBars);
+      const text = error ? `${source} · ${error}` : `${initialBars.length} · ${source}`;
       setStatus(text);
       onStatus?.(text);
       onNetworkError?.(error || '');
-      if (!canUseRest(symbol)) setHistoryComplete(true);
+      if (!canUseRest(symbol) || freshHist) setHistoryComplete(true);
+      if (freshHist) historyDoneRef.current = cacheKey;
       // Progressive full history: page older chunks in the background until
       // inception (or the per-frame cap), preserving the current view.
-      if (canUseRest(symbol) && next.length) {
+      if (canUseRest(symbol) && next.length && !freshHist) {
         void (async () => {
+          // Let the fresh view paint first; page older history quietly in
+          // batches of 3 (one setBars + redraw per 3 batches) instead of
+          // thrashing setData + the whole detector cascade every batch.
+          await new Promise((resolve) => setTimeout(resolve, 600));
+          if (cancelled) return;
           let cursor = next[0].ts;
           let total = next.length;
           const cap = historyCapForFrame(frame);
           const stepMs = (frameSeconds[frame] || 14400) * 1000;
-          while (!cancelled && total < cap) {
-            const ends = Array.from({ length: 12 }, (_, i) => cursor * 1000 - 1 - i * 1000 * stepMs);
-            const chunks = await Promise.all(ends.map((e) => fetchOlderBars(symbol, frame, e, 1000).catch(() => [] as Bar[])));
-            if (cancelled) break;
-            const byTs = new Map<number, Bar>();
-            for (const chunk of chunks) for (const bar of chunk) if (bar.ts < cursor) byTs.set(bar.ts, bar);
-            const fresh = [...byTs.values()].sort((a, b) => a.ts - b.ts);
-            if (!fresh.length) break;
-            cursor = fresh[0].ts;
-            const known = new Set(barsRef.current.map((b) => b.ts));
-            const newBars = fresh.filter((b) => !known.has(b.ts));
-            total += newBars.length;
+          let pendingOlder: Bar[] = [];
+          let sinceFlush = 0;
+          // Mirror of the merged set, stored to historyCache at completion.
+          let accumulated = [...initialBars];
+          const accumTs = new Set(accumulated.map((b) => b.ts));
+          const flushOlder = () => {
+            if (!pendingOlder.length) return;
+            const incoming = pendingOlder;
+            pendingOlder = [];
+            sinceFlush = 0;
+            const freshIncoming = incoming.filter((b) => !accumTs.has(b.ts));
+            for (const b of freshIncoming) accumTs.add(b.ts);
+            accumulated = [...freshIncoming, ...accumulated];
             // Anchor on time, not logical indexes: prepending older bars shifts
             // every index, and racing batches used to leave the chart in the past.
             const savedTime = chartRef.current?.timeScale().getVisibleRange();
@@ -928,17 +1030,40 @@ export default function GannamoChart({
             }
             setBars((prev) => {
               const knownNow = new Set(prev.map((b) => b.ts));
-              return [...newBars.filter((b) => !knownNow.has(b.ts)), ...prev];
+              return [...incoming.filter((b) => !knownNow.has(b.ts)), ...prev];
             });
-            setOlderLoads((n) => n + 1);
             const progressText = `${total} · ${source}`;
             setStatus(progressText);
             onStatus?.(progressText);
+          };
+          while (!cancelled && total < cap) {
+            const ends = Array.from({ length: 12 }, (_, i) => cursor * 1000 - 1 - i * 1000 * stepMs);
+            const chunks = await Promise.all(ends.map((e) => fetchOlderBars(symbol, frame, e, 1000).catch(() => [] as Bar[])));
+            if (cancelled) break;
+            const byTs = new Map<number, Bar>();
+            for (const chunk of chunks) for (const bar of chunk) if (bar.ts < cursor) byTs.set(bar.ts, bar);
+            const fresh = [...byTs.values()].sort((a, b) => a.ts - b.ts);
+            if (!fresh.length) break;
+            cursor = fresh[0].ts;
+            const known = new Set(barsRef.current.map((b) => b.ts));
+            const pendingTs = new Set(pendingOlder.map((b) => b.ts));
+            const newBars = fresh.filter((b) => !known.has(b.ts) && !pendingTs.has(b.ts));
+            total += newBars.length;
+            pendingOlder = [...newBars, ...pendingOlder];
+            olderLoadsRef.current += 1;
+            sinceFlush += 1;
+            if (sinceFlush >= 3) flushOlder();
             if (chunks.some((c) => c.length > 0 && c.length < 1000)) break;
           }
+          flushOlder();
           if (!cancelled) {
             historyDoneRef.current = `${symbol}:${frame}`;
             setHistoryComplete(true);
+            historyCache.set(`${symbol}:${frame}`, { bars: accumulated, ts: Date.now() });
+            if (historyCache.size > HISTORY_CACHE_MAX) {
+              const oldestKey = historyCache.keys().next().value;
+              if (oldestKey) historyCache.delete(oldestKey);
+            }
             if (fitPendingRef.current) {
               fitPendingRef.current = false;
               try {
@@ -996,15 +1121,34 @@ export default function GannamoChart({
       chartRef.current = chart;
       candleRef.current = candle;
       volumeRef.current = volume;
-      chart.timeScale().subscribeVisibleLogicalRangeChange((r: any) => {
+      // Pan/zoom fires these many times per second; coalesce redraw + state to
+      // ~10fps (visibleRef still tracks the latest range immediately).
+      let lastPanMs = 0;
+      let panTimer: number | null = null;
+      const panFlush = (r: any) => {
         drawRef.current();
         if (!disposed && r) {
-          visibleRef.current = { from: r.from, to: r.to };
           setVisibleRange({ from: r.from, to: r.to });
           olderLoadCheckRef.current?.(r);
         }
+      };
+      chart.timeScale().subscribeVisibleLogicalRangeChange((r: any) => {
+        if (disposed || !r) return;
+        visibleRef.current = { from: r.from, to: r.to };
+        const now = performance.now();
+        if (now - lastPanMs >= 100) {
+          lastPanMs = now;
+          panFlush(r);
+        } else if (!panTimer) {
+          panTimer = window.setTimeout(() => { panTimer = null; lastPanMs = performance.now(); panFlush(visibleRef.current); }, 100);
+        }
       });
-      chart.timeScale().subscribeVisibleTimeRangeChange(() => drawRef.current());
+      chart.timeScale().subscribeVisibleTimeRangeChange(() => {
+        const now = performance.now();
+        if (now - lastPanMs < 100) return;
+        lastPanMs = now;
+        drawRef.current();
+      });
       let lastCrosshairDraw = 0;
       chart.subscribeCrosshairMove((param: any) => {
         if (disposed) return;
@@ -1035,7 +1179,12 @@ export default function GannamoChart({
           if (pt && Number.isFinite(pt.x) && Number.isFinite(pt.y)) clickInspectorRef.current?.(pt.x, pt.y);
         }
       });
-      observer = new ResizeObserver(() => drawRef.current());
+      observer = new ResizeObserver(() => {
+        const now = performance.now();
+        if (now - lastPanMs < 80) return;
+        lastPanMs = now;
+        drawRef.current();
+      });
       observer.observe(boxRef.current);
       setReady(true);
     })();
@@ -1066,7 +1215,7 @@ export default function GannamoChart({
           pendingTimeViewRef.current = { from: savedTime.from, to: savedTime.to };
         }
         setBars((prev) => [...fresh.filter((b) => !new Set(prev.map((x) => x.ts)).has(b.ts)), ...prev]);
-        setOlderLoads((n) => n + 1);
+        olderLoadsRef.current += 1;
       }
     } finally {
       olderLoadingRef.current = false;
@@ -1125,7 +1274,13 @@ export default function GannamoChart({
       candleRef.current?.update({ time, open: bar.o, high: bar.h, low: bar.l, close: bar.c });
       volumeRef.current?.update({ time, value: bar.v, color: bar.c >= bar.o ? 'rgba(38,166,154,.35)' : 'rgba(239,83,80,.35)' });
     } catch { /* series not ready yet; full setData effect covers it */ }
-    requestAnimationFrame(() => drawRef.current());
+    // Candle .update() above stays per-tick (cheap); the full overlay redraw
+    // is capped to ~120ms so live ticks don't thrash the canvas draw.
+    const now = performance.now();
+    if (now - tickDrawRef.current >= 120) {
+      tickDrawRef.current = now;
+      requestAnimationFrame(() => drawRef.current());
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bars, ready, frame]);
 
@@ -2778,7 +2933,7 @@ export default function GannamoChart({
     root?.setAttribute('data-gann-fan-rays', String(fanRays.length));
     root?.setAttribute('data-sq9-levels', String(renderSq9Pivots.reduce((sum, p) => sum + sq9Levels(p.price, gannCfg).length, 0)));
     root?.setAttribute('data-gann-direction', fanRays[0]?.direction || '');
-    root?.setAttribute('data-older-loads', String(olderLoads));
+    root?.setAttribute('data-older-loads', String(olderLoadsRef.current));
     root?.setAttribute('data-bars-count', String(bars.length));
     root?.setAttribute('data-first-ts', bars.length ? String(bars[0].ts) : '');
     root?.setAttribute('data-bar-count', String(bars.length));
@@ -3085,10 +3240,14 @@ export default function GannamoChart({
     root?.setAttribute('data-unicorn-count', String(institutionalCounts.unicorn));
 
     ctx.restore();
-  }, [bars, frame, mode, cfg, smcCfg, gannCfg, layers, ephemeris, aspectLines, smc, pivot, fanRays, renderSq9Pivots, unit, visibleRange, olderLoads, macd, gannCfg.showMacd, inspector, orderFlow, profiles, deltaData, sweeps, replayIndex, flowAlert, displayBars, elliott, harmonics, liquidityData, mergedSetups, advanced, market, autoScan, schoolPlan, schoolTargetExtras, institutionalCounts, target, laserToken, simpleMode, ladder, ladderAnchors, levelFocus, showPastHits, demoPositions, drawLiquidity, rsiSeries, liveForming, userDrawings, drawingsHidden, selectedDrawingId]);
+  }, [bars, frame, mode, cfg, smcCfg, gannCfg, layers, ephemeris, aspectLines, smc, pivot, fanRays, renderSq9Pivots, unit, visibleRange, macd, gannCfg.showMacd, inspector, orderFlow, profiles, deltaData, sweeps, replayIndex, flowAlert, displayBars, elliott, harmonics, liquidityData, mergedSetups, advanced, market, autoScan, schoolPlan, schoolTargetExtras, institutionalCounts, target, laserToken, simpleMode, ladder, ladderAnchors, levelFocus, showPastHits, demoPositions, drawLiquidity, rsiSeries, liveForming, userDrawings, drawingsHidden, selectedDrawingId]);
 
   drawRef.current = draw;
   useEffect(() => { if (ready) requestAnimationFrame(draw); }, [ready]);
+  // Drawer/settings prop changes (gannCfg pivots, layers, smcCfg, ...) must
+  // repaint even when bars are static — no cleanBars change and no live tick
+  // would otherwise trigger a redraw (SQ9 auto-anchor pivots never stamped).
+  useEffect(() => { if (ready) requestAnimationFrame(() => drawRef.current()); }, [ready, gannCfg, layers, smcCfg, advanced, orderFlow, cfg, inspector, analysisBars]);
 
   // --- Exness-style drawing hit-tests (tap on the drawing itself) ---
   const chartXYOfDrawingPoint = (pt: { index: number; price: number; time: number }): { x: number; y: number } | null => {
