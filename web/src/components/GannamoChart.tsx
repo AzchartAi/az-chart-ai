@@ -153,13 +153,17 @@ interface Props {
   drawingsHiddenToken?: number;
   drawingsClearToken?: number;
   /** Exness-style drawing: style for new drawings, erase-one mode, hide-all toggle. */
-  drawingStyle?: { color: string; width: number };
+  drawingStyle?: { color: string; width: number; dash?: boolean };
   drawingErase?: boolean;
   drawingsHidden?: boolean;
   drawingCancelToken?: number;
   drawingRestyleToken?: number;
   drawingDeleteSelectedToken?: number;
   drawingHideSelectedToken?: number;
+  drawingLockToken?: number;
+  drawingDuplicateToken?: number;
+  /** Auto-detected harmonic pattern id to emphasize (khulio list selection). */
+  focusHarmonic?: string | null;
   onDrawingSelect?: (id: string | null, tool?: string) => void;
   onDrawingPlaced?: () => void;
   drawingsPanelOpen?: boolean;
@@ -207,7 +211,7 @@ export default function GannamoChart({
   symbol, frame, mode, cfg, smcCfg, gannCfg, layers, manualPivot, pivotPicker,
   gannPicker, orderFlow, onReplayExit, onAddSq9Pivot, onAddFanPivot, autoAnchorKind, autoAnchorSeq,
   meta, daily, ephemeris, onToggleLayer, onToggleFlowTool, onToggleFan, onOpenSettings, onManualPivot, onStatus, onNetworkError, onPrice, onChartBars, retryKey = 0, drawingTool = null, drawingMagnet = true, drawingsHiddenToken = 0, drawingsClearToken = 0, drawingStyle, drawingErase = false, drawingsHidden = false, drawingCancelToken = 0, drawingRestyleToken = 0, drawingDeleteSelectedToken = 0, drawingHideSelectedToken = 0, onDrawingSelect, onDrawingPlaced, drawingsPanelOpen = false,
-  advanced, market, onAiUpdate, autoScan, schoolPlan = null, schoolTargetExtras = [], institutional = [], target, fitRequest = 0, laserToken = 0, simpleMode = false, disableAstro = false, declutter = false, demoPositions = [], onCloseDemoPosition, onSelectDemoPosition, onModifyDemoPosition, t,
+  advanced, market, onAiUpdate, autoScan, schoolPlan = null, schoolTargetExtras = [], institutional = [], target, fitRequest = 0, laserToken = 0, simpleMode = false, disableAstro = false, declutter = false, demoPositions = [], onCloseDemoPosition, onSelectDemoPosition, onModifyDemoPosition, drawingLockToken = 0, drawingDuplicateToken = 0, focusHarmonic = null, t,
 }: Props) {
   const boxRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -266,15 +270,27 @@ export default function GannamoChart({
   const [replaySpeed, setReplaySpeed] = useState(1);
   const [flowAlert, setFlowAlert] = useState('');
   const [levelFocus, setLevelFocus] = useState<string | null>(null);
-  interface UserDrawing { id: string; tool: string; points: Array<{ index: number; price: number; time: number }>; hidden?: boolean; color?: string; width?: number }
+  interface UserDrawing { id: string; tool: string; points: Array<{ index: number; price: number; time: number }>; hidden?: boolean; color?: string; width?: number; dash?: boolean; locked?: boolean }
   const [userDrawings, setUserDrawings] = useState<UserDrawing[]>([]);
   const pendingRef = useRef<{ tool: string; points: UserDrawing['points'] } | null>(null);
   // Exness-style drawing interaction: rubber-band preview follows the finger,
   // tap-to-select, tap-near-anchor moves that anchor, erase-one mode.
   const previewRef = useRef<{ x: number; y: number } | null>(null);
+  // Big-press handle + drag-to-draw state (owner touch mechanics): a long
+  // press shows a large gold ring offset above the finger at the exact
+  // price/time intersection and opens the inspector; armed tools complete
+  // by drag-and-release as well as tap-tap.
+  const [pressHandle, setPressHandle] = useState<{ x: number; y: number } | null>(null);
+  const longPressTimerRef = useRef<number | null>(null);
+  const pressStartRef = useRef<{ x: number; y: number } | null>(null);
+  const dragStateRef = useRef<{
+    tool: string; startX: number; startY: number; startPt: { index: number; price: number; time: number } | null;
+    moved: boolean; temp: boolean; basePoints: Array<{ index: number; price: number; time: number }>;
+    brush: Array<{ index: number; price: number; time: number }>; lastX: number; lastY: number;
+  } | null>(null);
   const [selectedDrawingId, setSelectedDrawingId] = useState<string | null>(null);
   const selectedDrawingRef = useRef<string | null>(null);
-  const drawingStyleRef = useRef<{ color: string; width: number } | undefined>(drawingStyle);
+  const drawingStyleRef = useRef<{ color: string; width: number; dash?: boolean } | undefined>(drawingStyle);
   drawingStyleRef.current = drawingStyle;
   const userDrawingsRef = useRef<UserDrawing[]>([]);
   userDrawingsRef.current = userDrawings;
@@ -311,6 +327,8 @@ export default function GannamoChart({
             hidden: false,
             color: typeof d.color === 'string' && d.color ? String(d.color) : undefined,
             width: Number.isFinite(Number(d.width)) && Number(d.width) > 0 ? Number(d.width) : undefined,
+            dash: d.dash === true,
+            locked: d.locked === true,
           }))
           .filter((d: UserDrawing) => d.points.length);
       }
@@ -331,7 +349,7 @@ export default function GannamoChart({
     if (minSave > 0 && pend.points.length >= minSave) {
       const style = drawingStyleRef.current;
       setUserDrawings((prev) => {
-        const next = [...prev, { id: `u${Date.now()}-${prev.length}`, tool: pend.tool, points: pend.points, color: style?.color, width: style?.width }];
+        const next = [...prev, { id: `u${Date.now()}-${prev.length}`, tool: pend.tool, points: pend.points, color: style?.color, width: style?.width, dash: style?.dash === true }];
         persistDrawings(next);
         return next;
       });
@@ -350,11 +368,41 @@ export default function GannamoChart({
     const st = drawingStyleRef.current;
     if (!id || !st) return;
     setUserDrawings((prev) => {
-      const next = prev.map((d) => (d.id === id ? { ...d, color: st.color, width: st.width } : d));
+      const next = prev.map((d) => (d.id === id ? { ...d, color: st.color, width: st.width, dash: st.dash === true } : d));
       persistDrawings(next);
       return next;
     });
   }, [drawingRestyleToken]);
+  useEffect(() => {
+    if (!drawingLockToken) return;
+    const id = selectedDrawingRef.current;
+    if (!id) return;
+    setUserDrawings((prev) => {
+      const next = prev.map((d) => (d.id === id ? { ...d, locked: !d.locked } : d));
+      persistDrawings(next);
+      return next;
+    });
+  }, [drawingLockToken]);
+  useEffect(() => {
+    if (!drawingDuplicateToken) return;
+    const id = selectedDrawingRef.current;
+    if (!id) return;
+    const src = userDrawingsRef.current.find((d) => d.id === id);
+    if (!src) return;
+    const stepSec = barStepSeconds();
+    const copy: UserDrawing = {
+      ...src,
+      id: `u${Date.now()}-${Math.floor(Math.random() * 1e6)}`,
+      points: src.points.map((p) => ({ index: p.index + 8, price: p.price, time: p.time > 0 ? p.time + stepSec * 8 : p.time })),
+    };
+    setUserDrawings((prev) => {
+      const next = [...prev, copy];
+      persistDrawings(next);
+      return next;
+    });
+    selectDrawing(copy.id);
+    onStatus?.('⧉ تم نسخ الرسمة');
+  }, [drawingDuplicateToken]);
   useEffect(() => {
     if (!drawingDeleteSelectedToken) return;
     const id = selectedDrawingRef.current;
@@ -1395,6 +1443,15 @@ export default function GannamoChart({
 
     const ts = chart.timeScale();
     const xOf = (i: number) => ts.timeToCoordinate(chartTime(bars[i], frame));
+    // Detectors (harmonics/forming) run on the trailing analysis snapshot,
+    // whose indices are offset from the full display series. Without this
+    // shift their points land far left of the visible window (owner: the
+    // khulio harmonic list was populated but nothing drew on the chart).
+    const analysisOffset = Math.max(0, bars.length - analysisDisplayBars.length);
+    const xOfA = (i: number) => {
+      const j = i + analysisOffset;
+      return j >= 0 && j < bars.length ? xOf(j) : null;
+    };
     const yOf = (p: number) => candleRef.current.priceToCoordinate(p);
     const axisWidth = (() => { try { return candleRef.current.priceScale().width() || 68; } catch { return 68; } })();
 
@@ -2109,24 +2166,56 @@ export default function GannamoChart({
       ctx.save();
       ctx.setLineDash([]);
       const ratios = ['0.618', '0.786', '1.618'];
-      for (const pattern of harmonics.patterns) {
+      // Draw the strongest visible patterns (plus any focused one) so the
+      // chart shows the detected harmonics without turning into spaghetti.
+      const ranked = [...harmonics.patterns].sort((a, b) => b.score - a.score);
+      let drawnHarmonics = 0;
+      for (const pattern of ranked) {
+        const focusKey = `${pattern.name}|${pattern.direction}|${Math.round(pattern.points.D.price * 100) / 100}`;
+        const isFocus = focusHarmonic != null && (pattern.id === focusHarmonic || focusKey === focusHarmonic);
         const points = [pattern.points.X, pattern.points.A, pattern.points.B, pattern.points.C, pattern.points.D];
-        const coords = points.map((point) => ({ x: xOf(point.index), y: yOf(point.price) }));
+        const coords = points.map((point) => ({ x: xOfA(point.index), y: yOf(point.price) }));
         const visible = coords.filter((point) => point.x != null && point.y != null && inView(point.x as number));
+        if (!isFocus && drawnHarmonics >= 10) continue;
         if (visible.length >= 3) {
+          drawnHarmonics += 1;
           ctx.beginPath();
           visible.forEach((point, index) => {
             if (index === 0) ctx.moveTo(point.x as number, point.y as number);
             else ctx.lineTo(point.x as number, point.y as number);
           });
           ctx.closePath();
-          ctx.fillStyle = 'rgba(34,211,238,.06)';
+          ctx.fillStyle = isFocus ? 'rgba(245,192,66,.13)' : 'rgba(34,211,238,.06)';
           ctx.fill();
-          ctx.strokeStyle = '#22d3ee';
-          ctx.lineWidth = 1.2;
+          ctx.strokeStyle = isFocus ? '#F5C042' : '#22d3ee';
+          ctx.lineWidth = isFocus ? 2.2 : 1.2;
           ctx.setLineDash([4, 4]);
           ctx.stroke();
           ctx.setLineDash([]);
+          if (isFocus) {
+            // Focused pattern (khulio list tap): PRZ band at D + dashed TP1 ray.
+            const dCoord = coords[4];
+            const przTop = yOf(pattern.prz.high); const przBot = yOf(pattern.prz.low);
+            if (dCoord.x != null && przTop != null && przBot != null) {
+              ctx.save();
+              ctx.fillStyle = 'rgba(245,197,66,.16)';
+              ctx.fillRect((dCoord.x as number) - 34, Math.min(przTop, przBot), 68, Math.max(2, Math.abs(przBot - przTop)));
+              ctx.strokeStyle = 'rgba(245,192,66,.8)'; ctx.lineWidth = 1;
+              ctx.strokeRect((dCoord.x as number) - 34, Math.min(przTop, przBot), 68, Math.max(2, Math.abs(przBot - przTop)));
+              ctx.restore();
+            }
+            const tpY = yOf(pattern.tp1);
+            const lastCoord = coords[4];
+            if (tpY != null && lastCoord.x != null && tpY >= 0 && tpY <= h) {
+              ctx.save();
+              ctx.setLineDash([6, 4]); ctx.strokeStyle = 'rgba(52,211,153,.9)'; ctx.lineWidth = 1.4;
+              ctx.beginPath(); ctx.moveTo(lastCoord.x as number, tpY); ctx.lineTo(w - axisWidth, tpY); ctx.stroke();
+              ctx.setLineDash([]);
+              ctx.fillStyle = '#6ee7b7'; ctx.font = 'bold 9px Tahoma';
+              ctx.fillText(`TP1 $${fmt(pattern.tp1, unit)}`, (lastCoord.x as number) + 4, tpY - 4);
+              ctx.restore();
+            }
+          }
           // Upper frame stays crisp and dashed; lower body remains a thin border.
           ctx.beginPath();
           const upper = [...visible].sort((a, b) => (a.y as number) - (b.y as number)).slice(0, 2);
@@ -2146,7 +2235,7 @@ export default function GannamoChart({
           if (point.x == null || point.y == null || !inView(point.x)) return;
           ctx.fillText(ratios[index % ratios.length], point.x + 5, point.y - 5);
         });
-        const dX = xOf(pattern.points.D.index);
+        const dX = xOfA(pattern.points.D.index);
         const mid = (pattern.prz.low + pattern.prz.high) / 2;
         const dY = yOf(mid);
         if (dX != null && dY != null && inView(dX)) {
@@ -2164,7 +2253,7 @@ export default function GannamoChart({
             info: {
               source: `${pattern.name} PRZ`,
               price: mid,
-              time: bars[pattern.points.D.index]?.t || '',
+              time: bars[pattern.points.D.index + analysisOffset]?.t || '',
               detail: `${pattern.direction} · score ${pattern.score} · ${pattern.completed ? 'complete' : 'pending'}`,
             },
           });
@@ -2179,7 +2268,7 @@ export default function GannamoChart({
       ctx.save();
       for (const f of liveForming) {
         const pts = [f.points.X, f.points.A, f.points.B, ...(f.points.C ? [f.points.C] : [])];
-        const coords = pts.map((point) => ({ x: xOf(point.index), y: yOf(point.price) }));
+        const coords = pts.map((point) => ({ x: xOfA(point.index), y: yOf(point.price) }));
         const lastPt = coords[coords.length - 1];
         if (lastPt.x == null || lastPt.y == null) continue;
         const color = f.direction === 'bull' ? '#34d399' : '#fb7185';
@@ -3037,9 +3126,20 @@ export default function GannamoChart({
         ctx.lineWidth = d.width || drawingStyleRef.current?.width || 2;
         ctx.strokeStyle = baseColor;
         ctx.fillStyle = baseColor;
+        if (d.dash) ctx.setLineDash([7, 5]);
         const dot = (q: { x: number; y: number }) => {
-          ctx.beginPath(); ctx.arc(q.x, q.y, selected ? 5 : 3.2, 0, Math.PI * 2); ctx.fill();
-          if (selected) { ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.6; ctx.stroke(); ctx.strokeStyle = baseColor; }
+          if (selected) {
+            // Big gold hollow touch handle (owner): easy to grab with a finger
+            // without covering the exact anchor point.
+            ctx.beginPath(); ctx.arc(q.x, q.y, 11, 0, Math.PI * 2);
+            ctx.fillStyle = 'rgba(11,15,26,.55)'; ctx.fill();
+            ctx.strokeStyle = '#F5C042'; ctx.lineWidth = 2.4; ctx.stroke();
+            ctx.beginPath(); ctx.arc(q.x, q.y, 3, 0, Math.PI * 2);
+            ctx.fillStyle = '#FDE68A'; ctx.fill();
+            ctx.strokeStyle = baseColor; ctx.fillStyle = baseColor;
+          } else {
+            ctx.beginPath(); ctx.arc(q.x, q.y, 3.2, 0, Math.PI * 2); ctx.fill();
+          }
         };
         if (d.tool === 'hline' && pts[0]) {
           // Uniform line style for all four line tools: solid, same width.
@@ -3180,6 +3280,50 @@ export default function GannamoChart({
             ctx.textAlign = 'left';
             ctx.restore();
           });
+        } else if (d.tool === 'brush' && pts.length >= 1) {
+          // Freehand brush: smooth polyline following the finger path.
+          ctx.save();
+          ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+          ctx.beginPath();
+          pts.forEach((q, qi) => { if (qi === 0) ctx.moveTo(q.x, q.y); else ctx.lineTo(q.x, q.y); });
+          ctx.stroke();
+          ctx.restore();
+          if (pts.length === 1) dot(pts[0]);
+        } else if ((d.tool === 'long' || d.tool === 'short') && pts.length >= 2) {
+          // Long/Short position: entry line, stop zone (red), target zone
+          // (green, 2R), RR label in the middle. Drag the handles to resize.
+          const entry = d.points[0].price;
+          const stop = d.points[1].price;
+          const risk = d.tool === 'long' ? entry - stop : stop - entry;
+          const x1 = Math.min(pts[0].x, pts[1].x);
+          const x2 = Math.max(pts[0].x, pts[1].x) + 90;
+          const entryY = pts[0].y; const stopY = pts[1].y;
+          if (risk > 0) {
+            const targetPrice = d.tool === 'long' ? entry + risk * 2 : entry - risk * 2;
+            const targetY = yOf2(targetPrice);
+            if (targetY != null) {
+              ctx.save();
+              ctx.fillStyle = 'rgba(52,211,153,.16)';
+              ctx.fillRect(x1, Math.min(entryY, targetY), x2 - x1, Math.max(2, Math.abs(targetY - entryY)));
+              ctx.fillStyle = 'rgba(251,113,133,.16)';
+              ctx.fillRect(x1, Math.min(entryY, stopY), x2 - x1, Math.max(2, Math.abs(stopY - entryY)));
+              ctx.strokeStyle = '#34d399'; ctx.lineWidth = 1.2;
+              ctx.strokeRect(x1, Math.min(entryY, targetY), x2 - x1, Math.max(2, Math.abs(targetY - entryY)));
+              ctx.strokeStyle = '#fb7185';
+              ctx.strokeRect(x1, Math.min(entryY, stopY), x2 - x1, Math.max(2, Math.abs(stopY - entryY)));
+              ctx.font = 'bold 9px Tahoma';
+              ctx.fillStyle = '#6ee7b7';
+              ctx.fillText(`Target $${fmt(targetPrice, unit)} · +2R`, x1 + 4, Math.min(entryY, targetY) + 11);
+              ctx.fillStyle = '#fda4af';
+              ctx.fillText(`Stop $${fmt(stop, unit)} · −1R`, x1 + 4, Math.max(entryY, stopY) - 4);
+              ctx.fillStyle = '#FDE68A';
+              ctx.fillText(`RR 1:2 · ${d.tool === 'long' ? 'شراء ▲' : 'بيع ▼'}`, x1 + 4, (entryY + stopY) / 2 + 3);
+              ctx.restore();
+              ctx.strokeStyle = baseColor; ctx.lineWidth = d.width || 2;
+            }
+          }
+          ctx.beginPath(); ctx.moveTo(x1, entryY); ctx.lineTo(x2, entryY); ctx.stroke();
+          dot(pts[0]); dot(pts[1]);
         } else if (d.tool === 'fib-retrace' || d.tool === 'fib-extension') {
           const [a, b2] = [pts[0], pts[1]];
           if (a && b2) {
@@ -3188,11 +3332,12 @@ export default function GannamoChart({
             ctx.font = 'bold 9px Tahoma';
             levels.forEach((lv, li) => {
               const y = a.y + (b2.y - a.y) * lv;
+              const levelPrice = d.points[0].price + (d.points[1].price - d.points[0].price) * lv;
               ctx.strokeStyle = li === 0 || li === levels.length - 1 ? baseColor : 'rgba(148,163,184,.75)';
               ctx.setLineDash(li === 0 || li === levels.length - 1 ? [] : [5, 4]);
               ctx.beginPath(); ctx.moveTo(a.x, y); ctx.lineTo(b2.x, y); ctx.stroke(); ctx.setLineDash([]);
               ctx.fillStyle = '#FDE68A';
-              ctx.fillText(`${(lv * 100).toFixed(1)}%`, Math.min(a.x, b2.x) + 4, y - 3);
+              ctx.fillText(`${lv} ($${fmt(levelPrice, unit)})`, Math.min(a.x, b2.x) + 4, y - 3);
             });
             ctx.strokeStyle = baseColor; ctx.lineWidth = d.width || 2;
             ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b2.x, b2.y); ctx.stroke();
@@ -3258,8 +3403,13 @@ export default function GannamoChart({
             }
           }
           ctx.setLineDash([]);
-          ctx.fillStyle = drawingStyleRef.current?.color || '#F5C042';
-          ctx.beginPath(); ctx.arc(pv.x, pv.y, 3.2, 0, Math.PI * 2); ctx.fill();
+          // Live finger handle: big hollow gold ring so the finger never
+          // covers the exact anchor being placed.
+          ctx.beginPath(); ctx.arc(pv.x, pv.y, 10, 0, Math.PI * 2);
+          ctx.fillStyle = 'rgba(11,15,26,.55)'; ctx.fill();
+          ctx.strokeStyle = '#F5C042'; ctx.lineWidth = 2.2; ctx.stroke();
+          ctx.beginPath(); ctx.arc(pv.x, pv.y, 2.6, 0, Math.PI * 2);
+          ctx.fillStyle = '#FDE68A'; ctx.fill();
           ctx.restore();
         }
       }
@@ -3301,7 +3451,7 @@ export default function GannamoChart({
     root?.setAttribute('data-unicorn-count', String(institutionalCounts.unicorn));
 
     ctx.restore();
-  }, [bars, frame, mode, cfg, smcCfg, gannCfg, layers, ephemeris, aspectLines, smc, pivot, fanRays, renderSq9Pivots, unit, visibleRange, macd, gannCfg.showMacd, inspector, orderFlow, profiles, deltaData, sweeps, replayIndex, flowAlert, displayBars, elliott, harmonics, liquidityData, mergedSetups, advanced, market, autoScan, schoolPlan, schoolTargetExtras, institutionalCounts, target, laserToken, simpleMode, ladder, ladderAnchors, levelFocus, showPastHits, demoPositions, drawLiquidity, rsiSeries, liveForming, userDrawings, drawingsHidden, selectedDrawingId]);
+  }, [bars, frame, mode, cfg, smcCfg, gannCfg, layers, ephemeris, aspectLines, smc, pivot, fanRays, renderSq9Pivots, unit, visibleRange, macd, gannCfg.showMacd, inspector, orderFlow, profiles, deltaData, sweeps, replayIndex, flowAlert, displayBars, analysisDisplayBars, elliott, harmonics, liquidityData, mergedSetups, advanced, market, autoScan, schoolPlan, schoolTargetExtras, institutionalCounts, target, laserToken, simpleMode, ladder, ladderAnchors, levelFocus, showPastHits, demoPositions, drawLiquidity, rsiSeries, liveForming, userDrawings, drawingsHidden, selectedDrawingId, focusHarmonic]);
 
   drawRef.current = draw;
   useEffect(() => { if (ready) requestAnimationFrame(draw); }, [ready]);
@@ -3432,7 +3582,14 @@ export default function GannamoChart({
 
   // Manual drawing placement through the chart's own click event. Using
   // subscribeClick (not an overlay) means panning never drops a point.
-  const placeDrawingFromChart = (param: any): boolean => {
+  const suppressClickUntilRef = useRef(0);
+  const placeDrawingFromChart = (param: any, internal = false): boolean => {
+    // A completed pointer-drag already placed its points; swallow the click
+    // the browser synthesizes right after pointer-up so nothing doubles.
+    if (!internal && Date.now() <= suppressClickUntilRef.current) {
+      suppressClickUntilRef.current = 0;
+      return true;
+    }
     const tapPt = param?.point;
     const hasTap = tapPt && Number.isFinite(tapPt.x) && Number.isFinite(tapPt.y);
     // Erase-one mode: tap a drawing to delete only that drawing.
@@ -3458,6 +3615,10 @@ export default function GannamoChart({
       const selId = selectedDrawingRef.current;
       if (selId) {
         const sel = userDrawingsRef.current.find((d) => d.id === selId);
+        if (sel?.locked) {
+          onStatus?.('🔒 الرسمة مقفلة — فك القفل من الشريط العائم لتحريكها');
+          return true;
+        }
         if (sel) {
           let anchorIdx = -1;
           sel.points.forEach((p, i) => {
@@ -3487,15 +3648,16 @@ export default function GannamoChart({
     }
     const kind = drawingTool;
     if (kind === 'gann-fan' || kind === 'gann-sq9') return true;
+    if (kind === 'brush') return true; // freehand is collected by pointer drag
     const point = pointFromChartParam(param);
     if (!point) return true;
     const style = drawingStyleRef.current;
     const isHarmonic = kind === 'harmonic';
     const isElliott = kind === 'elliott';
-    const twoClick = kind === 'trendline' || kind === 'ray' || kind === 'measure' || kind === 'fib-retrace' || kind === 'fib-extension';
+    const twoClick = kind === 'trendline' || kind === 'ray' || kind === 'measure' || kind === 'fib-retrace' || kind === 'fib-extension' || kind === 'long' || kind === 'short';
     if (!twoClick && !isHarmonic && !isElliott) {
       setUserDrawings((prev) => {
-        const next = [...prev, { id: `u${Date.now()}-${prev.length}`, tool: kind, points: [point], color: style?.color, width: style?.width }];
+        const next = [...prev, { id: `u${Date.now()}-${prev.length}`, tool: kind, points: [point], color: style?.color, width: style?.width, dash: style?.dash === true }];
         persistDrawings(next);
         return next;
       });
@@ -3521,7 +3683,7 @@ export default function GannamoChart({
       return true;
     }
     setUserDrawings((prev) => {
-      const next = [...prev, { id: `u${Date.now()}-${prev.length}`, tool: kind, points, color: style?.color, width: style?.width }];
+      const next = [...prev, { id: `u${Date.now()}-${prev.length}`, tool: kind, points, color: style?.color, width: style?.width, dash: style?.dash === true }];
       persistDrawings(next);
       return next;
     });
@@ -3542,12 +3704,149 @@ export default function GannamoChart({
       if (dirUp ? pr[4] < pr[1] : pr[4] > pr[1]) issues.push('الموجة 4 دخلت على 1');
       onStatus?.(issues.length ? `⚠ ${issues.join(' · ')}` : '🌊 موجي سليم ✓');
     } else {
-      onStatus?.(kind.startsWith('fib') ? '📐 تم رسم فيبوناتشي' : '📏 تم رسم الخط');
+      onStatus?.(kind.startsWith('fib')
+        ? '📐 تم رسم فيبوناتشي'
+        : kind === 'long' || kind === 'short'
+          ? '📊 تم إنشاء الصفقة — اسحب مقابض الدخول والوقف للتعديل'
+          : '📏 تم رسم الخط');
     }
     onDrawingPlaced?.();
     return true;
   };
   drawingClickRef.current = placeDrawingFromChart;
+
+  const panePointFromClient = (clientX: number, clientY: number): { x: number; y: number } | null => {
+    const rect = boxRef.current?.getBoundingClientRect();
+    if (!rect) return null;
+    return { x: clientX - rect.left, y: clientY - rect.top };
+  };
+  const pointFromClient = (clientX: number, clientY: number) => {
+    const pp = panePointFromClient(clientX, clientY);
+    return pp ? pointFromChartParam({ point: pp }) : null;
+  };
+  const DRAG_DRAW_TOOLS = ['trendline', 'ray', 'measure', 'fib-retrace', 'fib-extension', 'long', 'short', 'harmonic', 'elliott', 'brush'];
+  const onChartPointerDownCapture = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!(e.target instanceof HTMLCanvasElement)) return;
+    const pp = panePointFromClient(e.clientX, e.clientY);
+    if (!pp) return;
+    setPressHandle(pp);
+    pressStartRef.current = { x: e.clientX, y: e.clientY };
+    const tool = drawingTool;
+    if (!tool && !drawingErase) {
+      if (longPressTimerRef.current) window.clearTimeout(longPressTimerRef.current);
+      const locked = pp;
+      longPressTimerRef.current = window.setTimeout(() => {
+        longPressTimerRef.current = null;
+        clickInspectorRef.current?.(locked.x, locked.y);
+      }, 380);
+      return;
+    }
+    if (tool && DRAG_DRAW_TOOLS.includes(tool)) {
+      e.stopPropagation();
+      const pt = pointFromClient(e.clientX, e.clientY);
+      const pend = pendingRef.current;
+      dragStateRef.current = {
+        tool, startX: e.clientX, startY: e.clientY, startPt: pt, moved: false, temp: false,
+        basePoints: pend && pend.tool === tool ? [...pend.points] : [],
+        brush: tool === 'brush' && pt ? [pt] : [], lastX: e.clientX, lastY: e.clientY,
+      };
+      if (tool === 'brush' && pt) pendingRef.current = { tool: 'brush', points: [pt] };
+      previewRef.current = pp;
+    }
+  };
+  const onChartPointerMoveCapture = (e: React.PointerEvent<HTMLDivElement>) => {
+    const drag = dragStateRef.current;
+    const pp = panePointFromClient(e.clientX, e.clientY);
+    if (!pp) return;
+    if (drag) {
+      if (Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY) > 6) drag.moved = true;
+      if (!drag.moved) return;
+      e.stopPropagation();
+      setPressHandle(pp);
+      previewRef.current = pp;
+      const pt = pointFromClient(e.clientX, e.clientY);
+      if (!pt) return;
+      if (drag.tool === 'brush') {
+        if (Math.hypot(e.clientX - drag.lastX, e.clientY - drag.lastY) > 4) {
+          drag.brush.push(pt);
+          drag.lastX = e.clientX; drag.lastY = e.clientY;
+          pendingRef.current = { tool: 'brush', points: [...drag.brush] };
+          drawRef.current();
+        }
+      } else if (drag.tool === 'harmonic' || drag.tool === 'elliott') {
+        const pts = drag.temp && drag.basePoints.length
+          ? [...drag.basePoints.slice(0, -1), pt]
+          : drag.temp
+            ? [pt]
+            : [...drag.basePoints, pt];
+        drag.basePoints = pts;
+        drag.temp = true;
+        pendingRef.current = { tool: drag.tool, points: pts };
+        drawRef.current();
+      } else {
+        const pts = drag.basePoints.length ? [...drag.basePoints, pt] : (drag.startPt ? [drag.startPt, pt] : [pt]);
+        pendingRef.current = { tool: drag.tool, points: pts };
+        drawRef.current();
+      }
+      return;
+    }
+    // No armed tool: a real pan cancels the long-press inspector.
+    const st = pressStartRef.current;
+    if (st && Math.hypot(e.clientX - st.x, e.clientY - st.y) > 14) {
+      if (longPressTimerRef.current) { window.clearTimeout(longPressTimerRef.current); longPressTimerRef.current = null; }
+      if (Math.hypot(e.clientX - st.x, e.clientY - st.y) > 40) setPressHandle(null);
+    }
+  };
+  const finishChartPointer = (e: React.PointerEvent<HTMLDivElement>, commit: boolean) => {
+    if (longPressTimerRef.current) { window.clearTimeout(longPressTimerRef.current); longPressTimerRef.current = null; }
+    const drag = dragStateRef.current;
+    dragStateRef.current = null;
+    pressStartRef.current = null;
+    setPressHandle(null);
+    if (!drag) return;
+    if (!commit || !drag.moved) {
+      if (drag.tool === 'brush') pendingRef.current = null;
+      else if ((drag.tool === 'harmonic' || drag.tool === 'elliott') && drag.temp) {
+        pendingRef.current = drag.basePoints.length > 1 ? { tool: drag.tool, points: drag.basePoints.slice(0, -1) } : null;
+      } else pendingRef.current = drag.basePoints.length ? { tool: drag.tool, points: drag.basePoints } : null;
+      previewRef.current = null;
+      return;
+    }
+    e.stopPropagation();
+    suppressClickUntilRef.current = Date.now() + 600;
+    const pp = panePointFromClient(e.clientX, e.clientY);
+    if (drag.tool === 'brush') {
+      const pts = drag.brush;
+      pendingRef.current = null;
+      previewRef.current = null;
+      if (pts.length) {
+        const style = drawingStyleRef.current;
+        setUserDrawings((prev) => {
+          const next = [...prev, { id: `u${Date.now()}-${prev.length}`, tool: 'brush', points: pts, color: style?.color, width: style?.width, dash: style?.dash === true }];
+          persistDrawings(next);
+          return next;
+        });
+        onStatus?.('🖌 تم رسم الفرشاة الحرة');
+        onDrawingPlaced?.();
+      }
+      drawRef.current();
+      return;
+    }
+    if (drag.tool === 'harmonic' || drag.tool === 'elliott') {
+      pendingRef.current = drag.basePoints.length > 1 ? { tool: drag.tool, points: drag.basePoints.slice(0, -1) } : null;
+      previewRef.current = null;
+      if (pp) placeDrawingFromChart({ point: pp }, true);
+      return;
+    }
+    // Two-point tools: drag defines both ends (or completes the tapped first point).
+    pendingRef.current = drag.basePoints.length ? { tool: drag.tool, points: drag.basePoints } : null;
+    previewRef.current = null;
+    if (!drag.basePoints.length && drag.startPt) {
+      const sxy = chartXYOfDrawingPoint(drag.startPt);
+      if (sxy) placeDrawingFromChart({ point: sxy }, true);
+    }
+    if (pp) placeDrawingFromChart({ point: pp }, true);
+  };
 
   const handleCanvasClick = (event: React.MouseEvent<HTMLCanvasElement>) => {
     // Drawing placement is routed through the chart click event so panning
@@ -3684,6 +3983,10 @@ export default function GannamoChart({
   return (
     <div
       className="relative h-full w-full overflow-hidden bg-ink"
+      onPointerDownCapture={onChartPointerDownCapture}
+      onPointerMoveCapture={onChartPointerMoveCapture}
+      onPointerUpCapture={(e) => finishChartPointer(e, true)}
+      onPointerCancelCapture={(e) => finishChartPointer(e, false)}
       dir="ltr"
       data-chart-target={target ? target.id : ''}
       data-scan-stage="2"
@@ -3926,26 +4229,18 @@ export default function GannamoChart({
           <span className="hidden text-slate-500 sm:inline" translate="no">{t('flow.replayHint')}</span>
         </div>
       )}
+      {pressHandle && (
+        <div data-press-handle="true" className="pointer-events-none absolute z-40" style={{ left: pressHandle.x, top: pressHandle.y }}>
+          <div className="absolute h-[68px] w-[68px] -translate-x-1/2 rounded-full border-2 border-gold shadow-[0_0_18px_rgba(245,192,66,.45)]" style={{ top: -86 }} />
+          <div className="absolute left-1/2 top-[-18px] h-[18px] w-px -translate-x-1/2 bg-gold/80" />
+          <div className="absolute h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-gold bg-[rgba(11,15,26,.65)]" />
+        </div>
+      )}
       {inspector && (
         <div
           dir="ltr"
           data-inspector="true"
-          className="chart-setup-card absolute z-30 max-h-[62%] w-64 overflow-y-auto rounded-xl border border-gold/40 bg-[rgba(11,15,26,.5)] p-3 text-[10px] shadow-2xl"
-          style={(() => {
-            const anchorPt = (inspector as { anchor?: { x: number; y: number } }).anchor;
-            if (!anchorPt) return { right: 40, top: 64 };
-            const boxW = boxRef.current?.clientWidth ?? 390;
-            const boxH = boxRef.current?.clientHeight ?? 600;
-            const left = Math.min(Math.max(8, anchorPt.x + 14), Math.max(8, boxW - 264));
-            // Stick to the finger: below the anchor when space allows, above
-            // it otherwise (card height is capped at 62% of the chart box).
-            const cardH = Math.min(boxH * 0.62, 260);
-            const below = anchorPt.y + 16;
-            const top = below + cardH <= boxH - 8
-              ? below
-              : Math.max(8, anchorPt.y - cardH - 16);
-            return { left, top: Math.min(top, Math.max(8, boxH - cardH - 8)) };
-          })()}
+          className="chart-setup-card absolute inset-x-2 bottom-2 z-30 max-h-[44%] overflow-y-auto rounded-xl border border-gold/50 bg-[rgba(11,15,26,.88)] p-3 text-[10px] shadow-2xl backdrop-blur-md"
         >
           <div className="mb-2 flex items-center justify-between gap-2">
             <span className="font-bold text-gold">{t('inspector.title')}</span>

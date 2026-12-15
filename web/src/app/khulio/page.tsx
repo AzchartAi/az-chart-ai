@@ -61,6 +61,13 @@ export default function KhulioPage() {
   const [barsLite, setBarsLite] = useState<{ ts?: number; c: number; h: number; l: number; v?: number }[]>([]);
   const [fitToken, setFitToken] = useState(0);
   const [panel, setPanel] = useState<'target' | 'smc' | 'liquidity' | 'harmonic' | null>('target');
+  const [focusHarmonic, setFocusHarmonic] = useState<string | null>(null);
+  const harmonicKey = (p: { name: string; direction: string; points: { D: { price: number } } }) =>
+    `${p.name}|${p.direction}|${Math.round(p.points.D.price * 100) / 100}`;
+  const focusPattern = (key: string) => {
+    setFocusHarmonic((prev) => (prev === key ? null : key));
+    document.querySelector('[data-khulio-chart="true"]')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  };
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -337,9 +344,17 @@ export default function KhulioPage() {
             {harmonics?.patterns.length ? (
               <ul className="space-y-1 text-[10px] text-slate-300">
                 {harmonics.patterns.slice(0, 6).map((p) => (
-                  <li key={p.id} className="flex items-center justify-between gap-2 rounded-lg border border-line bg-ink/50 px-2 py-1.5">
-                    <span translate="no">{p.direction === 'bull' ? '▲' : '▼'} {p.name}</span>
-                    <span translate="no">TP1 {fmt(p.tp1)}</span>
+                  <li key={p.id}>
+                    <button
+                      type="button"
+                      data-khulio-harmonic-focus={harmonicKey(p)}
+                      aria-pressed={focusHarmonic === harmonicKey(p)}
+                      onClick={() => focusPattern(harmonicKey(p))}
+                      className={`flex w-full items-center justify-between gap-2 rounded-lg border px-2 py-1.5 text-right ${focusHarmonic === harmonicKey(p) ? 'border-gold bg-gold/15 text-gold' : 'border-line bg-ink/50'}`}
+                    >
+                      <span translate="no">{p.direction === 'bull' ? '▲' : '▼'} {p.name} · {Math.round(p.score)}%</span>
+                      <span translate="no">TP1 {fmt(p.tp1)}</span>
+                    </button>
                   </li>
                 ))}
               </ul>
@@ -372,7 +387,7 @@ export default function KhulioPage() {
               onToggleLayer={() => {}} onOpenSettings={() => {}} onManualPivot={() => {}}
               orderFlow={KHULIO_ORDER_FLOW}
               advanced={advanced} market={null}
-              fitRequest={fitToken} disableAstro declutter
+              fitRequest={fitToken} disableAstro declutter focusHarmonic={focusHarmonic}
               onPrice={setLivePrice}
               onChartBars={(next) => setBarsLite((prev) => {
                 const a = prev[prev.length - 1]; const b = next[next.length - 1];
@@ -465,9 +480,17 @@ export default function KhulioPage() {
             {harmonics?.patterns.length ? (
               <ul className="space-y-1 text-[10px] text-slate-300">
                 {harmonics.patterns.slice(0, 5).map((p) => (
-                  <li key={p.id} className="flex items-center justify-between gap-2 rounded-lg border border-line bg-ink/50 px-2 py-1.5">
-                    <span translate="no">{p.direction === 'bull' ? '▲' : '▼'} {p.name}</span>
-                    <span translate="no">TP1 {fmt(p.tp1)}</span>
+                  <li key={p.id}>
+                    <button
+                      type="button"
+                      data-khulio-harmonic-focus={harmonicKey(p)}
+                      aria-pressed={focusHarmonic === harmonicKey(p)}
+                      onClick={() => focusPattern(harmonicKey(p))}
+                      className={`flex w-full items-center justify-between gap-2 rounded-lg border px-2 py-1.5 text-right ${focusHarmonic === harmonicKey(p) ? 'border-gold bg-gold/15 text-gold' : 'border-line bg-ink/50'}`}
+                    >
+                      <span translate="no">{p.direction === 'bull' ? '▲' : '▼'} {p.name} · {Math.round(p.score)}%</span>
+                      <span translate="no">TP1 {fmt(p.tp1)}</span>
+                    </button>
                   </li>
                 ))}
               </ul>

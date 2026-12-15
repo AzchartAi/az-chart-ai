@@ -401,7 +401,7 @@ export default function Page() {
   // Drawing state: ONE uniform width (2), a persisted COLOR PER TOOL chosen
   // by long-pressing the tool button (owner), erase-one mode, hide-all
   // toggle (this session), selected-drawing actions.
-  const [drawingStyle, setDrawingStyle] = useState<{ color: string; width: number }>({ color: '#F5C042', width: 2 });
+  const [drawingStyle, setDrawingStyle] = useState<{ color: string; width: number; dash?: boolean }>({ color: '#F5C042', width: 2, dash: false });
   const [toolColors, setToolColors] = useState<Partial<Record<DrawingToolId, string>>>({});
   const [colorTool, setColorTool] = useState<DrawingToolId | null>(null);
   const longPressTimerRef = useRef<number | null>(null);
@@ -412,6 +412,9 @@ export default function Page() {
   const [drawingRestyleToken, setDrawingRestyleToken] = useState(0);
   const [drawingDeleteSelectedToken, setDrawingDeleteSelectedToken] = useState(0);
   const [drawingHideSelectedToken, setDrawingHideSelectedToken] = useState(0);
+  const [drawingLockToken, setDrawingLockToken] = useState(0);
+  const [drawingDuplicateToken, setDrawingDuplicateToken] = useState(0);
+  const [selectedDrawingLocked, setSelectedDrawingLocked] = useState(false);
   const [selectedDrawingId, setSelectedDrawingId] = useState<string | null>(null);
   const [selectedDrawingTool, setSelectedDrawingTool] = useState<string | null>(null);
   const [confirmClearDrawings, setConfirmClearDrawings] = useState(false);
@@ -432,7 +435,7 @@ export default function Page() {
   }, [confirmClearDrawings]);
   const applyToolColor = useCallback((tool: DrawingToolId, color: string) => {
     setToolColors((prev) => ({ ...prev, [tool]: color }));
-    setDrawingStyle({ color, width: 2 });
+    setDrawingStyle((prev) => ({ color, width: 2, dash: prev.dash }));
     if (selectedDrawingId && selectedDrawingTool === tool) setDrawingRestyleToken((v) => v + 1);
     setColorTool(null);
   }, [selectedDrawingId, selectedDrawingTool]);
@@ -1518,7 +1521,7 @@ export default function Page() {
     setColorTool(null);
     // Uniform width 2 for every tool; color comes from this tool's long-press
     // choice (persisted), defaulting to the house gold.
-    setDrawingStyle({ color: toolColors[tool] || '#F5C042', width: 2 });
+    setDrawingStyle({ color: toolColors[tool] || '#F5C042', width: 2, dash: false });
     setDrawingTool(tool);
     setDrawingPanelOpen(false);
     if (tool === 'gann-fan' || tool === 'gann-sq9') {
@@ -1671,7 +1674,8 @@ export default function Page() {
                     drawingStyle={drawingStyle} drawingErase={drawingErase} drawingsHidden={drawingsHiddenAll}
                     drawingCancelToken={drawingCancelToken} drawingRestyleToken={drawingRestyleToken}
                     drawingDeleteSelectedToken={drawingDeleteSelectedToken} drawingHideSelectedToken={drawingHideSelectedToken}
-                    onDrawingSelect={(id, tool) => { setSelectedDrawingId(id); setSelectedDrawingTool(tool || null); }}
+                    drawingLockToken={drawingLockToken} drawingDuplicateToken={drawingDuplicateToken}
+                    onDrawingSelect={(id, tool) => { setSelectedDrawingId(id); setSelectedDrawingTool(tool || null); setSelectedDrawingLocked(false); }}
                     onDrawingPlaced={() => {}}
                     onNetworkError={setNetworkError} retryKey={retryKey} t={t}
                  />
@@ -1839,7 +1843,80 @@ export default function Page() {
                     </div>
                   )}
                   {selectedDrawingId && (
-                    <div data-drawing-selected-actions="true" className="absolute left-2 top-2 z-30 flex gap-1">
+                    <div data-drawing-selected-actions="true" className="absolute left-2 top-2 z-30 flex max-w-[calc(100%-56px)] flex-wrap gap-1">
+                      <button
+                        type="button"
+                        data-drawing-move-selected="true"
+                        aria-label={lang === 'en' ? 'Move drawing point: tap a point' : 'تحريك الرسمة: المس أي نقطة'}
+                        title={lang === 'en' ? 'Move: tap a point' : 'تحريك: المس أي نقطة'}
+                        onClick={() => setInsight(selectedDrawingLocked ? (lang === 'en' ? '🔒 Locked — unlock first' : '🔒 مقفلة — فك القفل أولًا') : (lang === 'en' ? '✥ Tap any point of the drawing to move it' : '✥ المس أي نقطة من الرسمة لنقلها'))}
+                        className="flex h-9 w-9 items-center justify-center rounded-lg border border-gold/60 bg-[rgba(11,15,26,.85)] text-[15px] text-gold"
+                      >
+                        <span aria-hidden="true">✥</span>
+                      </button>
+                      <button
+                        type="button"
+                        data-drawing-lock-selected="true"
+                        aria-pressed={selectedDrawingLocked}
+                        aria-label={lang === 'en' ? 'Lock/unlock selected drawing' : 'قفل/فك قفل الرسمة المحددة'}
+                        title={lang === 'en' ? 'Lock' : 'قفل'}
+                        onClick={() => { setDrawingLockToken((v) => v + 1); setSelectedDrawingLocked((v) => !v); }}
+                        className={`flex h-9 w-9 items-center justify-center rounded-lg border bg-[rgba(11,15,26,.85)] text-[15px] ${selectedDrawingLocked ? 'border-gold bg-gold/25 text-gold' : 'border-gold/60 text-gold'}`}
+                      >
+                        <span aria-hidden="true">{selectedDrawingLocked ? '🔒' : '🔓'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        data-drawing-color-selected="true"
+                        aria-label={lang === 'en' ? 'Cycle drawing color' : 'تغيير لون الرسمة'}
+                        title={lang === 'en' ? 'Color' : 'اللون'}
+                        onClick={() => {
+                          const palette = ['#F5C042', '#22D3EE', '#34D399', '#FB7185', '#A78BFA', '#E2E8F0'];
+                          const idx = Math.max(0, palette.indexOf(drawingStyle.color));
+                          setDrawingStyle((prev) => ({ ...prev, color: palette[(idx + 1) % palette.length] }));
+                          setDrawingRestyleToken((v) => v + 1);
+                        }}
+                        className="flex h-9 w-9 items-center justify-center rounded-lg border border-gold/60 bg-[rgba(11,15,26,.85)] text-[15px] text-gold"
+                      >
+                        <span aria-hidden="true">🎨</span>
+                      </button>
+                      <button
+                        type="button"
+                        data-drawing-width-selected="true"
+                        aria-label={lang === 'en' ? 'Cycle line width' : 'تغيير سُمك الخط'}
+                        title={lang === 'en' ? 'Width' : 'السُمك'}
+                        onClick={() => {
+                          setDrawingStyle((prev) => ({ ...prev, width: prev.width >= 3 ? 1 : prev.width + 1 }));
+                          setDrawingRestyleToken((v) => v + 1);
+                        }}
+                        className="flex h-9 min-w-9 items-center justify-center rounded-lg border border-gold/60 bg-[rgba(11,15,26,.85)] px-1 text-[10px] font-bold text-gold"
+                      >
+                        <span translate="no">{drawingStyle.width}px</span>
+                      </button>
+                      <button
+                        type="button"
+                        data-drawing-dash-selected="true"
+                        aria-pressed={Boolean(drawingStyle.dash)}
+                        aria-label={lang === 'en' ? 'Toggle dashed line style' : 'نمط الخط المتقطع'}
+                        title={lang === 'en' ? 'Dashed' : 'متقطع'}
+                        onClick={() => {
+                          setDrawingStyle((prev) => ({ ...prev, dash: !prev.dash }));
+                          setDrawingRestyleToken((v) => v + 1);
+                        }}
+                        className={`flex h-9 w-9 items-center justify-center rounded-lg border bg-[rgba(11,15,26,.85)] text-[15px] ${drawingStyle.dash ? 'border-gold bg-gold/25 text-gold' : 'border-gold/60 text-gold'}`}
+                      >
+                        <span aria-hidden="true">┅</span>
+                      </button>
+                      <button
+                        type="button"
+                        data-drawing-duplicate-selected="true"
+                        aria-label={lang === 'en' ? 'Duplicate selected drawing' : 'نسخ الرسمة المحددة'}
+                        title={lang === 'en' ? 'Duplicate' : 'نسخ'}
+                        onClick={() => setDrawingDuplicateToken((v) => v + 1)}
+                        className="flex h-9 w-9 items-center justify-center rounded-lg border border-gold/60 bg-[rgba(11,15,26,.85)] text-[15px] text-gold"
+                      >
+                        <span aria-hidden="true">⧉</span>
+                      </button>
                       <button
                         type="button"
                         data-drawing-delete-selected="true"

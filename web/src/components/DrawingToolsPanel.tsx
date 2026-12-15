@@ -7,7 +7,8 @@ export type DrawingToolId =
   | 'trendline' | 'ray' | 'hline' | 'vline' | 'measure'
   | 'fib-retrace' | 'fib-extension'
   | 'gann-fan' | 'gann-sq9'
-  | 'harmonic' | 'elliott';
+  | 'harmonic' | 'elliott'
+  | 'brush' | 'long' | 'short';
 
 export interface DrawingToolDef { id: DrawingToolId; icon: ReactNode; labelAr: string; labelEn: string }
 
@@ -61,6 +62,9 @@ export const DRAWING_TOOLS: DrawingToolDef[] = [
   { id: 'gann-sq9', icon: '▦', labelAr: 'مربع التسعة', labelEn: 'Square of 9' },
   { id: 'harmonic', icon: '🌀', labelAr: 'هارمونك يدوي XABCD', labelEn: 'Manual Harmonic' },
   { id: 'elliott', icon: '🌊', labelAr: 'موجي يدوي إليوت', labelEn: 'Manual Elliott Wave' },
+  { id: 'brush', icon: <span aria-hidden="true" className="text-[16px] leading-none text-cyan-300">∿</span>, labelAr: 'فرشاة حرة', labelEn: 'Free Brush' },
+  { id: 'long', icon: <span aria-hidden="true" className="text-[15px] leading-none text-emerald-400">▲</span>, labelAr: 'صفقة شراء', labelEn: 'Long Position' },
+  { id: 'short', icon: <span aria-hidden="true" className="text-[15px] leading-none text-rose-400">▼</span>, labelAr: 'صفقة بيع', labelEn: 'Short Position' },
 ];
 
 interface Props {
@@ -124,6 +128,7 @@ export default function DrawingToolsPanel(p: Props) {
         {group(ar ? 'فيبوناتشي' : 'Fibonacci', ['fib-retrace', 'fib-extension'])}
         {group(ar ? 'جان' : 'Gann', ['gann-fan', 'gann-sq9'])}
         {group(ar ? 'نماذج' : 'Patterns', ['harmonic', 'elliott'])}
+        {group(ar ? 'حر وصفقة' : 'Free & Position', ['brush', 'long', 'short'])}
         <div className="mt-3 grid grid-cols-3 gap-1.5">
           <button type="button" data-drawing-magnet="true" aria-pressed={p.magnet} onClick={p.onToggleMagnet} className={`min-h-9 rounded-lg border px-1 text-[10px] font-bold ${p.magnet ? 'border-gold bg-gold/15 text-gold' : 'border-line text-slate-300'}`}>
             🧲 {ar ? 'المغناطيس' : 'Magnet'}

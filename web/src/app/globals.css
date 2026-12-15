@@ -2916,7 +2916,7 @@ body { background: var(--obsidian); }
   .obsidian-terminal.terminal-locked { height: 100dvh; max-height: 100dvh; overflow: hidden; }
   .mobile-top-frame { background: rgba(8,10,16,.92); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); border-bottom: 1px solid rgba(255,255,255,.08); position: relative; z-index: 40; }
   [data-mobile-deck="true"] { border-top: 1px solid rgba(255,179,0,.25); z-index: 50 !important; }
-  .chart-setup-card { top: auto !important; bottom: calc(var(--bottom-dock-height, 148px) + 8px) !important; z-index: 45 !important; }
+  .chart-setup-card { top: auto !important; bottom: 34px !important; z-index: 45 !important; }
 }
 
 /* ---------- Mobile landing top: logo + login, then Pro/VIP pages ---------- */
