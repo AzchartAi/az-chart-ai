@@ -1,6 +1,7 @@
 'use client';
 
 import { createPortal } from 'react-dom';
+import type { ReactNode } from 'react';
 
 export type DrawingToolId =
   | 'trendline' | 'ray' | 'hline' | 'vline' | 'measure'
@@ -8,13 +9,51 @@ export type DrawingToolId =
   | 'gann-fan' | 'gann-sq9'
   | 'harmonic' | 'elliott';
 
-export interface DrawingToolDef { id: DrawingToolId; icon: string; labelAr: string; labelEn: string }
+export interface DrawingToolDef { id: DrawingToolId; icon: ReactNode; labelAr: string; labelEn: string }
+
+/* Owner-described line-tool icons (icons only; the drawings keep their style):
+   segment = slanted line with a circle at each touch end; ray = the two
+   circles with an extended horizontal line underneath; vertical/horizontal =
+   double-headed arrows. */
+const anchorDot = (cx: number, cy: number) => (
+  <>
+    <circle cx={cx} cy={cy} r="3.4" fill="rgba(11,15,26,.92)" stroke="currentColor" strokeWidth="1.7" />
+    <circle cx={cx} cy={cy} r="1" fill="currentColor" stroke="none" />
+  </>
+);
+const TrendlineIcon = () => (
+  <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+    <line x1="6" y1="18" x2="18" y2="6" />
+    {anchorDot(6, 18)}{anchorDot(18, 6)}
+  </svg>
+);
+const RayIcon = () => (
+  <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+    <line x1="6" y1="12" x2="18" y2="5" />
+    {anchorDot(6, 12)}{anchorDot(18, 5)}
+    <line x1="2.5" y1="19.5" x2="21.5" y2="19.5" />
+  </svg>
+);
+const VlineIcon = () => (
+  <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+    <line x1="12" y1="5" x2="12" y2="19" />
+    <polyline points="8,9 12,4.5 16,9" />
+    <polyline points="8,15 12,19.5 16,15" />
+  </svg>
+);
+const HlineIcon = () => (
+  <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+    <line x1="5" y1="12" x2="19" y2="12" />
+    <polyline points="9,8 4.5,12 9,16" />
+    <polyline points="15,8 19.5,12 15,16" />
+  </svg>
+);
 
 export const DRAWING_TOOLS: DrawingToolDef[] = [
-  { id: 'trendline', icon: '╱', labelAr: 'قطعة بين نقطتين', labelEn: 'Segment' },
-  { id: 'ray', icon: '∞', labelAr: 'خط ممتد الاتجاهين', labelEn: 'Infinite Line' },
-  { id: 'vline', icon: '│', labelAr: 'خط رأسي (زمن)', labelEn: 'Vertical (Time)' },
-  { id: 'hline', icon: '—', labelAr: 'خط أفقي (سعر)', labelEn: 'Horizontal (Price)' },
+  { id: 'trendline', icon: <TrendlineIcon />, labelAr: 'قطعة بين نقطتين', labelEn: 'Segment' },
+  { id: 'ray', icon: <RayIcon />, labelAr: 'خط ممتد الاتجاهين', labelEn: 'Infinite Line' },
+  { id: 'vline', icon: <VlineIcon />, labelAr: 'خط رأسي (زمن)', labelEn: 'Vertical (Time)' },
+  { id: 'hline', icon: <HlineIcon />, labelAr: 'خط أفقي (سعر)', labelEn: 'Horizontal (Price)' },
   { id: 'measure', icon: '↔', labelAr: 'قياس المسافة', labelEn: 'Measure' },
   { id: 'fib-retrace', icon: '▤', labelAr: 'تصحيح فيبوناتشي', labelEn: 'Fib Retracement' },
   { id: 'fib-extension', icon: '▥', labelAr: 'امتداد فيبوناتشي', labelEn: 'Fib Extension' },

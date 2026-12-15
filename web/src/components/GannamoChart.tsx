@@ -1238,6 +1238,10 @@ export default function GannamoChart({
         pendingTimeViewRef.current = null;
         try {
           chart.timeScale().setVisibleRange(savedTime);
+          // Restoring a time range clamps its right edge to the last bar;
+          // re-apply the future offset so the empty area after the last
+          // candle (where drawings can be placed) survives the backfill.
+          chart.timeScale().applyOptions({ rightOffset: 25 });
           const visible = chart.timeScale().getVisibleLogicalRange();
           if (visible) {
             visibleRef.current = { from: visible.from, to: visible.to };
@@ -1245,9 +1249,13 @@ export default function GannamoChart({
           }
         } catch { /* keep the current view */ }
       } else if (freshView) {
-        chart.timeScale().applyOptions({ rightOffset: 25 });
         const lastIdx = Math.max(0, displayBars.length - 1);
         chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, lastIdx - 139), to: lastIdx });
+        // Keep ~25 bars of empty future space right of the last candle
+        // (modern-platform look) so drawings can be placed/extended there;
+        // applied AFTER the range is set, otherwise the range snaps the
+        // last candle flush to the right edge and no future area exists.
+        chart.timeScale().applyOptions({ rightOffset: 25 });
         const visible = chart.timeScale().getVisibleLogicalRange();
         if (visible) {
           visibleRef.current = { from: visible.from, to: visible.to };
@@ -1255,6 +1263,7 @@ export default function GannamoChart({
         }
       } else if (visibleRef.current) {
         chart.timeScale().setVisibleLogicalRange({ ...visibleRef.current });
+        chart.timeScale().applyOptions({ rightOffset: 25 });
       }
     } catch { /* keep the current view */ }
     viewKeyRef.current = viewKey;
@@ -2989,9 +2998,38 @@ export default function GannamoChart({
         try { return ts.timeToCoordinate(t as UTCTimestamp); } catch { return null; }
       };
       const yOf2 = (p2: number) => { try { return candleRef.current.priceToCoordinate(p2); } catch { return null; } };
+      // Series actually fed to the chart (replay may slice it). Future drawing
+      // points extrapolate logically from the last bar so they stay drawn —
+      // and their invented dates stay aligned to the candles' own step.
+      const seriesForDraw = displayBars;
+      const drawStepSec = (() => {
+        const b = seriesForDraw;
+        if (b.length >= 2) {
+          const dstep = Number(b[b.length - 1].ts) - Number(b[b.length - 2].ts);
+          if (Number.isFinite(dstep) && dstep > 0) return dstep;
+        }
+        return frameSeconds[frame] || 14400;
+      })();
+      const lastSeriesTs = seriesForDraw.length ? Number(seriesForDraw[seriesForDraw.length - 1].ts) || 0 : 0;
+      const xOfDrawingPoint = (pt: { index: number; time: number }): number | null => {
+        const b = seriesForDraw;
+        if (!b.length) return xOf2(pt.index);
+        const firstTs = Number(b[0].ts) || 0;
+        if (pt.time > 0 && pt.time >= firstTs && pt.time <= lastSeriesTs) {
+          const xIn = xOfTime(pt.time);
+          if (xIn != null) return xIn;
+        }
+        if (pt.time > 0 && lastSeriesTs > 0) {
+          const logical = pt.time > lastSeriesTs
+            ? (b.length - 1) + (pt.time - lastSeriesTs) / drawStepSec
+            : (pt.time - firstTs) / drawStepSec;
+          try { return ts.logicalToCoordinate(logical) ?? null; } catch { return null; }
+        }
+        return xOf2(pt.index);
+      };
       const drawUser = (d: UserDrawing) => {
         if (d.hidden || drawingsHidden || !d.points.length) return;
-        const pts = d.points.map((pt) => ({ x: xOfTime(pt.time) ?? xOf2(pt.index), y: yOf2(pt.price) })).filter((q) => q.x != null && q.y != null) as Array<{ x: number; y: number }>;
+        const pts = d.points.map((pt) => ({ pt, x: xOfDrawingPoint(pt), y: yOf2(pt.price) })).filter((q) => q.x != null && q.y != null) as Array<{ pt: (typeof d.points)[number]; x: number; y: number }>;
         if (!pts.length) return;
         const selected = d.id === selectedDrawingId;
         const baseColor = d.color || drawingStyleRef.current?.color || '#F5C042';
@@ -3172,6 +3210,28 @@ export default function GannamoChart({
           ctx.stroke();
           pts.forEach(dot);
         }
+        // Future points (right of the last candle): their invented date is
+        // written under the point on the time axis, spaced by the candle step.
+        if (lastSeriesTs > 0) {
+          ctx.save();
+          ctx.font = 'bold 9px Tahoma';
+          ctx.textAlign = 'center';
+          pts.forEach((q) => {
+            if (q.pt.time > lastSeriesTs) {
+              const iso = new Date(q.pt.time * 1000).toISOString();
+              const label = (frame === '1D' || frame === '1W' || frame === '1M') ? iso.slice(0, 10) : `${iso.slice(0, 10)} ${iso.slice(11, 16)}`;
+              const tw = ctx.measureText(label).width + 10;
+              const lx = Math.max(tw / 2 + 2, Math.min(q.x, w - axisWidth - tw / 2 - 2));
+              ctx.fillStyle = 'rgba(5,8,14,.88)';
+              ctx.fillRect(lx - tw / 2, h - 19, tw, 15);
+              ctx.strokeStyle = baseColor; ctx.lineWidth = 1;
+              ctx.strokeRect(lx - tw / 2, h - 19, tw, 15);
+              ctx.fillStyle = '#FDE68A';
+              ctx.fillText(label, lx, h - 8);
+            }
+          });
+          ctx.restore();
+        }
         ctx.restore();
       };
       userDrawings.forEach(drawUser);
@@ -3181,7 +3241,7 @@ export default function GannamoChart({
       const pv = previewRef.current;
       if (pend && pend.points.length >= 1 && pv && !drawingsHidden) {
         const aPt = pend.points[pend.points.length - 1];
-        const ax = xOfTime(aPt.time) ?? xOf2(aPt.index);
+        const ax = xOfDrawingPoint(aPt);
         const ay = yOf2(aPt.price);
         if (ax != null && ay != null) {
           ctx.save();
@@ -3204,6 +3264,7 @@ export default function GannamoChart({
         }
       }
       root?.setAttribute('data-user-drawings', String(drawingsHidden ? 0 : userDrawings.filter((d) => !d.hidden).length));
+      root?.setAttribute('data-future-drawing-points', String(drawingsHidden ? 0 : userDrawings.filter((d) => !d.hidden).reduce((n, d) => n + d.points.filter((p) => lastSeriesTs > 0 && p.time > lastSeriesTs).length, 0)));
       root?.setAttribute('data-selected-drawing', selectedDrawingId || '');
       root?.setAttribute('data-drawing-pending', pend ? '1' : '0');
     }
@@ -3250,11 +3311,38 @@ export default function GannamoChart({
   useEffect(() => { if (ready) requestAnimationFrame(() => drawRef.current()); }, [ready, gannCfg, layers, smcCfg, advanced, orderFlow, cfg, inspector, analysisBars]);
 
   // --- Exness-style drawing hit-tests (tap on the drawing itself) ---
+  // Candle step in seconds, derived from the actual bars so invented future
+  // timestamps stay on the candles' own rhythm (owner: modern-platform style).
+  const barStepSeconds = (): number => {
+    const b = bars;
+    if (b.length >= 2) {
+      const d = Number(b[b.length - 1].ts) - Number(b[b.length - 2].ts);
+      if (Number.isFinite(d) && d > 0) return d;
+    }
+    return frameSeconds[frame] || 14400;
+  };
+  // X of a stored drawing point. Points right of the last candle (or left of
+  // the first) carry invented timestamps outside the series, where
+  // timeToCoordinate returns null — extrapolate by logical index instead.
   const chartXYOfDrawingPoint = (pt: { index: number; price: number; time: number }): { x: number; y: number } | null => {
     try {
       const y = candleRef.current?.priceToCoordinate(pt.price);
       let x: number | null = null;
-      if (pt.time > 0) { try { x = chartRef.current?.timeScale().timeToCoordinate(pt.time as any) ?? null; } catch { x = null; } }
+      const b = bars;
+      if (pt.time > 0 && b.length) {
+        const firstTs = Number(b[0].ts) || 0;
+        const lastTs = Number(b[b.length - 1].ts) || 0;
+        if (pt.time >= firstTs && pt.time <= lastTs) {
+          try { x = chartRef.current?.timeScale().timeToCoordinate(pt.time as any) ?? null; } catch { x = null; }
+        }
+        if (x == null && lastTs > 0) {
+          const step = barStepSeconds();
+          const logical = pt.time > lastTs
+            ? (b.length - 1) + (pt.time - lastTs) / step
+            : (pt.time - firstTs) / step;
+          try { x = (chartRef.current?.timeScale() as any)?.logicalToCoordinate?.(logical) ?? null; } catch { x = null; }
+        }
+      }
       if (x == null) { try { x = (chartRef.current?.timeScale() as any)?.logicalToCoordinate?.(pt.index) ?? null; } catch { x = null; } }
       return x != null && y != null && Number.isFinite(x) && Number.isFinite(y) ? { x, y } : null;
     } catch { return null; }
@@ -3313,20 +3401,32 @@ export default function GannamoChart({
     const pt = param?.point;
     if (!pt || !Number.isFinite(pt.x) || !Number.isFinite(pt.y)) return null;
     const logical = Number.isFinite(param?.logical) ? param.logical : chartRef.current.timeScale().coordinateToLogical(pt.x);
-    if (logical == null) return null;
-    const index = Math.max(0, Math.min(bars.length - 1, Math.round(logical)));
-    const bar = bars[index];
+    if (logical == null || !Number.isFinite(logical)) return null;
+    // NO upper clamp (owner: drawing right of the last candle must complete):
+    // a tap in the empty future area invents a timestamp after the last bar —
+    // last bar time + steps past it x the candle step — exactly like modern
+    // platforms, with the date shown under the point on the time axis.
+    const index = Math.round(logical);
     const price = candleRef.current.coordinateToPrice(pt.y);
-    if (!bar || price == null) return null;
+    if (price == null) return null;
+    const bar = bars[index];
+    const barTime = (b: Bar) => Number(b.ts) || (typeof b.t === 'number' ? b.t : Date.parse(String(b.t)) / 1000) || 0;
+    let time: number;
+    if (bar) {
+      time = barTime(bar);
+    } else if (index > bars.length - 1) {
+      time = barTime(bars[bars.length - 1]) + (index - (bars.length - 1)) * barStepSeconds();
+    } else {
+      time = barTime(bars[0]) + index * barStepSeconds();
+    }
     let snapped = price;
-    if (drawingMagnet) {
+    if (bar && drawingMagnet) {
       const hi = candleRef.current.priceToCoordinate(bar.h);
       const lo = candleRef.current.priceToCoordinate(bar.l);
       const dHi = hi == null ? Infinity : Math.abs(pt.y - hi);
       const dLo = lo == null ? Infinity : Math.abs(pt.y - lo);
       if (Math.min(dHi, dLo) < 10) snapped = dHi <= dLo ? bar.h : bar.l;
     }
-    const time = Number(bar.ts) || (typeof bar.t === 'number' ? bar.t : Date.parse(String(bar.t)) / 1000) || 0;
     return { index, price: snapped, time };
   };
 

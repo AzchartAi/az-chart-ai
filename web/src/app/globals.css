@@ -2895,8 +2895,13 @@ body { background: var(--obsidian); }
 .obsidian-terminal { --bottom-dock-height: 148px; }
 .top-frame-bar { background: rgba(8, 10, 16, .92); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); border-bottom: 1px solid rgba(255, 255, 255, .08) !important; }
 .mobile-deck-square { border-top: 1px solid rgba(255, 179, 0, .25) !important; }
-.pulse-shell[data-pulse-clean="true"] { background: #050508; }
+.pulse-shell[data-pulse-clean="true"] { background: rgba(5,5,8,.55); }
 .pulse-shell[data-pulse-clean="true"] .pulse-grid { background: transparent; }
+/* Eye artwork lives INSIDE the pulse box; the live cards sit on top of it. */
+.pulse-shell { position: relative; overflow: hidden; }
+.pulse-bg-art { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: center 35%; opacity: .68; pointer-events: none; }
+.pulse-shell::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(4,6,10,.38), rgba(4,6,10,.72)); pointer-events: none; }
+.pulse-shell > *:not(.pulse-bg-art) { position: relative; z-index: 1; }
 .hero-astrolabe-wrap { display: grid; place-items: center; min-height: 340px; }
 .astrolabe-core { width: min(430px, 86vw); height: auto; filter: drop-shadow(0 0 26px rgba(245,192,66,.18)); }
 .astrolabe-spin-slow { transform-box: fill-box; transform-origin: center; animation: astrolabe-spin 70s linear infinite; }
@@ -3015,6 +3020,8 @@ body { background: var(--obsidian); }
 [data-drawer-root="true"] { z-index: 80 !important; }
 .obsidian-section.has-bg-art { position: relative; overflow: hidden; }
 .section-bg-art { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: .16; pointer-events: none; }
+/* Candles artwork as the schools section backdrop — present but readable. */
+.section-bg-art-candles { opacity: .38; object-position: center 30%; }
 .obsidian-section.has-bg-art > *:not(.section-bg-art) { position: relative; z-index: 1; }
 @media (min-width: 768px) and (max-width: 1099px) {
   [data-mobile-deck="true"] { display: block !important; }

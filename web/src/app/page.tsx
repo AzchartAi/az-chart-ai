@@ -815,13 +815,6 @@ export default function Page() {
               <small>{t('brand.tagline')}</small>
             </span>
           </a>
-          <nav className="obsidian-links" aria-label={t('nav.label')}>
-            <a href="#top">{t('nav.home')}</a>
-            <a href={TERMINAL}>{t('nav.live')}</a>
-            <a href={SCAN}>{t('nav.scan')}</a>
-            <a href="#features">{t('nav.features')}</a>
-            {user && <a href="/app-next/account/" data-account-link="nav">{lang === 'ar' ? 'حسابي' : 'My Account'}</a>}
-          </nav>
           <div className="obsidian-actions-pill glass-3d" data-header-pill="true">
             <button type="button" className="obsidian-install" onClick={handleInstall}>{t('nav.install')}</button>
             <span className="obsidian-pill-divider" aria-hidden="true" />
@@ -848,16 +841,6 @@ export default function Page() {
                 </button>
               </>
             )}
-          </div>
-          <div className="mobile-mode-row" data-mobile-mode-row="true" dir="ltr">
-            <a href={TERMINAL} data-landing-pro="true" className="mobile-mode-btn mobile-mode-pro">
-              <span aria-hidden="true">⚙</span>
-              <span>{lang === 'ar' ? 'Pro · الوضع المتقدم' : 'Pro · Advanced'}</span>
-            </a>
-            <a href="/app-next/khulio/" data-landing-vip="true" className="mobile-mode-btn mobile-mode-vip">
-              <span aria-hidden="true">✦</span>
-              <span translate="no">Khulio VIP</span>
-            </a>
           </div>
         </div>
       </header>
@@ -895,14 +878,14 @@ export default function Page() {
 
         </section>
 
-        <section className="obsidian-section has-bg-art" id="pulse">
-          <img className="section-bg-art" src={`${BASE}/brand/inspiration/insp-02.jpg`} alt="" aria-hidden="true" loading="lazy" />
+        <section className="obsidian-section" id="pulse">
           <div className="obsidian-section-head" data-reveal="true">
             <span className="obsidian-kicker"><i className="pulse-dot" />{t('pulse.live')}</span>
             <h2>{t('pulse.title')}</h2>
             <p>{t('pulse.subtitle')}</p>
           </div>
           <div className="pulse-shell" data-pulse-panel="true" data-pulse-clean="true">
+            <img className="pulse-bg-art" data-pulse-eye-bg="true" src={`${BASE}/brand/inspiration/insp-02.jpg`} alt="" aria-hidden="true" loading="lazy" />
             <div className="pulse-shell-head">
               <span>{lang === 'ar' ? 'نبض السيولة اللحظي • LIVE' : 'Liquidity Pulse • LIVE'}</span>
               <span className="pulse-shell-live" translate="no"><i /> LIVE</span>
@@ -925,7 +908,7 @@ export default function Page() {
         </section>
 
         <section className="obsidian-section obsidian-schools has-bg-art">
-          <img className="section-bg-art" src={`${BASE}/brand/inspiration/insp-03.jpg`} alt="" aria-hidden="true" loading="lazy" />
+          <img className="section-bg-art section-bg-art-candles" data-candles-bg="true" src={`${BASE}/brand/inspiration/insp-03.jpg`} alt="" aria-hidden="true" loading="lazy" />
           <div className="obsidian-section-head" data-reveal="true">
             <span className="obsidian-kicker">07</span>
             <h2>{t('schools.title')}</h2>

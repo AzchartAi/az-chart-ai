@@ -1697,16 +1697,6 @@ export default function Page() {
                       aria-label={lang === 'en' ? 'Chart drawings' : 'رسومات الشارت'}
                       className="absolute right-2 top-12 z-30 flex max-h-[calc(100%-56px)] w-[52px] flex-col items-center gap-1 overflow-y-auto rounded-xl border border-gold/40 bg-[rgba(11,15,26,.78)] p-1.5 shadow-2xl backdrop-blur"
                     >
-                      <button
-                        type="button"
-                        data-drawing-cancel="true"
-                        aria-label={lang === 'en' ? 'Cancel tool' : 'إلغاء الأداة'}
-                        title={lang === 'en' ? 'Cancel' : 'إلغاء'}
-                        onClick={cancelDrawingTool}
-                        className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-line bg-transparent text-[15px] font-bold text-slate-200 hover:border-gold"
-                      >
-                        <span aria-hidden="true">✛</span>
-                      </button>
                       {DRAWING_TOOLS.map((tool) => {
                         const on = drawingTool === tool.id;
                         const label = lang === 'en' ? tool.labelEn : tool.labelAr;
