@@ -1,3 +1,32 @@
+export interface BadgePlanInfo {
+  kind?: 'achieved' | 'future' | 'extra';
+  school?: string;
+  direction?: string;
+  entry: number;
+  sl: number;
+  targets: Array<{ label: string; price: number }>;
+  count?: number;
+  confidence?: number;
+  hitTp?: number;
+  rMultiple?: number;
+}
+
+export interface BadgeInfo {
+  source: string;
+  price: number;
+  time: string;
+  /** Concise one-line detail (never a full trade dump). */
+  detail?: string;
+  /** 2-3 short plain-language lines answering "why is this line here?". */
+  why?: string[];
+  /** Full detail (e.g. the long trade list) revealed only behind «عرض التفاصيل». */
+  fullDetail?: string;
+  /** Structured setup/target data for the quick-tap targets card. */
+  plan?: BadgePlanInfo;
+  /** Zone kind for quick-tap explanation (demand/supply/fvg/liquidity/support/resistance/level). */
+  zone?: string;
+}
+
 export interface BadgeItem {
   id: string;
   text: string;
@@ -6,7 +35,7 @@ export interface BadgeItem {
   priority: number;
   x?: number;
   anchor?: 'left' | 'center' | 'right';
-  info?: { source: string; price: number; time: string; detail?: string };
+  info?: BadgeInfo;
 }
 
 export interface BadgeOptions {

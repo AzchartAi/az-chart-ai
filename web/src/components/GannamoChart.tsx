@@ -234,7 +234,7 @@ export default function GannamoChart({
   const countdownRef = useRef<HTMLDivElement>(null);
   const autoAnchorMountedRef = useRef(false);
   const autoAnchorRef = useRef({ kind: autoAnchorKind, onAddSq9Pivot, onAddFanPivot });
-  const clickInspectorRef = useRef<((x: number, y: number) => void) | null>(null);
+  const clickInspectorRef = useRef<((x: number, y: number, longPress?: boolean) => void) | null>(null);
   const drawingClickRef = useRef<((param: any) => boolean) | null>(null);
   const drawingsHydratingRef = useRef(false);
   const pickersRef = useRef({ gannPicker, pivotPicker, manual: gannCfg.pivotMode === 'manual' });
@@ -265,6 +265,8 @@ export default function GannamoChart({
   const [tick, setTick] = useState(0);
   const [countdown, setCountdown] = useState('--:--:--');
   const [inspector, setInspector] = useState<any>(null);
+  const [inspectorExpanded, setInspectorExpanded] = useState(false);
+  useEffect(() => { setInspectorExpanded(false); }, [inspector]);
   const [replayIndex, setReplayIndex] = useState<number | null>(null);
   const [replayPlaying, setReplayPlaying] = useState(false);
   const [replaySpeed, setReplaySpeed] = useState(1);
@@ -282,6 +284,7 @@ export default function GannamoChart({
   // by drag-and-release as well as tap-tap.
   const [pressHandle, setPressHandle] = useState<{ x: number; y: number } | null>(null);
   const longPressTimerRef = useRef<number | null>(null);
+  const suppressInspectorClickUntilRef = useRef(0);
   const pressStartRef = useRef<{ x: number; y: number } | null>(null);
   const dragStateRef = useRef<{
     tool: string; startX: number; startY: number; startPt: { index: number; price: number; time: number } | null;
@@ -806,9 +809,50 @@ export default function GannamoChart({
     return () => window.clearTimeout(id);
   }, [flowAlert]);
 
-  const inspectAt = useCallback((x: number, y: number) => {
+  const arUI = t('inspector.close') === 'إغلاق';
+  const zoneKindOf = (source: string): string => {
+    const s = String(source || '').toLowerCase();
+    if (/demand|طلب/.test(s)) return 'demand';
+    if (/supply|عرض/.test(s)) return 'supply';
+    if (/fvg|fair value|فجوة/.test(s)) return 'fvg';
+    if (/bsl|ssl|pool|سيولة/.test(s)) return 'liquidity';
+    if (/support|دعم/.test(s)) return 'support';
+    if (/resistance|مقاومة/.test(s)) return 'resistance';
+    if (/entry|دخول|\bsl\b|وقف|\btp\d?\b|هدف|target/.test(s)) return 'target';
+    if (/sq9|square/.test(s)) return 'sq9';
+    if (/fan/.test(s)) return 'fan';
+    if (/ironclad/.test(s)) return 'ironclad';
+    if (/conj|opp|trine|square|sextile|اقتران|مقابلة|تثليث|تربيع|سداسي/.test(s)) return 'line';
+    return 'level';
+  };
+  /** 2-3 plain-language lines explaining what a zone/level is (no jargon dump). */
+  const zoneWhy = (source: string, distText: string): string[] => {
+    const kind = zoneKindOf(source);
+    const ar = arUI;
+    const gloss: Record<string, [string, string]> = {
+      demand: ['منطقة طلب (Order Block شرائي): نطاق اشترى منه المشترون بقوة سابقًا.', 'منطقة طلب (Demand Order Block): a zone where buyers stepped in strongly before.'],
+      supply: ['منطقة عرض (Order Block بيعي): نطاق باع منه البائعون بقوة سابقًا.', 'Supply Order Block: a zone where sellers stepped in strongly before.'],
+      fvg: ['فجوة قيمة عادلة (FVG): فراغ سعري بين شمعتين، السعر غالبًا يعود لملئه.', 'Fair Value Gap: a price gap between candles that price often revisits.'],
+      liquidity: ['تجمع سيولة: أوامر معلقة فوق قمة أو تحت قاع، السعر يمر عليها غالبًا لجمع السيولة.', 'Liquidity pool: resting orders above a high or below a low that price often sweeps.'],
+      support: ['مستوى دعم: منطقة ارتد منها السعر لأعلى أكثر من مرة.', 'Support: an area where price bounced up more than once.'],
+      resistance: ['مستوى مقاومة: منطقة ارتد منها السعر لأسفل أكثر من مرة.', 'Resistance: an area where price bounced down more than once.'],
+      target: ['مستوى من خطة إعداد مدرسة (دخول/وقف/هدف): لو كسره السعر بإغلاق تتغير قراءة الإعداد.', 'Setup plan level (entry/stop/target): a close beyond it changes the setup reading.'],
+      sq9: ['مستوى من مربع التسعة (Square of 9): زاوية × وحدة السعر = مستوى دعم/مقاومة رقمي.', 'Square of 9 level: angle × price unit = a numeric support/resistance level.'],
+      fan: ['خط من مروحة جان: زاوية زمن/سعر من قمة أو قاع مختار.', 'Gann fan ray: a time/price angle drawn from the chosen pivot.'],
+      ironclad: ['مستوى قوي (Ironclad): اجتمعت عليه عدة إشارات دعم/مقاومة.', 'Ironclad level: multiple support/resistance signals converge here.'],
+      level: ['منطقة/مستوى محسوب من بيانات الشارت المحمّلة؛ راقب رد السعر عنده.', 'A zone/level computed from the loaded chart data; watch how price reacts there.'],
+      line: ['خط فلكي: درجة الكوكب أو الزاوية محوّلة إلى سعر على الشارت.', 'Astro line: a planet degree or aspect converted into a chart price.'],
+    };
+    const pair = gloss[kind] || gloss.level;
+    const lines = [ar ? pair[0] : pair[1]];
+    lines.push(ar ? 'القيمة على الشارت محددة بالخط الذي لمسته.' : 'The level sits at the selected price on the chart.');
+    if (distText) lines.push((ar ? 'بالنسبة للسعر الحالي: ' : 'Versus live price: ') + distText);
+    return lines;
+  };
+  const inspectAt = useCallback((x: number, y: number, longPress = false) => {
     const candle = candleRef.current;
     if (!candle) return;
+    const mode = longPress ? 'long' : 'quick';
     // Hit-tests (badges / price lines / levels) run at the exact touch point.
     // Only the generic candle fallback snaps onto the nearest candle, so the
     // marker never floats in empty space above/below candles or beyond the
@@ -824,18 +868,26 @@ export default function GannamoChart({
       }
     }
     if (badgeHit) {
-      const info = badgeHit.info || { source: badgeHit.text, price: last?.c || 0, time: last?.t || '', detail: '' };
-      const badgeDistancePct = last?.c ? ((info.price - last.c) / last.c * 100) : 0;
+      const rawInfo = badgeHit.info || { source: badgeHit.text, price: last?.c || 0, time: last?.t || '', detail: '' };
+      const badgeDistancePct = last?.c ? ((rawInfo.price - last.c) / last.c * 100) : 0;
+      const info = rawInfo.why?.length
+        ? rawInfo
+        : {
+          ...rawInfo,
+          zone: rawInfo.zone || zoneKindOf(`${rawInfo.source} ${rawInfo.detail || ''}`),
+          why: zoneWhy(`${rawInfo.source} ${rawInfo.detail || ''}`, last?.c ? `${badgeDistancePct >= 0 ? '+' : ''}${badgeDistancePct.toFixed(2)}%` : ''),
+        };
       // Anchor on the pill itself (drawnY): pills are slot-quantized and can
       // sit far from the true price row, so the gold line must follow the pill.
-      setInspector({ badge: info, distance: badgeDistancePct, anchor: { x, y: badgeHit.y } });
+      setInspector({ mode, badge: info, distance: badgeDistancePct, anchor: { x, y: badgeHit.y } });
       try {
         window.dispatchEvent(new CustomEvent('az:info', {
           detail: {
             title: info.source || badgeHit.text,
             price: info.price,
             time: info.time,
-            detail: info.detail,
+            // Sanitized: one concise line only, never a full trade list.
+            detail: String(info.detail || '').slice(0, 200),
           },
         }));
       } catch { /* event optional */ }
@@ -920,9 +972,21 @@ export default function GannamoChart({
         return best;
       })();
       if (levelHit) {
+        const lvlDist = last?.c ? ((levelHit.price - last.c) / last.c * 100) : 0;
+        const distText = last?.c
+          ? `${lvlDist >= 0 ? '+' : ''}${lvlDist.toFixed(2)}% (${lvlDist >= 0 ? (arUI ? 'فوق السعر' : 'above price') : (arUI ? 'تحت السعر' : 'below price')})`
+          : '';
         setInspector({
-          badge: { source: levelHit.source, price: levelHit.price, time: last?.t || '', detail: levelHit.detail },
-          distance: last?.c ? ((levelHit.price - last.c) / last.c * 100) : 0,
+          mode,
+          badge: {
+            source: levelHit.source,
+            price: levelHit.price,
+            time: last?.t || '',
+            detail: levelHit.detail,
+            zone: zoneKindOf(`${levelHit.source} ${levelHit.detail}`),
+            why: zoneWhy(`${levelHit.source} ${levelHit.detail}`, distText),
+          },
+          distance: lvlDist,
           anchor: { x, y },
         });
         return;
@@ -958,16 +1022,33 @@ export default function GannamoChart({
               for (const b of cleanBars) { if (b.h >= bestLine.price - tol && b.l <= bestLine.price + tol) { tc++; lt = String(b.t || '').slice(0, 10); } }
               nearestTxt = ` · Nearest ${bestLine.name} ${bestLine.aspect} $${fmt(bestLine.price, unit)} (${((bestLine.price - bar.c) / bar.c * 100).toFixed(2)}%)${tc ? ` · Touches ×${tc} (last ${lt})` : ''}`;
             }
+            const candleTime = bar.t || '';
+            const whyLines = arUI
+              ? [
+                `شمعة ${symbol.toUpperCase()} فريم ${frame}${candleTime ? ` بتاريخ ${String(candleTime).slice(0, 16)}` : ''}.`,
+                `افتتاح ${fmt(bar.o, unit)} · أعلى ${fmt(bar.h, unit)} · أدنى ${fmt(bar.l, unit)} · إغلاق ${fmt(bar.c, unit)} (${chg >= 0 ? '+' : ''}${chg.toFixed(2)}%).`,
+                bestLine
+                  ? `أقرب خط فلكي: ${bestLine.name} ${bestLine.aspect} عند ${fmt(bestLine.price, unit)} (${((bestLine.price - bar.c) / bar.c * 100).toFixed(2)}%).`
+                  : 'لا يوجد خط فلكي قريب من هذه الشمعة.',
+              ]
+              : [
+                `${symbol.toUpperCase()} ${frame} candle${candleTime ? ` · ${String(candleTime).slice(0, 16)}` : ''}.`,
+                `O ${fmt(bar.o, unit)} · H ${fmt(bar.h, unit)} · L ${fmt(bar.l, unit)} · C ${fmt(bar.c, unit)} (${chg >= 0 ? '+' : ''}${chg.toFixed(2)}%).`,
+                bestLine ? `Nearest astro line: ${bestLine.name} ${bestLine.aspect} at ${fmt(bestLine.price, unit)}.` : 'No astro line is close to this candle.',
+              ];
             setInspector({
+              mode,
               badge: {
                 source: `${symbol} ${frame}`,
                 price: bar.c,
-                time: bar.t || '',
-                detail: `O $${fmt(bar.o, unit)} H $${fmt(bar.h, unit)} L $${fmt(bar.l, unit)} C $${fmt(bar.c, unit)} (${chg >= 0 ? '+' : ''}${chg.toFixed(2)}%) · Vol ${fmt(bar.v, unit)}${nearestTxt}`,
+                time: candleTime,
+                detail: `O ${fmt(bar.o, unit)} · H ${fmt(bar.h, unit)} · L ${fmt(bar.l, unit)} · C ${fmt(bar.c, unit)} (${chg >= 0 ? '+' : ''}${chg.toFixed(2)}%) · Vol ${fmt(bar.v, unit)}`,
+                why: whyLines,
+                fullDetail: `O $${fmt(bar.o, unit)} H $${fmt(bar.h, unit)} L $${fmt(bar.l, unit)} C $${fmt(bar.c, unit)} (${chg >= 0 ? '+' : ''}${chg.toFixed(2)}%) · Vol ${fmt(bar.v, unit)}${nearestTxt}`,
               },
               distance: 0,
-              // Anchor stays at the exact touch (owner): the card describes the
-              // nearest candle, but its marker/gold line sit under the finger.
+              // Anchor stays at the exact touch (owner): quick tap shows the card
+              // only; long press draws the gold line from this anchor.
               anchor: { x, y },
             });
             return;
@@ -986,8 +1067,19 @@ export default function GannamoChart({
     const cyclesUsed = Math.max(0, Math.round((line.price / unit - lon) / 360));
     const equation = `${lon.toFixed(2)}° ${sign} (${lon.toFixed(2)}°) + ${cyclesUsed}×360° = ${(lon + cyclesUsed * 360).toFixed(2)}° × $${unit} = $${priceText}`;
     const distance = last?.c ? ((line.price - last.c) / last.c * 100) : 0;
-    setInspector({ line, sign, degInSign, lon, span, equation, distance, anchor: { x, y } });
-  }, [aspectLines, unit, last?.c, last?.t, bars, cleanBars, frame, symbol, schoolPlan, smc, liquidityData, renderSq9Pivots, gannCfg]);
+    const lineWhy = arUI
+      ? [
+        `${line.retrograde ? 'R:' : ''}${line.name} ${line.aspect} — خط فلكي عند ${fmt(line.price, unit)}.`,
+        `محسوب من الدرجة ${lon.toFixed(2)}° ${sign} + دورات × 360° × وحدة السعر.`,
+        last?.c ? `يبعد عن السعر الحالي ${distance >= 0 ? '+' : ''}${distance.toFixed(2)}% (${distance >= 0 ? 'فوق السعر' : 'تحت السعر'}).` : '',
+      ].filter(Boolean)
+      : [
+        `${line.retrograde ? 'R:' : ''}${line.name} ${line.aspect} — astro line at ${fmt(line.price, unit)}.`,
+        `Degree ${lon.toFixed(2)}° ${sign} + cycles × 360° × price unit.`,
+        last?.c ? `Distance from live price ${distance >= 0 ? '+' : ''}${distance.toFixed(2)}%.` : '',
+      ].filter(Boolean);
+    setInspector({ mode, line, sign, degInSign, lon, span, equation, distance, why: lineWhy, anchor: { x, y } });
+  }, [aspectLines, unit, last?.c, last?.t, bars, cleanBars, frame, symbol, schoolPlan, smc, liquidityData, renderSq9Pivots, gannCfg, arUI]);
   clickInspectorRef.current = inspectAt;
 
   useEffect(() => {
@@ -1222,9 +1314,13 @@ export default function GannamoChart({
           return;
         }
         if (!disposed && drawingClickRef.current?.(param)) return;
+        // Swallow the synthetic click that follows a long-press release so the
+        // quick-tap card never overwrites the long-press gold-line inspector.
+        if (Date.now() <= suppressInspectorClickUntilRef.current) return;
         if (!disposed && !pickersRef.current.gannPicker && !pickersRef.current.pivotPicker && !pickersRef.current.manual) {
           const pt = param?.point;
-          if (pt && Number.isFinite(pt.x) && Number.isFinite(pt.y)) clickInspectorRef.current?.(pt.x, pt.y);
+          // QUICK TAP ONLY: short contextual card, never the gold line.
+          if (pt && Number.isFinite(pt.x) && Number.isFinite(pt.y)) clickInspectorRef.current?.(pt.x, pt.y, false);
         }
       });
       observer = new ResizeObserver(() => {
@@ -2808,7 +2904,27 @@ export default function GannamoChart({
               source: lt.label,
               price: lt.entry,
               time: cleanBars[bucket.latestIdx]?.t || '',
-              detail: `${bucket.count} achieved trade(s) here · ${lt.direction} · Entry $${fmt(lt.entry, unit)} · SL $${fmt(lt.sl, unit)} · Targets ${ltTargets.map((t) => `$${fmt(t.price, unit)}`).join(' / ') || '—'} · Hit TP${Math.max(1, lt.targetsHit)} · R ${lt.rMultiple.toFixed(2)} · Trades (${bucket.setups.length}): ${bucket.setups.map((e) => `${String(cleanBars[e.idx]?.t || '').slice(0, 10)} $${fmt(e.setup.entry, unit)} TP${Math.max(1, e.setup.targetsHit)} R${e.setup.rMultiple.toFixed(2)}`).join(' · ')}`,
+              zone: 'target',
+              // Concise one-line detail for cards; the long trade-by-trade list
+              // lives in fullDetail behind «عرض التفاصيل» and is never sent to AI.
+              detail: `${bucket.count} صفقة محققة · دخل ${fmt(lt.entry, unit)} · وقف ${fmt(lt.sl, unit)} · وصل TP${Math.max(1, lt.targetsHit)} · ${lt.rMultiple.toFixed(2)}R`,
+              plan: {
+                kind: 'achieved',
+                school: lt.label,
+                direction: lt.direction,
+                entry: lt.entry,
+                sl: lt.sl,
+                targets: ltTargets.map((t) => ({ label: t.label, price: t.price })),
+                count: bucket.count,
+                hitTp: Math.max(1, lt.targetsHit),
+                rMultiple: lt.rMultiple,
+              },
+              why: [
+                `منطقة تحقق فيها ${bucket.count} صفقة سابقة لمدرسة ${lt.label}.`,
+                `الدخول كان ${fmt(lt.entry, unit)} والوقف ${fmt(lt.sl, unit)}، ووصل السعر إلى TP${Math.max(1, lt.targetsHit)} (${lt.rMultiple.toFixed(2)}R).`,
+                `أهداف الخطة: ${ltTargets.map((t) => `${t.label} ${fmt(t.price, unit)}`).join(' / ') || '—'}.`,
+              ],
+              fullDetail: `${bucket.count} achieved trade(s) here · ${lt.direction} · Entry $${fmt(lt.entry, unit)} · SL $${fmt(lt.sl, unit)} · Targets ${ltTargets.map((t) => `$${fmt(t.price, unit)}`).join(' / ') || '—'} · Hit TP${Math.max(1, lt.targetsHit)} · R ${lt.rMultiple.toFixed(2)} · Trades (${bucket.setups.length}): ${bucket.setups.map((e) => `${String(cleanBars[e.idx]?.t || '').slice(0, 10)} $${fmt(e.setup.entry, unit)} TP${Math.max(1, e.setup.targetsHit)} R${e.setup.rMultiple.toFixed(2)}`).join(' · ')}`,
             },
           });
         });
@@ -2859,7 +2975,22 @@ export default function GannamoChart({
               source: `${schoolPlan.label} · ${future.label}`,
               price: row.value,
               time: bars[bars.length - 1]?.t || '',
-              detail: `${future.direction} · Entry $${fmt(future.entry, unit)} · SL $${fmt(future.sl, unit)} · ${row.label} $${fmt(row.value, unit)} · Confidence ${Math.round(future.confidence)}%`,
+              zone: 'target',
+              detail: `${future.direction} · دخل ${fmt(future.entry, unit)} · وقف ${fmt(future.sl, unit)} · ${row.label} ${fmt(row.value, unit)}${future.confidence ? ` · ثقة ${Math.round(future.confidence)}%` : ''}`,
+              plan: {
+                kind: 'future',
+                school: schoolPlan.label,
+                direction: future.direction,
+                entry: future.entry,
+                sl: future.sl,
+                targets: targetRows.map((t) => ({ label: t.label, price: t.value })),
+                confidence: future.confidence,
+              },
+              why: [
+                `هدف مستقبلي لمدرسة ${schoolPlan.label} حسب آخر إعداد.`,
+                `الدخول ${fmt(future.entry, unit)} · الوقف ${fmt(future.sl, unit)} · الأهداف ${targetRows.map((t) => `${t.label} ${fmt(t.value, unit)}`).join(' / ') || '—'}.`,
+                future.confidence ? `ثقة الإعداد ${Math.round(future.confidence)}%.` : '',
+              ].filter(Boolean),
             },
           });
         });
@@ -2922,7 +3053,21 @@ export default function GannamoChart({
               source: `${school} · ${future.label}`,
               price: row.value,
               time: bars[bars.length - 1]?.t || '',
-              detail: `${future.direction} · Entry $${fmt(future.entry, unit)} · SL $${fmt(future.sl, unit)} · ${row.label} $${fmt(row.value, unit)} · Confidence ${Math.round(future.confidence)}%`,
+              zone: 'target',
+              detail: `${future.direction} · دخل ${fmt(future.entry, unit)} · وقف ${fmt(future.sl, unit)} · ${row.label} ${fmt(row.value, unit)}${future.confidence ? ` · ثقة ${Math.round(future.confidence)}%` : ''}`,
+              plan: {
+                kind: 'extra',
+                school,
+                direction: future.direction,
+                entry: future.entry,
+                sl: future.sl,
+                targets: entries.filter((r2) => r2.label !== 'Entry' && r2.label !== 'SL').slice(0, 3).map((r2) => ({ label: r2.label, price: r2.value })),
+                confidence: future.confidence,
+              },
+              why: [
+                `هدف مستقبلي لمدرسة ${school} حسب آخر إعداد.`,
+                `الدخول ${fmt(future.entry, unit)} · الوقف ${fmt(future.sl, unit)} · ${row.label} ${fmt(row.value, unit)}.`,
+              ],
             },
           });
         });
@@ -2997,6 +3142,13 @@ export default function GannamoChart({
     if (pastHitPlaced.length) placedBadgesRef.current = [...placedBadgesRef.current, ...pastHitPlaced];
     if (extraHitPlaced.length) placedBadgesRef.current = [...placedBadgesRef.current, ...extraHitPlaced];
     if (aiHitPlaced.length) placedBadgesRef.current = [...placedBadgesRef.current, ...aiHitPlaced];
+    // Offline test hook only (never set in live production): lets touch probes
+    // target real placed pills precisely.
+    if (typeof window !== 'undefined' && (window as unknown as { GHANNAMO_LIVE?: boolean }).GHANNAMO_LIVE === false) {
+      root?.setAttribute('data-placed-badges', JSON.stringify(placedBadgesRef.current.map((b) => ({
+        x: Math.round(b.x), y: Math.round(b.y), text: b.text, hasPlan: Boolean(b.info?.plan), source: b.info?.source || '',
+      }))));
+    }
     root?.setAttribute('data-badges', String(placed.filter((b) => !b.id.startsWith('school-future-') && !b.id.startsWith('school-extra-') && !b.id.startsWith('school-hit-') && !b.id.startsWith('elliott-ai-')).length));
     root?.setAttribute('data-badge-candidates', String(visibleBadges.length));
     root?.setAttribute('data-badge-texts', JSON.stringify(visibleBadges.map((b) => b.text)));
@@ -3039,6 +3191,8 @@ export default function GannamoChart({
     root?.setAttribute('data-confluence', String(confluenceCount));
     root?.setAttribute('data-inspector', inspector ? 'true' : 'false');
     root?.setAttribute('data-inspector-source', inspector?.badge?.source || inspector?.line?.planet || '');
+    root?.setAttribute('data-inspector-mode', inspector?.mode || '');
+    root?.setAttribute('data-inspector-gold-line', inspector?.mode === 'long' ? '1' : '0');
     const visibleLineY = aspectLines
       .map((line) => yOf(line.price))
       .find((y): y is number => y != null && y > 24 && y < (canvasRef.current?.clientHeight || 600) - 24);
@@ -3431,7 +3585,8 @@ export default function GannamoChart({
     root?.setAttribute('data-smt-count', String(institutionalCounts.smt));
     root?.setAttribute('data-amd-count', String(institutionalCounts.amd));
     const inspectedPrice = inspector?.badge?.price ?? inspector?.line?.price;
-    if (Number.isFinite(inspectedPrice)) {
+    // Gold guide is drawn ONLY on long press (quick tap = short card only, owner).
+    if (inspector?.mode === 'long' && Number.isFinite(inspectedPrice)) {
       // Gold guide follows the anchor (the touched pill/level row), NOT the
       // raw price row — pills are slot-quantized away from their price (owner).
       const anchorY = (inspector as { anchor?: { x: number; y: number } })?.anchor?.y;
@@ -3654,7 +3809,7 @@ export default function GannamoChart({
     const style = drawingStyleRef.current;
     const isHarmonic = kind === 'harmonic';
     const isElliott = kind === 'elliott';
-    const twoClick = kind === 'trendline' || kind === 'ray' || kind === 'measure' || kind === 'fib-retrace' || kind === 'fib-extension' || kind === 'long' || kind === 'short';
+    const twoClick = kind === 'trendline' || kind === 'ray' || kind === 'fib-retrace' || kind === 'fib-extension' || kind === 'long' || kind === 'short';
     if (!twoClick && !isHarmonic && !isElliott) {
       setUserDrawings((prev) => {
         const next = [...prev, { id: `u${Date.now()}-${prev.length}`, tool: kind, points: [point], color: style?.color, width: style?.width, dash: style?.dash === true }];
@@ -3724,7 +3879,7 @@ export default function GannamoChart({
     const pp = panePointFromClient(clientX, clientY);
     return pp ? pointFromChartParam({ point: pp }) : null;
   };
-  const DRAG_DRAW_TOOLS = ['trendline', 'ray', 'measure', 'fib-retrace', 'fib-extension', 'long', 'short', 'harmonic', 'elliott', 'brush'];
+  const DRAG_DRAW_TOOLS = ['trendline', 'ray', 'fib-retrace', 'fib-extension', 'long', 'short', 'harmonic', 'elliott', 'brush'];
   const onChartPointerDownCapture = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!(e.target instanceof HTMLCanvasElement)) return;
     const pp = panePointFromClient(e.clientX, e.clientY);
@@ -3737,7 +3892,9 @@ export default function GannamoChart({
       const locked = pp;
       longPressTimerRef.current = window.setTimeout(() => {
         longPressTimerRef.current = null;
-        clickInspectorRef.current?.(locked.x, locked.y);
+        // LONG PRESS ONLY: gold line + concise «why this line» card.
+        suppressInspectorClickUntilRef.current = Date.now() + 800;
+        clickInspectorRef.current?.(locked.x, locked.y, true);
       }, 380);
       return;
     }
@@ -3852,10 +4009,11 @@ export default function GannamoChart({
     // Drawing placement is routed through the chart click event so panning
     // never drops a point; the overlay must not add a pivot on the same tap.
     if (drawingTool) return;
+    if (Date.now() <= suppressInspectorClickUntilRef.current) return;
     const picking = gannPicker === 'sq9' || gannPicker === 'fan';
     if (!picking && !pivotPicker && gannCfg.pivotMode !== 'manual') {
       const r0 = event.currentTarget.getBoundingClientRect();
-      clickInspectorRef.current?.(event.clientX - r0.left, event.clientY - r0.top);
+      clickInspectorRef.current?.(event.clientX - r0.left, event.clientY - r0.top, false);
       return;
     }
     if (!picking && !pivotPicker && gannCfg.pivotMode !== 'manual') return;
@@ -4236,14 +4394,39 @@ export default function GannamoChart({
           <div className="absolute h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-gold bg-[rgba(11,15,26,.65)]" />
         </div>
       )}
-      {inspector && (
+      {inspector && (() => {
+        const ar = arUI;
+        const isLong = inspector.mode === 'long';
+        const info = inspector.badge;
+        const plan = info?.plan;
+        const why: string[] = Array.isArray(info?.why) ? info.why : (Array.isArray(inspector.why) ? inspector.why : []);
+        const dirOfPlan = String(plan?.direction || '');
+        const planDirLabel = /long|صعود/i.test(dirOfPlan)
+          ? (ar ? 'صعودي ▲' : 'Long ▲')
+          : /short|هبوط/i.test(dirOfPlan)
+            ? (ar ? 'هبوطي ▼' : 'Short ▼')
+            : dirOfPlan;
+        const planDirClass = /short|هبوط/i.test(dirOfPlan) ? 'text-rose-400' : 'text-emerald-400';
+        const zoneKind = info?.zone ? info.zone : '';
+        const title = isLong
+          ? (ar ? 'لماذا هذا الخط؟' : 'Why this line?')
+          : plan
+            ? (ar ? 'بطاقة الأهداف' : 'Targets card')
+            : (zoneKind && zoneKind !== 'target' && zoneKind !== 'line')
+              ? (ar ? 'بطاقة المنطقة' : 'Zone card')
+              : (ar ? 'بطاقة سريعة' : 'Quick card');
+        const fullDetail = info ? String(info.fullDetail || info.detail || '') : '';
+        const quickDetail = info && !plan && !why.length ? String(info.detail || '').slice(0, 200) : '';
+        return (
         <div
-          dir="ltr"
+          dir={ar ? 'rtl' : 'ltr'}
           data-inspector="true"
-          className="chart-setup-card absolute inset-x-2 bottom-2 z-30 max-h-[44%] overflow-y-auto rounded-xl border border-gold/50 bg-[rgba(11,15,26,.88)] p-3 text-[10px] shadow-2xl backdrop-blur-md"
+          data-inspector-mode={isLong ? 'long' : 'quick'}
+          data-inspector-kind={info ? (plan ? 'targets' : (zoneKind || 'candle')) : 'line'}
+          className="chart-setup-card absolute inset-x-2 bottom-2 z-30 max-h-[44%] overflow-y-auto rounded-xl border border-gold/50 bg-[rgba(11,15,26,.9)] p-3 text-[10px] shadow-2xl backdrop-blur-md"
         >
-          <div className="mb-2 flex items-center justify-between gap-2">
-            <span className="font-bold text-gold">{t('inspector.title')}</span>
+          <div className="mb-1.5 flex items-center justify-between gap-2">
+            <span className="font-bold text-gold">{title}</span>
             <button
               type="button"
               aria-label={t('inspector.close')}
@@ -4253,26 +4436,98 @@ export default function GannamoChart({
               ✕
             </button>
           </div>
-          {inspector.badge ? (
+          {info ? (
             <>
-              <div className="mb-2 border-b border-line pb-2 text-gold">
-                <span translate="no">{inspector.badge.source}</span>
-                <span translate="no"> · ${fmt(inspector.badge.price, unit)}</span>
+              <div className="mb-1.5 flex flex-wrap items-baseline gap-x-2 border-b border-line pb-1.5 text-gold">
+                <span translate="no" className="font-bold">{info.source}</span>
+                <span translate="no">${fmt(info.price, unit)}</span>
+                {Number.isFinite(inspector.distance) && inspector.distance !== 0 && (
+                  <span translate="no" className={inspector.distance >= 0 ? 'text-emerald-400' : 'text-rose-400'}>
+                    {`${inspector.distance >= 0 ? '+' : ''}${inspector.distance.toFixed(2)}%`}
+                  </span>
+                )}
               </div>
-              <div className="space-y-1 text-slate-300">
-                <div>
-                  <span className="text-slate-500">Δ%: </span>
-                  <span translate="no" className={inspector.distance >= 0 ? 'text-emerald-400' : 'text-rose-400'}>{`${inspector.distance >= 0 ? '+' : ''}${inspector.distance.toFixed(2)}%`}</span>
+              {/* Quick tap on a target badge → concise targets card. On long
+                  press the card becomes «لماذا هذا الخط؟»: only the 2-3 why
+                  lines + optional «عرض التفاصيل» (owner spec). */}
+              {plan && !isLong && (
+                <div className="space-y-1" data-inspector-targets="true">
+                  {(planDirLabel || plan.school) && (
+                    <div className="text-slate-200">
+                      {planDirLabel && <span translate="no" className={`font-bold ${planDirClass}`}>{planDirLabel}</span>}
+                      {plan.school && <span className="text-slate-400"> · {plan.school}</span>}
+                    </div>
+                  )}
+                  <div className="grid grid-cols-2 gap-1" data-inspector-targets-grid="true">
+                    <div className="rounded border border-sky-400/30 bg-sky-500/10 px-1.5 py-1">
+                      <span className="text-slate-400">{ar ? 'الدخول' : 'Entry'}: </span>
+                      <span translate="no" className="font-bold text-sky-300">{fmt(plan.entry, unit)}</span>
+                    </div>
+                    <div className="rounded border border-rose-400/30 bg-rose-500/10 px-1.5 py-1">
+                      <span className="text-slate-400">{ar ? 'الوقف' : 'SL'}: </span>
+                      <span translate="no" className="font-bold text-rose-300">{fmt(plan.sl, unit)}</span>
+                    </div>
+                    {(plan.targets || []).slice(0, 4).map((tg: { label: string; price: number }) => (
+                      <div key={tg.label} className="rounded border border-emerald-400/30 bg-emerald-500/10 px-1.5 py-1">
+                        <span className="text-slate-400" translate="no">{tg.label}: </span>
+                        <span translate="no" className="font-bold text-emerald-300">{fmt(tg.price, unit)}</span>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="flex flex-wrap gap-x-3 gap-y-0.5 pt-0.5 text-slate-300" data-inspector-targets-meta="true">
+                    {typeof plan.count === 'number' && plan.count > 0 && (
+                      <span>{ar ? 'عدد الصفقات: ' : 'Trades: '}<b translate="no" className="text-gold">{plan.count}</b></span>
+                    )}
+                    {typeof plan.confidence === 'number' && plan.confidence > 0 && (
+                      <span>{ar ? 'الثقة: ' : 'Confidence: '}<b translate="no" className="text-gold">{Math.round(plan.confidence)}%</b></span>
+                    )}
+                    {typeof plan.hitTp === 'number' && plan.hitTp > 0 && (
+                      <span>{ar ? 'وصل إلى: ' : 'Reached: '}<b translate="no" className="text-emerald-300">TP{plan.hitTp}</b></span>
+                    )}
+                    {typeof plan.rMultiple === 'number' && plan.rMultiple > 0 && (
+                      <span translate="no"><b className="text-gold">{plan.rMultiple.toFixed(2)}R</b></span>
+                    )}
+                  </div>
                 </div>
-                <div>
-                  <span className="text-slate-500">Time: </span>
-                  <span translate="no">{badgeInspectorTime}</span>
+              )}
+              {why.length > 0 && (
+                <div className={plan && !isLong ? 'mt-2 space-y-0.5 border-t border-line pt-1.5 text-slate-200' : 'space-y-0.5 text-slate-200'} data-inspector-why="true">
+                  {why.slice(0, 3).map((line, i) => (
+                    <div key={i} className="text-[10px] leading-4">• {line}</div>
+                  ))}
                 </div>
-                <div>
-                  <span className="text-slate-500">Detail: </span>
-                  <span translate="no" className="break-words">{inspector.badge.detail}</span>
+              )}
+              {quickDetail && (
+                <div className="mt-1 break-words text-slate-300" data-inspector-detail="true" translate="no">{quickDetail}</div>
+              )}
+              {!isLong && info.time && !plan && (
+                <div className="mt-1 text-[9px] text-slate-500">
+                  {ar ? 'الوقت: ' : 'Time: '}<span translate="no">{badgeInspectorTime}</span>
                 </div>
-              </div>
+              )}
+              {isLong && fullDetail && (
+                <div className="mt-2">
+                  <button
+                    type="button"
+                    data-inspector-expand="true"
+                    aria-expanded={inspectorExpanded}
+                    onClick={() => setInspectorExpanded((v) => !v)}
+                    className="min-h-8 w-full rounded-lg border border-line bg-panel/60 px-2 text-[10px] font-bold text-slate-200 hover:border-gold/60"
+                  >
+                    {inspectorExpanded ? (ar ? 'إخفاء التفاصيل' : 'Hide details') : (ar ? 'عرض التفاصيل' : 'Show details')}
+                  </button>
+                  {inspectorExpanded && (
+                    <div
+                      data-inspector-details="true"
+                      dir="ltr"
+                      translate="no"
+                      className="mt-1.5 max-h-32 overflow-y-auto rounded-lg border border-line/70 bg-black/30 p-2 text-[9px] leading-4 text-slate-300"
+                    >
+                      {fullDetail}
+                    </div>
+                  )}
+                </div>
+              )}
             </>
           ) : (
             <>
@@ -4281,43 +4536,74 @@ export default function GannamoChart({
                 <span className="text-slate-400"> · {inspector.line.aspect}</span>
                 <span translate="no"> · ${inspector.line.price.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
               </div>
-              <div className="space-y-1 text-slate-300">
-                <div>
-                  <span className="text-slate-500">{t('inspector.degree')}: </span>
-                  <span translate="no">{`${inspector.degInSign.toFixed(2)}° ${inspector.sign} (${inspector.lon.toFixed(2)}°)`}</span>
+              {isLong && why.length > 0 && (
+                <div className="space-y-0.5 text-slate-200" data-inspector-why="true">
+                  {why.slice(0, 3).map((line, i) => (
+                    <div key={i} className="text-[10px] leading-4">• {line}</div>
+                  ))}
                 </div>
-                <div>
-                  <span className="text-slate-500">{t('inspector.cycle')}: </span>
-                  <span translate="no">{`${inspector.line.cycles} · ${inspector.span}`}</span>
+              )}
+              {isLong && (
+                <button
+                  type="button"
+                  data-inspector-expand="true"
+                  aria-expanded={inspectorExpanded}
+                  onClick={() => setInspectorExpanded((v) => !v)}
+                  className="mt-2 min-h-8 w-full rounded-lg border border-line bg-panel/60 px-2 text-[10px] font-bold text-slate-200 hover:border-gold/60"
+                >
+                  {inspectorExpanded ? (ar ? 'إخفاء التفاصيل' : 'Hide details') : (ar ? 'عرض التفاصيل' : 'Show details')}
+                </button>
+              )}
+              {(!isLong || inspectorExpanded) && (
+                <div className="mt-2 space-y-1 text-slate-300" data-inspector-details={isLong ? 'true' : undefined}>
+                  <div>
+                    <span className="text-slate-500">{t('inspector.degree')}: </span>
+                    <span translate="no">{`${inspector.degInSign.toFixed(2)}° ${inspector.sign} (${inspector.lon.toFixed(2)}°)`}</span>
+                  </div>
+                  <div>
+                    <span className="text-slate-500">{t('inspector.cycle')}: </span>
+                    <span translate="no">{`${inspector.line.cycles} · ${inspector.span}`}</span>
+                  </div>
+                  <div>
+                    <span className="text-slate-500">{t('inspector.math')}: </span>
+                    <span translate="no" className="break-words">{inspector.equation}</span>
+                  </div>
+                  <div>
+                    <span className="text-slate-500">Δ%: </span>
+                    <span translate="no" className={inspector.distance >= 0 ? 'text-emerald-400' : 'text-rose-400'}>{`${inspector.distance >= 0 ? '+' : ''}${inspector.distance.toFixed(2)}%`}</span>
+                  </div>
                 </div>
-                <div>
-                  <span className="text-slate-500">{t('inspector.math')}: </span>
-                  <span translate="no" className="break-words">{inspector.equation}</span>
-                </div>
-                <div>
-                  <span className="text-slate-500">Δ%: </span>
-                  <span translate="no" className={inspector.distance >= 0 ? 'text-emerald-400' : 'text-rose-400'}>{`${inspector.distance >= 0 ? '+' : ''}${inspector.distance.toFixed(2)}%`}</span>
-                </div>
-              </div>
+              )}
             </>
           )}
           <button
             type="button"
             data-inspector-ask-ai="true"
             onClick={() => {
-              const src = inspector.badge ? `${inspector.badge.source} عند $${fmt(inspector.badge.price, unit)}${inspector.badge.detail ? ` — ${inspector.badge.detail}` : ''}` : `${inspector.line.name} ${inspector.line.aspect} عند $${fmt(inspector.line.price, unit)} — ${inspector.equation}`;
-              const level = inspector.badge
-                ? { source: inspector.badge.source, price: inspector.badge.price, detail: inspector.badge.detail, equation: inspector.badge.detail }
-                : { source: `${inspector.line.name} ${inspector.line.aspect}`, price: inspector.line.price, equation: inspector.equation };
+              const badgeDetail = info ? String(info.fullDetail || info.detail || '').slice(0, 200) : '';
+              const src = info
+                ? `${info.source} عند $${fmt(info.price, unit)}${info.plan ? (() => { const p = info.plan; return ` — دخول ${fmt(p.entry, unit)} · وقف ${fmt(p.sl, unit)} · أهداف ${(p.targets || []).map((tg: { label: string; price: number }) => `${tg.label} ${fmt(tg.price, unit)}`).join(' / ')}`; })() : (badgeDetail ? ` — ${badgeDetail}` : '')}`
+                : `${inspector.line.name} ${inspector.line.aspect} عند $${fmt(inspector.line.price, unit)} — ${inspector.equation}`;
+              const level = info
+                ? {
+                  source: info.source,
+                  price: info.price,
+                  detail: badgeDetail,
+                  equation: badgeDetail,
+                  why: Array.isArray(info.why) ? info.why.slice(0, 3) : undefined,
+                  plan: info.plan,
+                }
+                : { source: `${inspector.line.name} ${inspector.line.aspect}`, price: inspector.line.price, equation: inspector.equation, why: Array.isArray(inspector.why) ? inspector.why.slice(0, 3) : undefined };
               setInspector(null);
               window.dispatchEvent(new CustomEvent('az:ask-ai', { detail: { question: `اشرح لي هذا المستوى ولماذا هو هنا: ${src}`, level } }));
             }}
             className="mt-2 min-h-9 w-full rounded-lg border border-gold/60 bg-gold/15 px-2 text-[10px] font-black text-gold"
           >
-            اسأل AI عن هذا المستوى
+            {ar ? 'اسأل AI عن هذا المستوى' : 'Ask AI about this level'}
           </button>
         </div>
-      )}
+        );
+      })()}
       <div data-chart-status-line="true" className="pointer-events-none absolute bottom-7 left-2 z-20 max-w-[calc(100%-130px)] truncate rounded-md border border-line bg-[rgba(11,15,26,.55)] px-2 py-0.5 text-[9px] text-slate-400" translate="no" dir="ltr">
         {status}
       </div>

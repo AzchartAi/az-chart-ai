@@ -4,13 +4,13 @@ import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPoi
 import { runAutoScan } from '@/lib/autoScan';
 import { loadMarketContext } from '@/lib/marketContext';
 import { useAuth } from '@/lib/auth';
-import { askProviders, loadByokKeys, localDeterministicAnswer, saveByokKeys, type ChatVisiblePattern, type ProviderId } from '@/lib/aiProviders';
+import { askProviders, buildShortContextNote, loadByokKeys, localDeterministicAnswer, platformHelpAnswer, sanitizeLevel, saveByokKeys, type ChatLevelContext, type ChatVisiblePattern, type ProviderId, type ShortChartContext } from '@/lib/aiProviders';
 import { loadBars, loadDaily } from '@/lib/data';
 import type { Bar } from '@/lib/gann';
 import { computeSmc, DEFAULT_SMC } from '@/lib/smc';
 import { detectHarmonics, DEFAULT_HARMONIC } from '@/lib/harmonics';
 import { generateImage } from '@/lib/imageGen';
-import { getTrades, journalStats, saveTrades as saveJournalTrades, type TradeRecord } from '@/lib/analytics';
+import { getTrades, saveTrades as saveJournalTrades, type TradeRecord } from '@/lib/analytics';
 
 
 interface InfoContext {
@@ -215,12 +215,17 @@ export default function CopilotOrb() {
 
   useEffect(() => {
     const onAskAi = (event: Event) => {
-      const detail = (event as CustomEvent<{ question?: string; level?: { source: string; price: number; equation?: string; detail?: string } }>).detail;
+      const detail = (event as CustomEvent<{ question?: string; level?: ChatLevelContext }>).detail;
       const question = String(detail?.question || '');
-      if (detail?.level) setPendingLevel(detail.level);
+      const lvl = detail?.level ? sanitizeLevel(detail.level) : null;
+      if (lvl) setPendingLevel(lvl);
       setMinimized(false);
       setOpen(true);
-      if (question) setChatInput(question);
+      if (question) {
+        setChatInput(question);
+        // Auto-send with the tapped level so the answer uses it on the first try.
+        window.setTimeout(() => { void askRef.current(question, lvl); }, 30);
+      }
     };
     window.addEventListener('az:ask-ai', onAskAi);
     return () => { window.removeEventListener('az:ask-ai', onAskAi); };
@@ -397,36 +402,64 @@ export default function CopilotOrb() {
   }, [symbol, frame]);
 
   const [minimized, setMinimized] = useState(false);
-  const [pendingLevel, setPendingLevel] = useState<{ source: string; price: number; equation?: string; detail?: string } | null>(null);
+  const [pendingLevel, setPendingLevel] = useState<ChatLevelContext | null>(null);
   const [chatInput, setChatInput] = useState('');
   const [chatImage, setChatImage] = useState('');
   const [chatMessages, setChatMessages] = useState<{ role: 'user' | 'az'; text: string; image?: string }[]>([
     { role: 'az', text: 'أهلاً بك في AZ AI Chat. اسأل عن أي أصل، مدرسة، إعداد، أو صورة شارت وسأحللها لك.' },
   ]);
 
-  const chartContext = useCallback(() => {
-    if (typeof document === 'undefined') return '';
-    const chart = document.querySelector<HTMLElement>('#chart-canvas > div[data-scan-stage]');
-    if (!chart) return '';
-    const pick = (name: string) => String(chart.getAttribute(name) || '');
-    return [
-      `symbol=${symbol}`, `frame=${frame}`,
-      `school=${pick('data-school')}`,
-      `setups=${pick('data-ai-setups')}`,
-      `elliott=${pick('data-elliott-sequences')}`,
-      `harmonics=${pick('data-harmonic-patterns')}`,
-      `schools=${String(document.querySelector('[data-school-selector]')?.getAttribute('data-schools-active') || '')}`,
-      `price=${String(document.querySelector('[data-top-price]')?.getAttribute('data-top-price') || '')}`,
-      `patterns=${String(pick('data-visible-patterns') || '').slice(0, 1400)}`,
-      `liquidity=${pick('data-liquidity-pools')}`,
-      `winRate=${pick('data-school-winrate')}`,
-      `journal=${JSON.stringify(journalStats(trades))}`,
-      (liveSignal && liveSignal.symbol.toLowerCase() === symbol.toLowerCase() && liveSignal.frame === frame) ? `liveDir=${liveSignal.direction} liveEntry=${fmt(liveSignal.entry)} liveSl=${fmt(liveSignal.sl)} liveTp1=${fmt(liveSignal.tp1)} liveTp2=${fmt(liveSignal.tp2)} liveTp3=${fmt(liveSignal.tp3)} liveWin=${liveSignal.winRate}% liveSchool=${liveSignal.school}` : '',
-      `risk=${card ? `entry ${fmt(card.entry)} sl ${fmt(card.sl)} tp1 ${fmt(card.tp1)} tp3 ${fmt(card.tp3)}` : ''}`,
-    ].filter(Boolean).join(' · ');
-  }, [symbol, frame, card, trades, liveSignal]);
+  /** Compact, sanitized chart context: counts + numbers only — never raw trade
+   *  dumps, full pattern arrays, journal data, or long detail strings. */
+  const readShortContext = useCallback((levelOverride?: ChatLevelContext | null): ShortChartContext => {
+    if (typeof document === 'undefined') return { symbol, frame };
+    const chart = document.querySelector<HTMLElement>('#chart-canvas > div[data-scan-stage], [data-scan-stage]');
+    const pick = (name: string) => String(chart?.getAttribute(name) || '').trim();
+    const num = (value: string) => {
+      const n = Number(value);
+      return Number.isFinite(n) ? n : 0;
+    };
+    const topPrice = num(String(document.querySelector('[data-top-price]')?.getAttribute('data-top-price') || ''));
+    const liveMatch = liveSignal && liveSignal.symbol.toLowerCase() === symbol.toLowerCase() && liveSignal.frame === frame ? liveSignal : null;
+    const domPatterns = (() => {
+      try {
+        const raw = pick('data-visible-patterns');
+        const parsed = raw ? JSON.parse(raw) : [];
+        return Array.isArray(parsed) ? parsed : [];
+      } catch { return []; }
+    })();
+    const ref = topPrice || liveMatch?.entry || 0;
+    const nearest = [...domPatterns].sort((a: any, b: any) => (ref > 0
+      ? Math.abs((Number(a?.przMid) || 0) - ref) - Math.abs((Number(b?.przMid) || 0) - ref)
+      : (Number(b?.score) || 0) - (Number(a?.score) || 0)))[0];
+    const schoolsRaw = String(document.querySelector('[data-school-selector]')?.getAttribute('data-schools-active') || '');
+    const setups = num(pick('data-ai-setups'));
+    const harmonicsCount = num(pick('data-harmonic-patterns'));
+    const elliott = num(pick('data-elliott-sequences'));
+    return {
+      symbol,
+      frame,
+      price: topPrice || liveMatch?.entry || undefined,
+      schools: schoolsRaw.split(',').map((s) => s.trim()).filter(Boolean).slice(0, 5),
+      setups: setups || undefined,
+      harmonics: harmonicsCount || undefined,
+      elliott: elliott || undefined,
+      live: liveMatch ? {
+        direction: liveMatch.direction, entry: liveMatch.entry, sl: liveMatch.sl,
+        tp1: liveMatch.tp1, tp2: liveMatch.tp2, tp3: liveMatch.tp3,
+        winRate: liveMatch.winRate, school: liveMatch.school, pattern: liveMatch.pattern,
+      } : null,
+      nearestPattern: nearest ? {
+        name: String(nearest.name || ''), direction: String(nearest.direction || ''),
+        score: Number(nearest.score) || 0, prz: Number(nearest.przMid) || 0,
+        tp1: Number(nearest.tp1) || 0, sl: Number(nearest.sl) || 0,
+      } : null,
+      level: levelOverride !== undefined ? levelOverride : pendingLevel,
+    };
+  }, [symbol, frame, liveSignal, pendingLevel]);
 
-  const askAZ = useCallback(async (preset?: string) => {
+  const askAZ = useCallback(async (preset?: string, levelOverride?: ChatLevelContext | null) => {
+    const activeLevel = levelOverride !== undefined ? levelOverride : pendingLevel;
     const attachedImage = chatImage || undefined;
     const question = (preset ?? chatInput).trim() || (attachedImage ? 'حلل صورة الشارت المرفقة' : '');
     if (!question || busy) return;
@@ -437,11 +470,10 @@ export default function CopilotOrb() {
     const reqFrame = parseRequestedFrame(question, frame);
     let answerPatterns: ChatVisiblePattern[] | undefined;
     let answerFrame = frame;
-    let extraContext = '';
     const wantsPatterns = /نموذج|نمط|pattern|هارمونيك|harmonic/i.test(question);
     const readDomPatterns = (): ChatVisiblePattern[] => {
       try {
-        const raw = document.querySelector('#chart-canvas > div[data-visible-patterns]')?.getAttribute('data-visible-patterns') || '';
+        const raw = document.querySelector('[data-visible-patterns]')?.getAttribute('data-visible-patterns') || '';
         const parsed = raw ? JSON.parse(raw) : [];
         return Array.isArray(parsed) ? parsed : [];
       } catch { return []; }
@@ -455,7 +487,6 @@ export default function CopilotOrb() {
           answerPatterns = await computePatternsFor(symbol, reqFrame);
           answerFrame = reqFrame;
         }
-        if (answerPatterns.length) extraContext = `requestedFrame=${answerFrame} patterns=${JSON.stringify(answerPatterns.slice(0, 10))}`;
       } catch { /* fall back to DOM context */ }
     }
     if (!attachedImage && /ولّد|ولد|اصنع|صورة|image|generate/i.test(question)) {
@@ -475,6 +506,17 @@ export default function CopilotOrb() {
       setBusy(false);
       setPendingLevel(null);
       return;
+    }
+    // Built-in platform help FAQ: instant deterministic answer, no network, no scan needed.
+    if (!attachedImage) {
+      const helpAnswer = platformHelpAnswer(question, symbol, reqFrame);
+      if (helpAnswer) {
+        setProviderStatus('local:platform-help');
+        setChatMessages((messages) => [...messages, { role: 'az', text: helpAnswer }]);
+        setPendingLevel(null);
+        setBusy(false);
+        return;
+      }
     }
     const result = await runScan();
     const matchedSignal = liveSignal && liveSignal.symbol.toLowerCase() === symbol.toLowerCase() && liveSignal.frame === frame ? liveSignal : null;
@@ -525,12 +567,23 @@ export default function CopilotOrb() {
     // (Snipe intent removed by owner decision: chat answers analyses, hunting lives in VOL.)
     let answer: string;
     let providerLabel = 'local';
+    const shortCtx = readShortContext(activeLevel);
+    const patternsForAnswer = answerPatterns ?? readDomPatterns();
+    if (reqFrame !== frame && answerPatterns?.length) {
+      // Other-frame question: attach only the nearest pattern summary for that frame.
+      const ref = shortCtx.price || 0;
+      const near = [...answerPatterns].sort((a, b) => (ref > 0
+        ? Math.abs(a.przMid - ref) - Math.abs(b.przMid - ref)
+        : (b.score ?? 0) - (a.score ?? 0)))[0];
+      shortCtx.nearestPattern = { name: near.name, direction: near.direction, score: near.score, prz: near.przMid, tp1: near.tp1, sl: near.sl };
+    }
+    // Sanitized short note: numbers + counts only (no raw trade lists, no full JSON arrays).
+    const contextNote = buildShortContextNote({ ...shortCtx, frame: answerFrame, level: activeLevel });
     try {
-      const context = chartContext();
       const reply = await askProviders({
         messages: [{
           role: 'user',
-          content: `${question}${context ? `\n\n[Chart context: ${context}]` : ''}${extraContext ? `\n\n[Requested frame context: ${extraContext}]` : ''}${pendingLevel ? `\n\n[Explained level: ${JSON.stringify(pendingLevel)}]` : ''}${attachedImage ? '\n\n[User attached a chart image]' : ''}`,
+          content: `${question}${contextNote ? `\n\n[سياق مختصر — استخدمه فقط لو السؤال عن الشارت أو المستوى]\n${contextNote}` : ''}${attachedImage ? '\n\n[المستخدم أرفق صورة شارت]' : ''}`,
         }],
         proxyEndpoint,
         byokKeys: byok,
@@ -539,20 +592,24 @@ export default function CopilotOrb() {
       answer = reply.text;
       providerLabel = `${reply.provider}:${reply.model}`;
     } catch {
-      answer = localDeterministicAnswer(question, safeResult, matchedSignal?.symbol || symbol, answerFrame, {
-        patterns: answerPatterns ?? readDomPatterns(),
+      const helpFallback = platformHelpAnswer(question, symbol, answerFrame);
+      answer = helpFallback || localDeterministicAnswer(question, safeResult, matchedSignal?.symbol || symbol, answerFrame, {
+        patterns: patternsForAnswer,
         livePrice: chartPriceNow > 0 ? chartPriceNow : undefined,
         activeSchools: String(document.querySelector('[data-school-selector]')?.getAttribute('data-schools-active') || ''),
         statsByName: await loadPatternStats(),
-        level: pendingLevel,
+        level: activeLevel,
       });
-      providerLabel = 'local:deterministic';
+      providerLabel = helpFallback ? 'local:platform-help' : 'local:deterministic';
     }
     setProviderStatus(providerLabel);
     setChatMessages((messages) => [...messages, { role: 'az', text: answer }]);
     setPendingLevel(null);
     setBusy(false);
-  }, [busy, chatInput, chatImage, imagePrompt, chartContext, runScan, runWebSearch, symbol, frame, byok, cfAccountId, proxyEndpoint, isAdmin, liveSignal, pendingLevel]);
+  }, [busy, chatInput, chatImage, imagePrompt, readShortContext, runScan, runWebSearch, symbol, frame, byok, cfAccountId, proxyEndpoint, isAdmin, liveSignal, pendingLevel]);
+  // Always call the latest askAZ from the az:ask-ai event listener (stable ref).
+  const askRef = useRef(askAZ);
+  askRef.current = askAZ;
 
   const riskAmount = balance * Math.max(0, riskPct) / 100;
   const slDistancePct = card ? Math.abs(card.entry - card.sl) / Math.max(card.entry, 1) * 100 : 1.2;
@@ -683,7 +740,13 @@ export default function CopilotOrb() {
         <section className={`copilot-hub glass-3d${minimized ? ' copilot-minimized' : ''}`} data-copilot-hub="true" style={{ right: Math.min(pos.right, 24), bottom: Math.min(pos.bottom + 56, 420) }}>
           <div className="copilot-hub-head">
             <strong translate="no">AZ AI Chat · محرك الذكاء</strong>
-            <span className="az-provider-status" data-provider-live="true">{providerStatus.startsWith('local') ? 'وضع محلي' : providerStatus}</span>
+            <span className="az-provider-status" data-provider-live="true" data-provider-status={providerStatus}>
+              {providerStatus.startsWith('local')
+                ? 'وضع محلي'
+                : /^(pollinations|kilo|ovh):/.test(providerStatus)
+                  ? `مجاني · ${providerStatus.split(':')[0]}`
+                  : providerStatus}
+            </span>
             <button type="button" data-copilot-minimize="true" aria-label={minimized ? 'توسيع الشات' : 'تصغير الشات'} onClick={() => setMinimized((v) => !v)}>{minimized ? '⤢' : '−'}</button>
             <button type="button" onClick={() => setOpen(false)} aria-label="close">✕</button>
           </div>
@@ -698,7 +761,7 @@ export default function CopilotOrb() {
                   ))}
                 </div>
                 <div className="az-quick-prompts" data-az-quick-prompts="true">
-                  {['حلل الشارت', 'قارن المدارس', 'ما معنى R/S؟', 'إحصائيات BTC'].map((prompt) => (
+                  {['حلل الشارت', 'كيف أستخدم المنصة؟', 'الأهداف الظاهرة', 'ما معنى R/S؟'].map((prompt) => (
                     <button
                       key={prompt}
                       type="button"

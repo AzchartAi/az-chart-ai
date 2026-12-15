@@ -1609,10 +1609,12 @@ export default function Page() {
                 onToggleFuture={(school) => toggleSchoolTarget(school)}
                 t={t}
              />
-              <div className="no-scrollbar flex gap-1 overflow-x-auto px-1 pb-1.5" data-quick-tools="true" dir="ltr">
+              {/* Second row: only small indicators + fullscreen side by side.
+                  The AI analyzer button moved to the chart's LEFT side, away from
+                  the schools row (owner layout request). */}
+              <div className="no-scrollbar flex items-center justify-end gap-1.5 px-1 pb-1.5" data-quick-tools="true" dir="ltr">
                 {([
-                  ['ai', '🧠', t('tool.ai'), Boolean(toolsActive.ai), () => openAi()],
-                  ['indicators', '∿', lang === 'en' ? 'Ind.' : 'مؤشرات', Boolean(gannCfg.showMacd || gannCfg.showRsi), () => toggleControl('indicators')],
+                  ['indicators', '∿', lang === 'en' ? 'Indicators' : 'مؤشرات', Boolean(gannCfg.showMacd || gannCfg.showRsi), () => toggleControl('indicators')],
                   ['fullscreen', '⛶', lang === 'en' ? 'Full' : 'ملء', false, () => fullScreen()],
                 ] as const).map(([id, glyph, label, pressed, onClick]) => (
                   <button
@@ -1621,10 +1623,10 @@ export default function Page() {
                     data-quick-tool={id}
                     aria-pressed={pressed}
                     onClick={onClick}
-                    className={`flex min-h-9 min-w-0 flex-1 flex-col items-center justify-center gap-0 rounded-lg border px-1 py-0.5 text-[9px] font-bold leading-none md:flex-none md:px-2.5 ${pressed ? 'border-gold bg-gold/15 text-gold' : 'border-line bg-panel text-slate-300'}`}
+                    className={`flex h-8 items-center justify-center gap-1 rounded-lg border px-2 text-[10px] font-bold leading-none ${pressed ? 'border-gold bg-gold/15 text-gold' : 'border-line bg-panel text-slate-300'}`}
                   >
-                    <span translate="no" className="text-[13px]">{glyph}</span>
-                    <span className="max-w-full truncate">{label}</span>
+                    <span translate="no" className="text-[12px] leading-none">{glyph}</span>
+                    <span className="whitespace-nowrap">{label}</span>
                   </button>
                 ))}
               </div>
@@ -1680,8 +1682,24 @@ export default function Page() {
                     onNetworkError={setNetworkError} retryKey={retryKey} t={t}
                  />
                   <YAxisCountdown frame={frame} />
-                  {/* Drawing: small button top-right of the chart; opens a
-                      vertical Exness-style tool column under it. */}
+                  {/* AI analyzer button: separated on the LEFT side of the chart,
+                      away from the schools row (owner layout request). */}
+                  <button
+                    type="button"
+                    data-quick-tool="ai"
+                    data-ai-float="true"
+                    aria-pressed={Boolean(toolsActive.ai)}
+                    aria-label={t('tool.ai')}
+                    title={t('tool.ai')}
+                    onClick={() => openAi()}
+                    className={`absolute left-2 top-2 z-30 flex h-9 items-center gap-1.5 rounded-lg border px-2.5 text-[10px] font-bold shadow-lg backdrop-blur ${Boolean(toolsActive.ai) ? 'border-gold bg-gold/20 text-gold' : 'border-line bg-[rgba(11,15,26,.65)] text-slate-200 hover:border-gold'}`}
+                  >
+                    <span translate="no" aria-hidden="true" className="text-[14px] leading-none">🧠</span>
+                    <span>{t('tool.ai')}</span>
+                  </button>
+                  {/* Drawing: small ✏️ button top-right, in the SAME vertical column
+                      as the bottom-right «الكل»/🎯 stack (right-[76px]); tapping
+                      opens the full tool column under it. */}
                   <button
                     type="button"
                     data-drawing-toggle="true"
@@ -1689,7 +1707,7 @@ export default function Page() {
                     aria-label={lang === 'en' ? 'Drawing tools' : 'أدوات الرسم'}
                     title={lang === 'en' ? 'Drawing tools' : 'أدوات الرسم'}
                     onClick={() => setDrawingPanelOpen((v) => !v)}
-                    className={`absolute right-2 top-2 z-30 flex h-9 w-9 items-center justify-center rounded-lg border text-[15px] shadow-lg backdrop-blur ${drawingPanelOpen || drawingTool ? 'border-gold bg-gold/20 text-gold' : 'border-line bg-[rgba(11,15,26,.65)] text-slate-200 hover:border-gold'}`}
+                    className={`absolute right-[76px] top-2 z-30 flex h-8 w-8 items-center justify-center rounded-lg border text-[14px] shadow-lg backdrop-blur ${drawingPanelOpen || drawingTool ? 'border-gold bg-gold/20 text-gold' : 'border-line bg-[rgba(11,15,26,.65)] text-slate-200 hover:border-gold'}`}
                   >
                     <span aria-hidden="true">✏️</span>
                   </button>
@@ -1699,7 +1717,7 @@ export default function Page() {
                       data-drawing-column="true"
                       role="dialog"
                       aria-label={lang === 'en' ? 'Chart drawings' : 'رسومات الشارت'}
-                      className="absolute right-2 top-12 z-30 flex max-h-[calc(100%-56px)] w-[52px] flex-col items-center gap-1 overflow-y-auto rounded-xl border border-gold/40 bg-[rgba(11,15,26,.78)] p-1.5 shadow-2xl backdrop-blur"
+                      className="absolute right-[76px] top-11 z-30 flex max-h-[calc(100%-56px)] w-[52px] flex-col items-center gap-1 overflow-y-auto rounded-xl border border-gold/40 bg-[rgba(11,15,26,.78)] p-1.5 shadow-2xl backdrop-blur"
                     >
                       {DRAWING_TOOLS.map((tool) => {
                         const on = drawingTool === tool.id;
@@ -1727,7 +1745,7 @@ export default function Page() {
                             }}
                             className={`flex h-10 w-10 shrink-0 flex-col items-center justify-center rounded-lg border text-[9px] font-bold leading-none ${on ? 'border-gold bg-gold/20 text-gold' : 'border-line bg-transparent text-slate-200 hover:border-gold/60'}`}
                           >
-                            <span translate="no" className="text-[15px] leading-none">{tool.icon}</span>
+                            <span translate="no" className="flex items-center justify-center leading-none">{tool.icon}</span>
                           </button>
                         );
                       })}
@@ -1795,7 +1813,7 @@ export default function Page() {
                       data-drawing-color-tool={colorTool}
                       role="dialog"
                       aria-label={lang === 'en' ? 'Tool color' : 'لون الأداة'}
-                      className="absolute right-[60px] top-12 z-30 w-44 rounded-xl border border-gold/40 bg-[rgba(11,15,26,.92)] p-2 shadow-2xl backdrop-blur"
+                      className="absolute right-[136px] top-11 z-30 w-44 rounded-xl border border-gold/40 bg-[rgba(11,15,26,.92)] p-2 shadow-2xl backdrop-blur"
                     >
                       <div className="mb-1 flex items-center justify-between">
                         <span className="text-[10px] font-bold text-gold">{lang === 'en' ? 'Line color' : 'لون الخط'}</span>
@@ -1843,7 +1861,7 @@ export default function Page() {
                     </div>
                   )}
                   {selectedDrawingId && (
-                    <div data-drawing-selected-actions="true" className="absolute left-2 top-2 z-30 flex max-w-[calc(100%-56px)] flex-wrap gap-1">
+                    <div data-drawing-selected-actions="true" className="absolute left-2 top-12 z-30 flex max-w-[calc(100%-56px)] flex-wrap gap-1">
                       <button
                         type="button"
                         data-drawing-move-selected="true"

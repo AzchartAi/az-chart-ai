@@ -4,7 +4,7 @@ import { createPortal } from 'react-dom';
 import type { ReactNode } from 'react';
 
 export type DrawingToolId =
-  | 'trendline' | 'ray' | 'hline' | 'vline' | 'measure'
+  | 'trendline' | 'ray' | 'hline' | 'vline'
   | 'fib-retrace' | 'fib-extension'
   | 'gann-fan' | 'gann-sq9'
   | 'harmonic' | 'elliott'
@@ -13,41 +13,154 @@ export type DrawingToolId =
 export interface DrawingToolDef { id: DrawingToolId; icon: ReactNode; labelAr: string; labelEn: string }
 
 /* Owner-described line-tool icons (icons only; the drawings keep their style):
-   segment = slanted line with a circle at each touch end; ray = the two
-   circles with an extended horizontal line underneath; vertical/horizontal =
-   double-headed arrows. */
-const anchorDot = (cx: number, cy: number) => (
+   segment = slanted line with an anchor ring at each touch end; ray = the same
+   line extended through both touches; vertical/horizontal = ONE plain thick
+   line (no circles, no arrows — owner: «خط عريض رأسي أو أفقي كما هو»).
+   Every other tool gets a purpose-drawn professional SVG glyph. */
+const Svg = ({ children, size = 22 }: { children: ReactNode; size?: number }) => (
+  <svg
+    viewBox="0 0 24 24"
+    width={size}
+    height={size}
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.8"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
+    {children}
+  </svg>
+);
+
+const anchorDot = (cx: number, cy: number, r = 3.1) => (
   <>
-    <circle cx={cx} cy={cy} r="3.4" fill="rgba(11,15,26,.92)" stroke="currentColor" strokeWidth="1.7" />
+    <circle cx={cx} cy={cy} r={r} fill="rgba(11,15,26,.92)" stroke="currentColor" strokeWidth="1.7" />
     <circle cx={cx} cy={cy} r="1" fill="currentColor" stroke="none" />
   </>
 );
+
 const TrendlineIcon = () => (
-  <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
-    <line x1="6" y1="18" x2="18" y2="6" />
-    {anchorDot(6, 18)}{anchorDot(18, 6)}
-  </svg>
+  <Svg>
+    <line x1="6.4" y1="17.6" x2="17.6" y2="6.4" />
+    {anchorDot(6.4, 17.6)}
+    {anchorDot(17.6, 6.4)}
+  </Svg>
 );
+
 const RayIcon = () => (
-  <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
-    <line x1="6" y1="12" x2="18" y2="5" />
-    {anchorDot(6, 12)}{anchorDot(18, 5)}
-    <line x1="2.5" y1="19.5" x2="21.5" y2="19.5" />
-  </svg>
+  <Svg>
+    <line x1="2.5" y1="21.5" x2="21.5" y2="2.5" />
+    {anchorDot(8, 16)}
+    {anchorDot(16, 8)}
+  </Svg>
 );
+
 const VlineIcon = () => (
-  <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
-    <line x1="12" y1="5" x2="12" y2="19" />
-    <polyline points="8,9 12,4.5 16,9" />
-    <polyline points="8,15 12,19.5 16,15" />
-  </svg>
+  <Svg>
+    <line x1="12" y1="3" x2="12" y2="21" strokeWidth="3.2" />
+  </Svg>
 );
+
 const HlineIcon = () => (
-  <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
-    <line x1="5" y1="12" x2="19" y2="12" />
-    <polyline points="9,8 4.5,12 9,16" />
-    <polyline points="15,8 19.5,12 15,16" />
-  </svg>
+  <Svg>
+    <line x1="3" y1="12" x2="21" y2="12" strokeWidth="3.2" />
+  </Svg>
+);
+
+const FibRetraceIcon = () => (
+  <Svg>
+    <line x1="3.5" y1="20.5" x2="14" y2="4" opacity=".55" strokeWidth="1.4" />
+    <line x1="3" y1="20" x2="21" y2="20" />
+    <line x1="4.5" y1="16" x2="20.5" y2="16" />
+    <line x1="6" y1="12" x2="19" y2="12" />
+    <line x1="7.5" y1="8" x2="17.5" y2="8" />
+    <line x1="9" y1="4" x2="16" y2="4" />
+  </Svg>
+);
+
+const FibExtensionIcon = () => (
+  <Svg>
+    <line x1="3.5" y1="20" x2="13" y2="8" opacity=".55" strokeWidth="1.4" />
+    <line x1="3" y1="20" x2="19" y2="20" />
+    <line x1="5.5" y1="15.5" x2="19" y2="15.5" />
+    <line x1="8" y1="11" x2="19" y2="11" />
+    <line x1="10.5" y1="6.5" x2="19" y2="6.5" />
+    <path d="M19 20 V5.5" strokeWidth="1.5" />
+    <polyline points="16.4,8 19,5.5 21.6,8" />
+  </Svg>
+);
+
+const GannFanIcon = () => (
+  <Svg>
+    <line x1="4" y1="20" x2="21.5" y2="20" />
+    <line x1="4" y1="20" x2="21" y2="15.5" opacity=".9" />
+    <line x1="4" y1="20" x2="19.5" y2="10" opacity=".85" />
+    <line x1="4" y1="20" x2="16.5" y2="5.5" opacity=".85" />
+    <line x1="4" y1="20" x2="11.5" y2="3" opacity=".85" />
+    <path d="M13.5 20 A9.5 9.5 0 0 1 15.6 13.6" opacity=".6" strokeWidth="1.3" />
+    <circle cx="4" cy="20" r="1.7" fill="currentColor" stroke="none" />
+  </Svg>
+);
+
+const GannSq9Icon = () => (
+  <Svg>
+    <rect x="3.5" y="3.5" width="17" height="17" rx="1.8" />
+    <line x1="9.2" y1="3.5" x2="9.2" y2="20.5" opacity=".6" strokeWidth="1.2" />
+    <line x1="14.8" y1="3.5" x2="14.8" y2="20.5" opacity=".6" strokeWidth="1.2" />
+    <line x1="3.5" y1="9.2" x2="20.5" y2="9.2" opacity=".6" strokeWidth="1.2" />
+    <line x1="3.5" y1="14.8" x2="20.5" y2="14.8" opacity=".6" strokeWidth="1.2" />
+    <line x1="3.5" y1="20.5" x2="20.5" y2="3.5" strokeWidth="1.7" />
+    <circle cx="12" cy="12" r="1.9" fill="currentColor" stroke="none" />
+  </Svg>
+);
+
+const HarmonicIcon = () => (
+  <Svg>
+    <polyline points="2.5,17 6.5,5.5 11,13.5 15,6 21,11.5" />
+    <circle cx="2.5" cy="17" r="1.5" fill="currentColor" stroke="none" />
+    <circle cx="6.5" cy="5.5" r="1.5" fill="currentColor" stroke="none" />
+    <circle cx="11" cy="13.5" r="1.5" fill="currentColor" stroke="none" />
+    <circle cx="15" cy="6" r="1.5" fill="currentColor" stroke="none" />
+    <circle cx="21" cy="11.5" r="2.1" fill="rgba(11,15,26,.92)" stroke="currentColor" strokeWidth="1.7" />
+    <circle cx="21" cy="11.5" r="0.8" fill="currentColor" stroke="none" />
+  </Svg>
+);
+
+const ElliottIcon = () => (
+  <Svg>
+    <polyline points="2.5,18 6.2,9.5 9.6,14 13.2,5.5 17.2,11 21.5,2.8" />
+    <polyline points="13.2,5.5 15.4,8.4 17.2,11" opacity=".45" strokeWidth="1.2" />
+    <circle cx="2.5" cy="18" r="1.4" fill="currentColor" stroke="none" />
+    <circle cx="6.2" cy="9.5" r="1.4" fill="currentColor" stroke="none" />
+    <circle cx="9.6" cy="14" r="1.4" fill="currentColor" stroke="none" />
+    <circle cx="13.2" cy="5.5" r="1.4" fill="currentColor" stroke="none" />
+    <circle cx="17.2" cy="11" r="1.4" fill="currentColor" stroke="none" />
+    <circle cx="21.5" cy="2.8" r="1.7" fill="currentColor" stroke="none" />
+  </Svg>
+);
+
+const BrushIcon = () => (
+  <Svg>
+    <path d="M2.8 16.8 C5.4 7.2 8.4 6.6 9.9 12.6 C11.4 18.6 14.2 18.2 15.8 11.4 C17 6.4 19.4 5.2 21.2 8.2" strokeWidth="2.1" />
+    <circle cx="21.2" cy="8.2" r="1.8" fill="currentColor" stroke="none" />
+  </Svg>
+);
+
+const LongIcon = () => (
+  <Svg>
+    <line x1="4" y1="20" x2="18.4" y2="5.6" stroke="#34d399" strokeWidth="2.2" />
+    <polyline points="12.2,5.6 18.4,5.6 18.4,11.8" stroke="#34d399" strokeWidth="2.2" />
+    <line x1="3.2" y1="20.8" x2="9.5" y2="20.8" stroke="#34d399" strokeWidth="1.5" opacity=".65" />
+  </Svg>
+);
+
+const ShortIcon = () => (
+  <Svg>
+    <line x1="4" y1="4" x2="18.4" y2="18.4" stroke="#fb7185" strokeWidth="2.2" />
+    <polyline points="12.2,18.4 18.4,18.4 18.4,12.2" stroke="#fb7185" strokeWidth="2.2" />
+    <line x1="3.2" y1="3.2" x2="9.5" y2="3.2" stroke="#fb7185" strokeWidth="1.5" opacity=".65" />
+  </Svg>
 );
 
 export const DRAWING_TOOLS: DrawingToolDef[] = [
@@ -55,16 +168,15 @@ export const DRAWING_TOOLS: DrawingToolDef[] = [
   { id: 'ray', icon: <RayIcon />, labelAr: 'خط ممتد الاتجاهين', labelEn: 'Infinite Line' },
   { id: 'vline', icon: <VlineIcon />, labelAr: 'خط رأسي (زمن)', labelEn: 'Vertical (Time)' },
   { id: 'hline', icon: <HlineIcon />, labelAr: 'خط أفقي (سعر)', labelEn: 'Horizontal (Price)' },
-  { id: 'measure', icon: '↔', labelAr: 'قياس المسافة', labelEn: 'Measure' },
-  { id: 'fib-retrace', icon: '▤', labelAr: 'تصحيح فيبوناتشي', labelEn: 'Fib Retracement' },
-  { id: 'fib-extension', icon: '▥', labelAr: 'امتداد فيبوناتشي', labelEn: 'Fib Extension' },
-  { id: 'gann-fan', icon: '◢', labelAr: 'مروحة جان', labelEn: 'Gann Fan' },
-  { id: 'gann-sq9', icon: '▦', labelAr: 'مربع التسعة', labelEn: 'Square of 9' },
-  { id: 'harmonic', icon: '🌀', labelAr: 'هارمونك يدوي XABCD', labelEn: 'Manual Harmonic' },
-  { id: 'elliott', icon: '🌊', labelAr: 'موجي يدوي إليوت', labelEn: 'Manual Elliott Wave' },
-  { id: 'brush', icon: <span aria-hidden="true" className="text-[16px] leading-none text-cyan-300">∿</span>, labelAr: 'فرشاة حرة', labelEn: 'Free Brush' },
-  { id: 'long', icon: <span aria-hidden="true" className="text-[15px] leading-none text-emerald-400">▲</span>, labelAr: 'صفقة شراء', labelEn: 'Long Position' },
-  { id: 'short', icon: <span aria-hidden="true" className="text-[15px] leading-none text-rose-400">▼</span>, labelAr: 'صفقة بيع', labelEn: 'Short Position' },
+  { id: 'fib-retrace', icon: <FibRetraceIcon />, labelAr: 'تصحيح فيبوناتشي', labelEn: 'Fib Retracement' },
+  { id: 'fib-extension', icon: <FibExtensionIcon />, labelAr: 'امتداد فيبوناتشي', labelEn: 'Fib Extension' },
+  { id: 'gann-fan', icon: <GannFanIcon />, labelAr: 'مروحة جان', labelEn: 'Gann Fan' },
+  { id: 'gann-sq9', icon: <GannSq9Icon />, labelAr: 'مربع التسعة', labelEn: 'Square of 9' },
+  { id: 'harmonic', icon: <HarmonicIcon />, labelAr: 'هارمونك يدوي XABCD', labelEn: 'Manual Harmonic' },
+  { id: 'elliott', icon: <ElliottIcon />, labelAr: 'موجي يدوي إليوت', labelEn: 'Manual Elliott Wave' },
+  { id: 'brush', icon: <BrushIcon />, labelAr: 'فرشاة حرة', labelEn: 'Free Brush' },
+  { id: 'long', icon: <LongIcon />, labelAr: 'صفقة شراء', labelEn: 'Long Position' },
+  { id: 'short', icon: <ShortIcon />, labelAr: 'صفقة بيع', labelEn: 'Short Position' },
 ];
 
 interface Props {
@@ -99,7 +211,7 @@ export default function DrawingToolsPanel(p: Props) {
               onClick={(event) => { event.stopPropagation(); p.onPick(tool.id); }}
               className={`flex min-h-14 flex-col items-center justify-center gap-1 rounded-xl border px-1 py-2 text-[9px] font-bold leading-tight ${on ? 'border-gold bg-gold/15 text-gold' : 'border-line bg-[rgba(11,15,26,.5)] text-slate-200 hover:border-gold/60'}`}
             >
-              <span translate="no" className="text-[15px] leading-none">{tool.icon}</span>
+              <span translate="no" className="flex items-center justify-center leading-none">{tool.icon}</span>
               <span>{ar ? tool.labelAr : tool.labelEn}</span>
             </button>
           );
@@ -124,7 +236,7 @@ export default function DrawingToolsPanel(p: Props) {
         <p className="text-[9px] leading-4 text-slate-400">
           {ar ? 'اختر أداة ثم انقر على الشارت لوضع النقاط. خط أفقي/رأسي بنقرة واحدة، خط الاتجاه وفيبوناتشي بنقرتين.' : 'Pick a tool, then click the chart to place points. Horizontal/vertical take one click; trendline/Fibonacci take two.'}
         </p>
-        {group(ar ? 'خطوط أساسية' : 'Basic Lines', ['trendline', 'ray', 'hline', 'vline', 'measure'])}
+        {group(ar ? 'خطوط أساسية' : 'Basic Lines', ['trendline', 'ray', 'hline', 'vline'])}
         {group(ar ? 'فيبوناتشي' : 'Fibonacci', ['fib-retrace', 'fib-extension'])}
         {group(ar ? 'جان' : 'Gann', ['gann-fan', 'gann-sq9'])}
         {group(ar ? 'نماذج' : 'Patterns', ['harmonic', 'elliott'])}
