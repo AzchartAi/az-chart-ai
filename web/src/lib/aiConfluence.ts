@@ -255,6 +255,8 @@ export function scoreConfluence(input: ConfluenceInput, cfg: AiConfig = DEFAULT_
     const patterns = Array.isArray(input.harmonics?.patterns) ? input.harmonics!.patterns : [];
     for (const pattern of patterns) {
       if (!pattern) continue;
+      // Weak pending patterns do not vote (completed ones still count).
+      if (Number(pattern.score) < 50 && !pattern.completed) continue;
       const prz = pattern.prz;
       if (prz && Number.isFinite(prz.low) && Number.isFinite(prz.high)) {
         const direction = pattern.direction === 'bear' ? 'bear' : 'bull';
@@ -359,6 +361,11 @@ export function scoreConfluence(input: ConfluenceInput, cfg: AiConfig = DEFAULT_
         ? (matchingTrend?.direction === 'down' ? 'bear' : 'bull')
         : (bullVotes > bearVotes ? 'bull' : 'bear');
       const trendAligned = relevantTrends.some((trend) => (trend.direction === 'up') === (direction === 'bull'));
+      // Conflict gate: a near-split cluster is not a trade. Abstain below
+      // 60% directional alignment instead of inflating confidence by count.
+      const totalVotes = Math.max(1, bullVotes + bearVotes);
+      const alignment = Math.max(bullVotes, bearVotes) / totalVotes;
+      if (alignment < 0.6) continue;
 
       const matchingAnalogs = analogs.filter((analog) => analog
         && (analog.direction === 'up') === (direction === 'bull')
@@ -371,6 +378,9 @@ export function scoreConfluence(input: ConfluenceInput, cfg: AiConfig = DEFAULT_
       let probability = Math.min(99, base + Math.round(Math.min(4, historicalScore / 25)));
       if (schoolCount === 2 && !trendAligned) probability = Math.min(probability, 79);
       if (schoolCount === 3) probability = Math.min(probability, 89);
+      // Split votes downgrade confidence (never upgrade it).
+      if (alignment < 0.75) probability -= 10;
+      else if (alignment < 0.9) probability -= 4;
       if (probability < config.minProbability) continue;
 
       const center = cluster.center;
@@ -386,8 +396,26 @@ export function scoreConfluence(input: ConfluenceInput, cfg: AiConfig = DEFAULT_
           ? Math.min(sl, nearest.bottom * (1 - 0.0005))
           : Math.max(sl, nearest.top * (1 + 0.0005));
       }
-      const tp1 = long ? center * (1 + 0.012) : center * (1 - 0.012);
-      let tp2 = long ? center * (1 + 0.024) : center * (1 - 0.024);
+      // Ironclad anchor: stop behind the nearest Ironclad level in the loss
+      // direction (within 2.5% — farther levels are not this setup's
+      // invalidation and would only bloat the risk).
+      const ironBelow = ironclad
+        .filter((level) => level && level.type === 'SUPPORT' && level.price < center && level.price > center * 0.975)
+        .sort((a, b) => b.price - a.price)[0];
+      const ironAbove = ironclad
+        .filter((level) => level && level.type === 'RESISTANCE' && level.price > center && level.price < center * 1.025)
+        .sort((a, b) => a.price - b.price)[0];
+      if (long && ironBelow) sl = Math.min(sl, ironBelow.price * (1 - 0.0005));
+      if (!long && ironAbove) sl = Math.max(sl, ironAbove.price * (1 + 0.0005));
+      // Risk-scaled targets: TP1 at least 1.5R, TP2 at least 2.5R (hard gate).
+      const riskDist = Math.abs(center - sl);
+      if (!(riskDist > 0)) continue;
+      const tp1Dist = Math.max(center * 0.012, riskDist * 1.5);
+      if (tp1Dist / riskDist < 1.5) continue;
+      const tp1 = long ? center + tp1Dist : center - tp1Dist;
+      let tp2 = long
+        ? center + Math.max(center * 0.024, riskDist * 2.5)
+        : center - Math.max(center * 0.024, riskDist * 2.5);
       const directionalTargets: number[] = [
         ...patterns.flatMap((pattern) => [pattern.points?.D?.price ?? NaN]),
         ...elliottTargets.map((target) => target?.price ?? NaN),

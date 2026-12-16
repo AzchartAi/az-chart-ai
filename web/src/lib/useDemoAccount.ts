@@ -221,6 +221,16 @@ export function useDemoAccount(livePrice: number, priceReady = true) {
   }, [livePrice, sizing, flash, priceReady]);
 
   const placePending = useCallback((symbol: string, signal: DemoSignalInput) => {
+    // Risk gate (owner rule): sane sides + TP1 at least 1.5R, else refuse.
+    const risk = Math.abs(signal.entry - signal.sl);
+    const reward = Math.abs(signal.tp1 - signal.entry);
+    const validSides = signal.direction === 'long'
+      ? (signal.sl < signal.entry && signal.tp1 > signal.entry)
+      : (signal.sl > signal.entry && signal.tp1 < signal.entry);
+    if (!(signal.entry > 0) || !validSides || !(risk > 0) || !(reward > 0) || reward / risk < 1.5) {
+      flash('مرفوض: العائد/المخاطرة أقل من 1:1.5 أو مستويات غير منطقية — عدّل الوقف أو الهدف أولاً');
+      return;
+    }
     const order: DemoOrder = {
       id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       symbol, side: signal.direction === 'long' ? 'buy' : 'sell',
@@ -241,6 +251,13 @@ export function useDemoAccount(livePrice: number, priceReady = true) {
     const valid = current.side === 'buy' ? (sl < current.entry && tp1 > current.entry) : (sl > current.entry && tp1 < current.entry);
     if (!valid || !(sl > 0) || !(tp1 > 0)) {
       flash('قيم غير منطقية: يجب أن يحيط الوقف والهدف بسعر الدخول');
+      return false;
+    }
+    // Risk gate: TP1 must pay at least 1.5× the risk to the stop.
+    const riskDist = Math.abs(current.entry - sl);
+    const rewardDist = Math.abs(tp1 - current.entry);
+    if (!(riskDist > 0) || rewardDist / riskDist < 1.5) {
+      flash('مرفوض: العائد/المخاطرة أقل من 1:1.5 — قرّب الوقف أو بعّد الهدف');
       return false;
     }
     setAccount((prev) => ({

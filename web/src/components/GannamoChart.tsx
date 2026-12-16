@@ -661,10 +661,14 @@ export default function GannamoChart({
   // Archived drawings (seed + this device) merge under live detections by
   // timestamp fingerprint, so old patterns never vanish when the window moves.
   const harmonics = useMemo(() => {
-    if (!layers.harmonic) return liveHarmonics;
+    // In replay, archive merge is disabled: archived patterns reanchored by
+    // exact timestamps could appear a few bars before swing confirmation
+    // actually existed (mini-repaint). Live detection on the sliced bars
+    // remains point-in-time correct.
+    if (!layers.harmonic || orderFlow.replay.enabled) return liveHarmonics;
     const archived = [...seedArchive, ...loadDeviceArchive(symbol, frame)];
     return { patterns: mergeWithArchive(liveHarmonics.patterns, archived, analysisDisplayBars) };
-  }, [liveHarmonics, seedArchive, symbol, frame, analysisDisplayBars, layers.harmonic, archiveTick]);
+  }, [liveHarmonics, seedArchive, symbol, frame, analysisDisplayBars, layers.harmonic, archiveTick, orderFlow.replay.enabled]);
   useEffect(() => {
     if (!layers.harmonic || !liveHarmonics.patterns.length) return;
     const added = persistDeviceArchive(liveHarmonics.patterns, analysisDisplayBars, symbol, frame);

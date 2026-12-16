@@ -729,7 +729,9 @@ export function fusePlans(plans: TradePlan[]): FusionResult | null {
 
   const voteLong = usable.filter((plan) => plan.direction === 'long').length;
   const voteShort = usable.length - voteLong;
-  const direction: Direction = voteLong >= voteShort ? 'long' : 'short';
+  // Tie = no consensus: abstain instead of defaulting to long.
+  if (voteLong === voteShort) return null;
+  const direction: Direction = voteLong > voteShort ? 'long' : 'short';
   const aligned = usable.filter((plan) => plan.direction === direction);
   if (!aligned.length) return null;
 
@@ -775,7 +777,7 @@ export function fusePlans(plans: TradePlan[]): FusionResult | null {
         label: '',
       };
     })
-    .filter((target) => (direction === 'long' ? target.price > entry + risk * 0.3 : target.price < entry - risk * 0.3))
+    .filter((target) => (direction === 'long' ? target.price > entry + risk * 0.3 : target.price < entry - risk * 0.3) && target.rr >= 1.5)
     .sort((a, b) => (direction === 'long' ? a.price - b.price : b.price - a.price))
     .slice(0, 5)
     .map((target, index) => ({ ...target, label: `TP${index + 1}` }));
@@ -784,7 +786,9 @@ export function fusePlans(plans: TradePlan[]): FusionResult | null {
 
   const strongest = Math.max(...targets.map((target) => target.strength));
   const baseConfidence = aligned.reduce((sum, plan) => sum + (plan.confidence || 70), 0) / aligned.length;
-  const confidence = Math.round(clamp(baseConfidence + (strongest - 1) * 4 + (aligned.length - 1) * 1.5, 0, 99));
+  // Opposing schools downgrade confidence (6 pts each) — never ignored.
+  const opposingCount = usable.length - aligned.length;
+  const confidence = Math.round(clamp(baseConfidence + (strongest - 1) * 4 + (aligned.length - 1) * 1.5 - opposingCount * 6, 0, 99));
   const agreeingSchools = [...new Set(aligned.map((plan) => plan.school))];
 
   return {
