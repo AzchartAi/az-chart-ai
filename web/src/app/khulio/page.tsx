@@ -95,6 +95,25 @@ export default function KhulioPage() {
   const liquidity = useMemo(() => (bars.length >= 20 && smc
     ? detectLiquidity(bars, smc, [], null, null, DEFAULT_LIQUIDITY)
     : null), [bars, smc]);
+  // Chart-published patterns: the list taps/focus must reference the exact
+  // patterns the chart draws (single source of truth — owner: tapping a row
+  // must render that pattern on the chart).
+  type ChartPattern = { name: string; direction: string; score: number; passCount: number; checkCount: number; tier: string; przLow: number; przHigh: number; przMid: number; tp1: number; tp2: number; sl: number; completed: boolean; dPrice: number };
+  const [chartPatterns, setChartPatterns] = useState<ChartPattern[]>([]);
+  useEffect(() => {
+    let last = '';
+    const read = () => {
+      const raw = document.querySelector('[data-khulio-chart="true"] [data-scan-stage]')?.getAttribute('data-visible-patterns');
+      if (raw && raw !== last) {
+        last = raw;
+        try { const parsed = JSON.parse(raw); if (Array.isArray(parsed)) setChartPatterns(parsed); } catch { /* keep previous list */ }
+      }
+    };
+    read();
+    const id = window.setInterval(read, 1200);
+    return () => window.clearInterval(id);
+  }, [symbol, frame]);
+  const chartHarmonicKey = (p: ChartPattern) => `${p.name}|${p.direction}|${Math.round(p.dPrice * 100) / 100}`;
 
   const price = livePrice > 0 ? livePrice : (bars[bars.length - 1]?.c || meta[symbol]?.last || 0);
 
@@ -341,24 +360,25 @@ export default function KhulioPage() {
 
         {panel === 'harmonic' && (
           <div className="mt-2 rounded-2xl border border-line bg-card/70 p-3" data-khulio-mobile-panel="harmonic">
-            {harmonics?.patterns.length ? (
+            {chartPatterns.length ? (
               <ul className="space-y-1 text-[10px] text-slate-300">
-                {harmonics.patterns.slice(0, 6).map((p) => {
-                  const entryMid = (p.prz.low + p.prz.high) / 2;
+                {chartPatterns.slice(0, 6).map((p) => {
+                  const entryMid = (p.przLow + p.przHigh) / 2;
                   const risk = Math.abs(entryMid - p.sl);
                   const rr = risk > 0 ? Math.abs(p.tp1 - entryMid) / risk : 0;
                   const tpPct = entryMid > 0 ? ((p.tp1 - entryMid) / entryMid) * 100 : 0;
                   const slPct = entryMid > 0 ? ((p.sl - entryMid) / entryMid) * 100 : 0;
                   const distPct = price > 0 ? ((entryMid - price) / price) * 100 : 0;
                   const scoreLabel = p.score >= 75 ? 'قوية' : p.score >= 60 ? 'متوسطة' : 'ضعيفة';
+                  const pKey = chartHarmonicKey(p);
                   return (
-                  <li key={p.id}>
+                  <li key={pKey}>
                     <button
                       type="button"
-                      data-khulio-harmonic-focus={harmonicKey(p)}
-                      aria-pressed={focusHarmonic === harmonicKey(p)}
-                      onClick={() => focusPattern(harmonicKey(p))}
-                      className={`flex w-full flex-col gap-0.5 rounded-lg border px-2 py-1.5 text-right ${focusHarmonic === harmonicKey(p) ? 'border-gold bg-gold/15 text-gold' : 'border-line bg-ink/50'}`}
+                      data-khulio-harmonic-focus={pKey}
+                      aria-pressed={focusHarmonic === pKey}
+                      onClick={() => focusPattern(pKey)}
+                      className={`flex w-full flex-col gap-0.5 rounded-lg border px-2 py-1.5 text-right ${focusHarmonic === pKey ? 'border-gold bg-gold/15 text-gold' : 'border-line bg-ink/50'}`}
                     >
                       <span className="flex w-full items-center justify-between gap-2">
                         <span translate="no">{p.direction === 'bull' ? '▲' : '▼'} {p.name} · {Math.round(p.score)}% ({scoreLabel})</span>
@@ -368,7 +388,7 @@ export default function KhulioPage() {
                         {p.direction === 'bull' ? 'شراء عند الارتداد من منطقة الانعكاس' : 'بيع عند الارتداد من منطقة الانعكاس'}
                       </span>
                       <span className="text-[9px] text-slate-400" translate="no">
-                        دخول {fmt(p.prz.low)}–{fmt(p.prz.high)} · هدف {fmt(p.tp1)} ({tpPct >= 0 ? '+' : ''}{tpPct.toFixed(1)}%) · وقف {fmt(p.sl)} ({slPct >= 0 ? '+' : ''}{slPct.toFixed(1)}%)
+                        دخول {fmt(p.przLow)}–{fmt(p.przHigh)} · هدف {fmt(p.tp1)} ({tpPct >= 0 ? '+' : ''}{tpPct.toFixed(1)}%) · وقف {fmt(p.sl)} ({slPct >= 0 ? '+' : ''}{slPct.toFixed(1)}%)
                       </span>
                       <span className="text-[9px] text-slate-500">
                         {p.completed
@@ -500,24 +520,25 @@ export default function KhulioPage() {
 
           <section className="rounded-2xl border border-line bg-card/60 p-3" data-khulio-harmonics="true">
             <h2 className="mb-1.5 text-[11px] font-black text-gold">أنماط هارمونيك نشطة</h2>
-            {harmonics?.patterns.length ? (
+            {chartPatterns.length ? (
               <ul className="space-y-1 text-[10px] text-slate-300">
-                {harmonics.patterns.slice(0, 5).map((p) => {
-                  const entryMid = (p.prz.low + p.prz.high) / 2;
+                {chartPatterns.slice(0, 5).map((p) => {
+                  const entryMid = (p.przLow + p.przHigh) / 2;
                   const risk = Math.abs(entryMid - p.sl);
                   const rr = risk > 0 ? Math.abs(p.tp1 - entryMid) / risk : 0;
                   const tpPct = entryMid > 0 ? ((p.tp1 - entryMid) / entryMid) * 100 : 0;
                   const slPct = entryMid > 0 ? ((p.sl - entryMid) / entryMid) * 100 : 0;
                   const distPct = price > 0 ? ((entryMid - price) / price) * 100 : 0;
                   const scoreLabel = p.score >= 75 ? 'قوية' : p.score >= 60 ? 'متوسطة' : 'ضعيفة';
+                  const pKey = chartHarmonicKey(p);
                   return (
-                  <li key={p.id}>
+                  <li key={pKey}>
                     <button
                       type="button"
-                      data-khulio-harmonic-focus={harmonicKey(p)}
-                      aria-pressed={focusHarmonic === harmonicKey(p)}
-                      onClick={() => focusPattern(harmonicKey(p))}
-                      className={`flex w-full flex-col gap-0.5 rounded-lg border px-2 py-1.5 text-right ${focusHarmonic === harmonicKey(p) ? 'border-gold bg-gold/15 text-gold' : 'border-line bg-ink/50'}`}
+                      data-khulio-harmonic-focus={pKey}
+                      aria-pressed={focusHarmonic === pKey}
+                      onClick={() => focusPattern(pKey)}
+                      className={`flex w-full flex-col gap-0.5 rounded-lg border px-2 py-1.5 text-right ${focusHarmonic === pKey ? 'border-gold bg-gold/15 text-gold' : 'border-line bg-ink/50'}`}
                     >
                       <span className="flex w-full items-center justify-between gap-2">
                         <span translate="no">{p.direction === 'bull' ? '▲' : '▼'} {p.name} · {Math.round(p.score)}% ({scoreLabel})</span>
@@ -527,7 +548,7 @@ export default function KhulioPage() {
                         {p.direction === 'bull' ? 'شراء عند الارتداد من منطقة الانعكاس' : 'بيع عند الارتداد من منطقة الانعكاس'}
                       </span>
                       <span className="text-[9px] text-slate-400" translate="no">
-                        دخول {fmt(p.prz.low)}–{fmt(p.prz.high)} · هدف {fmt(p.tp1)} ({tpPct >= 0 ? '+' : ''}{tpPct.toFixed(1)}%) · وقف {fmt(p.sl)} ({slPct >= 0 ? '+' : ''}{slPct.toFixed(1)}%)
+                        دخول {fmt(p.przLow)}–{fmt(p.przHigh)} · هدف {fmt(p.tp1)} ({tpPct >= 0 ? '+' : ''}{tpPct.toFixed(1)}%) · وقف {fmt(p.sl)} ({slPct >= 0 ? '+' : ''}{slPct.toFixed(1)}%)
                       </span>
                       <span className="text-[9px] text-slate-500">
                         {p.completed

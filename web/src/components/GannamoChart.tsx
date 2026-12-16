@@ -655,7 +655,7 @@ export default function GannamoChart({
     [profiles],
   );
   const liveHarmonics = useMemo(
-    () => detectHarmonics(analysisDisplayBars, smc.swings, { ...advanced.harmonic, enabled: advanced.harmonic.enabled || layers.harmonic, fullHistory: historyComplete, maxPatterns: historyComplete ? 2000 : advanced.harmonic.maxPatterns }),
+    () => detectHarmonics(analysisDisplayBars, smc.swings, { ...advanced.harmonic, enabled: advanced.harmonic.enabled || layers.harmonic, fullHistory: historyComplete || !!advanced.harmonic.fullHistory, maxPatterns: historyComplete ? 2000 : Math.max(advanced.harmonic.maxPatterns || 0, 50) }),
     [analysisDisplayBars, smc.swings, advanced.harmonic, layers.harmonic, historyComplete],
   );
   // Archived drawings (seed + this device) merge under live detections by
@@ -674,7 +674,9 @@ export default function GannamoChart({
   // tapping a pattern must SHOW it on the chart, not just highlight a row).
   useEffect(() => {
     if (!focusHarmonic) { focusFitKeyRef.current = ''; return; }
-    const key = `${symbol}:${frame}:${focusHarmonic}`;
+    // Include historyComplete: the backfill-end fit-to-latest would otherwise
+    // override the pattern fit; refit once when full history lands.
+    const key = `${symbol}:${frame}:${focusHarmonic}:${historyComplete ? 'done' : 'live'}`;
     if (focusFitKeyRef.current === key) return;
     const chart = chartRef.current;
     const pat = harmonics.patterns.find((p) => p.id === focusHarmonic
@@ -692,7 +694,7 @@ export default function GannamoChart({
       chart.timeScale().setVisibleLogicalRange({ from, to });
       focusFitKeyRef.current = key;
     } catch { /* retry on next data change */ }
-  }, [focusHarmonic, harmonics, bars.length, analysisDisplayBars.length, symbol, frame]);
+  }, [focusHarmonic, harmonics, bars.length, analysisDisplayBars.length, symbol, frame, historyComplete]);
   const liveForming = useMemo<Array<FormingHarmonicPattern & { prob: number | null }>>(() => {
     if (!layers.harmonic) return [];
     const forming = detectFormingHarmonics(analysisDisplayBars, smc.swings, { ...advanced.harmonic, enabled: true });
@@ -3292,7 +3294,9 @@ export default function GannamoChart({
     root?.setAttribute('data-visible-patterns', JSON.stringify(harmonics.patterns.slice(0, 14).map((p) => ({
       name: p.name, direction: p.direction, score: p.score, passCount: p.passCount, checkCount: p.checkCount,
       tier: p.tier, przMid: Math.round(((p.prz.low + p.prz.high) / 2) * 100) / 100,
-      tp1: Math.round(p.tp1 * 100) / 100, sl: Math.round(p.sl * 100) / 100, completed: p.completed,
+      przLow: Math.round(p.prz.low * 100) / 100, przHigh: Math.round(p.prz.high * 100) / 100,
+      tp1: Math.round(p.tp1 * 100) / 100, tp2: Math.round(p.tp2 * 100) / 100, sl: Math.round(p.sl * 100) / 100,
+      completed: p.completed, dPrice: Math.round(p.points.D.price * 100) / 100,
     }))));
     root?.setAttribute('data-harmonic-types', JSON.stringify([...new Set(harmonics.patterns.map((p) => p.name))]));
     root?.setAttribute('data-liquidity-pools', String(liquidityData.pools.length));
