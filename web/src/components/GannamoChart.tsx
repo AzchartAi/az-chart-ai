@@ -234,6 +234,7 @@ export default function GannamoChart({
   const countdownRef = useRef<HTMLDivElement>(null);
   const autoAnchorMountedRef = useRef(false);
   const autoAnchorRef = useRef({ kind: autoAnchorKind, onAddSq9Pivot, onAddFanPivot });
+  const focusFitKeyRef = useRef('');
   const clickInspectorRef = useRef<((x: number, y: number, longPress?: boolean) => void) | null>(null);
   const drawingClickRef = useRef<((param: any) => boolean) | null>(null);
   const drawingsHydratingRef = useRef(false);
@@ -304,7 +305,10 @@ export default function GannamoChart({
     onDrawingSelect?.(id, tool);
   };
   const drawingArmedAtRef = useRef(0);
-  const drawingStoreKey = `az-drawings-v1:${symbol}:${frame}`;
+  // Per-symbol (not per-frame): points anchor by timestamp+price, so manual
+  // drawings stay put across timeframe switches (owner request).
+  const drawingStoreKey = `az-drawings-v1:${symbol}`;
+  const legacyDrawingStoreKey = `az-drawings-v1:${symbol}:${frame}`;
   const persistDrawings = (next: UserDrawing[]) => {
     try { window.localStorage.setItem(drawingStoreKey, JSON.stringify(next)); } catch { /* quota */ }
   };
@@ -313,31 +317,40 @@ export default function GannamoChart({
   const showFutureTargets = showPastHits;
   useEffect(() => { requestAnimationFrame(() => drawRef.current()); }, [showPastHits]);
   useEffect(() => { drawingArmedAtRef.current = Date.now(); }, [drawingTool]);
-  // Restore this symbol/frame's manual drawings on load (owner: refresh must keep them).
+  // Restore this symbol's manual drawings on load (owner: refresh AND
+  // timeframe switches must keep them; points re-anchor by time+price).
   useEffect(() => {
     drawingsHydratingRef.current = true;
     let restored: UserDrawing[] = [];
-    try {
-      const raw = window.localStorage.getItem(drawingStoreKey);
+    const parseDrawings = (raw: string | null): UserDrawing[] => {
       const parsed = raw ? JSON.parse(raw) : null;
-      if (Array.isArray(parsed)) {
-        restored = parsed.filter((d: any) => d && typeof d.id === 'string' && Array.isArray(d.points) && d.points.length)
-          .map((d: any) => ({
-            id: String(d.id),
-            tool: String(d.tool || 'trendline'),
-            points: d.points.filter((pt: any) => pt && Number.isFinite(Number(pt.price)))
-              .map((pt: any) => ({ index: Number(pt.index) || 0, price: Number(pt.price), time: Number(pt.time) || 0 })),
-            hidden: false,
-            color: typeof d.color === 'string' && d.color ? String(d.color) : undefined,
-            width: Number.isFinite(Number(d.width)) && Number(d.width) > 0 ? Number(d.width) : undefined,
-            dash: d.dash === true,
-            locked: d.locked === true,
-          }))
-          .filter((d: UserDrawing) => d.points.length);
-      }
+      if (!Array.isArray(parsed)) return [];
+      return parsed.filter((d: any) => d && typeof d.id === 'string' && Array.isArray(d.points) && d.points.length)
+        .map((d: any) => ({
+          id: String(d.id),
+          tool: String(d.tool || 'trendline'),
+          points: d.points.filter((pt: any) => pt && Number.isFinite(Number(pt.price)))
+            .map((pt: any) => ({ index: Number(pt.index) || 0, price: Number(pt.price), time: Number(pt.time) || 0 })),
+          hidden: false,
+          color: typeof d.color === 'string' && d.color ? String(d.color) : undefined,
+          width: Number.isFinite(Number(d.width)) && Number(d.width) > 0 ? Number(d.width) : undefined,
+          dash: d.dash === true,
+          locked: d.locked === true,
+        }))
+        .filter((d: UserDrawing) => d.points.length);
+    };
+    try {
+      const current = parseDrawings(window.localStorage.getItem(drawingStoreKey));
+      const legacy = parseDrawings(window.localStorage.getItem(legacyDrawingStoreKey));
+      const byId = new Map(current.map((d) => [d.id, d]));
+      let migrated = false;
+      for (const d of legacy) if (!byId.has(d.id)) { byId.set(d.id, d); migrated = true; }
+      restored = [...byId.values()];
+      if (migrated) window.localStorage.setItem(drawingStoreKey, JSON.stringify(restored));
     } catch { restored = []; }
     pendingRef.current = null;
     setUserDrawings(restored);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [drawingStoreKey]);
   useEffect(() => { drawingsHydratingRef.current = false; }, [userDrawings]);
   useEffect(() => { if (drawingsClearToken) { setUserDrawings([]); pendingRef.current = null; previewRef.current = null; selectDrawing(null); persistDrawings([]); } }, [drawingsClearToken]);
@@ -657,6 +670,29 @@ export default function GannamoChart({
     const added = persistDeviceArchive(liveHarmonics.patterns, analysisDisplayBars, symbol, frame);
     if (added > 0) setArchiveTick((n) => n + 1);
   }, [liveHarmonics, analysisDisplayBars, symbol, frame, layers.harmonic]);
+  // Khulio list tap: fit the viewport around the focused pattern (owner:
+  // tapping a pattern must SHOW it on the chart, not just highlight a row).
+  useEffect(() => {
+    if (!focusHarmonic) { focusFitKeyRef.current = ''; return; }
+    const key = `${symbol}:${frame}:${focusHarmonic}`;
+    if (focusFitKeyRef.current === key) return;
+    const chart = chartRef.current;
+    const pat = harmonics.patterns.find((p) => p.id === focusHarmonic
+      || `${p.name}|${p.direction}|${Math.round(p.points.D.price * 100) / 100}` === focusHarmonic);
+    if (!chart || !pat || bars.length < 20) return; // retry when chart/data ready
+    const offset = Math.max(0, bars.length - analysisDisplayBars.length);
+    const idxs = [pat.points.X.index, pat.points.A.index, pat.points.B.index, pat.points.C.index, pat.points.D.index]
+      .map((i) => i + offset);
+    const min = Math.min(...idxs); const max = Math.max(...idxs);
+    const span = Math.max(24, max - min);
+    const from = Math.max(0, Math.floor(min - span * 0.15));
+    const to = Math.min(bars.length - 1, Math.ceil(max + span * 0.35));
+    if (to - from < 10) return;
+    try {
+      chart.timeScale().setVisibleLogicalRange({ from, to });
+      focusFitKeyRef.current = key;
+    } catch { /* retry on next data change */ }
+  }, [focusHarmonic, harmonics, bars.length, analysisDisplayBars.length, symbol, frame]);
   const liveForming = useMemo<Array<FormingHarmonicPattern & { prob: number | null }>>(() => {
     if (!layers.harmonic) return [];
     const forming = detectFormingHarmonics(analysisDisplayBars, smc.swings, { ...advanced.harmonic, enabled: true });
@@ -2262,25 +2298,43 @@ export default function GannamoChart({
       ctx.save();
       ctx.setLineDash([]);
       const ratios = ['0.618', '0.786', '1.618'];
-      // Draw the strongest visible patterns (plus any focused one) so the
-      // chart shows the detected harmonics without turning into spaghetti.
-      const ranked = [...harmonics.patterns].sort((a, b) => b.score - a.score);
+      // Draw by VIEWPORT (owner: previous + large-span patterns must stay
+      // visible without zooming). Patterns intersecting the visible range
+      // rank by score (cap 24); the polyline runs through ALL points and the
+      // canvas clips offscreen segments, so large patterns never vanish.
+      // The focused pattern (khulio list tap) always draws, gold and thick.
+      const viewFrom = visibleRef.current?.from ?? 0;
+      const viewTo = visibleRef.current?.to ?? bars.length - 1;
+      const idxOfPt = (pt: { index: number }) => pt.index + analysisOffset;
+      const ranked = harmonics.patterns
+        .filter((pattern) => {
+          const idxs = [pattern.points.X, pattern.points.A, pattern.points.B, pattern.points.C, pattern.points.D].map(idxOfPt);
+          return Math.min(...idxs) <= viewTo + 4 && Math.max(...idxs) >= viewFrom - 4;
+        })
+        .sort((a, b) => b.score - a.score);
       let drawnHarmonics = 0;
+      let focusDrawn = false;
       for (const pattern of ranked) {
         const focusKey = `${pattern.name}|${pattern.direction}|${Math.round(pattern.points.D.price * 100) / 100}`;
         const isFocus = focusHarmonic != null && (pattern.id === focusHarmonic || focusKey === focusHarmonic);
         const points = [pattern.points.X, pattern.points.A, pattern.points.B, pattern.points.C, pattern.points.D];
         const coords = points.map((point) => ({ x: xOfA(point.index), y: yOf(point.price) }));
         const visible = coords.filter((point) => point.x != null && point.y != null && inView(point.x as number));
-        if (!isFocus && drawnHarmonics >= 10) continue;
-        if (visible.length >= 3) {
+        const pathPts = coords.filter((point) => point.x != null && point.y != null);
+        if (!isFocus && drawnHarmonics >= 24) continue;
+        let drewThis = false;
+        if (isFocus || visible.length >= 2) {
           drawnHarmonics += 1;
+          drewThis = true;
+          if (isFocus) focusDrawn = true;
+          ctx.save();
+          ctx.globalAlpha = isFocus ? 1 : 0.45 + 0.55 * Math.min(1, Math.max(0, pattern.score / 100));
           ctx.beginPath();
-          visible.forEach((point, index) => {
+          pathPts.forEach((point, index) => {
             if (index === 0) ctx.moveTo(point.x as number, point.y as number);
             else ctx.lineTo(point.x as number, point.y as number);
           });
-          ctx.closePath();
+          if (pathPts.length >= 3) ctx.closePath();
           ctx.fillStyle = isFocus ? 'rgba(245,192,66,.13)' : 'rgba(34,211,238,.06)';
           ctx.fill();
           ctx.strokeStyle = isFocus ? '#F5C042' : '#22d3ee';
@@ -2289,7 +2343,8 @@ export default function GannamoChart({
           ctx.stroke();
           ctx.setLineDash([]);
           if (isFocus) {
-            // Focused pattern (khulio list tap): PRZ band at D + dashed TP1 ray.
+            // Focused pattern (khulio list tap): PRZ band at D + vertex labels
+            // + dashed TP1/TP2/SL rays so the full plan reads off the chart.
             const dCoord = coords[4];
             const przTop = yOf(pattern.prz.high); const przBot = yOf(pattern.prz.low);
             if (dCoord.x != null && przTop != null && przBot != null) {
@@ -2300,16 +2355,31 @@ export default function GannamoChart({
               ctx.strokeRect((dCoord.x as number) - 34, Math.min(przTop, przBot), 68, Math.max(2, Math.abs(przBot - przTop)));
               ctx.restore();
             }
-            const tpY = yOf(pattern.tp1);
-            const lastCoord = coords[4];
-            if (tpY != null && lastCoord.x != null && tpY >= 0 && tpY <= h) {
-              ctx.save();
-              ctx.setLineDash([6, 4]); ctx.strokeStyle = 'rgba(52,211,153,.9)'; ctx.lineWidth = 1.4;
-              ctx.beginPath(); ctx.moveTo(lastCoord.x as number, tpY); ctx.lineTo(w - axisWidth, tpY); ctx.stroke();
-              ctx.setLineDash([]);
-              ctx.fillStyle = '#6ee7b7'; ctx.font = 'bold 9px Tahoma';
-              ctx.fillText(`TP1 $${fmt(pattern.tp1, unit)}`, (lastCoord.x as number) + 4, tpY - 4);
-              ctx.restore();
+            const VL = ['X', 'A', 'B', 'C', 'D'];
+            ctx.save();
+            ctx.fillStyle = '#FDE68A'; ctx.font = 'bold 9px Tahoma';
+            coords.forEach((c, i) => {
+              if (c.x == null || c.y == null || !inView(c.x)) return;
+              ctx.fillText(`${VL[i]} $${fmt(points[i].price, unit)}`, (c.x as number) + 5, (c.y as number) - 13);
+            });
+            ctx.restore();
+            const rays: Array<{ price: number; label: string; color: string; dy: number }> = [
+              { price: pattern.tp1, label: `TP1 $${fmt(pattern.tp1, unit)}`, color: 'rgba(52,211,153,.9)', dy: -4 },
+              { price: pattern.tp2, label: `TP2 $${fmt(pattern.tp2, unit)}`, color: 'rgba(52,211,153,.6)', dy: -4 },
+              { price: pattern.sl, label: `SL $${fmt(pattern.sl, unit)}`, color: 'rgba(251,113,133,.9)', dy: 12 },
+            ];
+            if (dCoord.x != null) {
+              for (const ray of rays) {
+                const ry = yOf(ray.price);
+                if (ry == null || ry < 0 || ry > h) continue;
+                ctx.save();
+                ctx.setLineDash([6, 4]); ctx.strokeStyle = ray.color; ctx.lineWidth = 1.4;
+                ctx.beginPath(); ctx.moveTo(dCoord.x as number, ry); ctx.lineTo(w - axisWidth, ry); ctx.stroke();
+                ctx.setLineDash([]);
+                ctx.fillStyle = ray.color; ctx.font = 'bold 9px Tahoma';
+                ctx.fillText(ray.label, (dCoord.x as number) + 4, ry + ray.dy);
+                ctx.restore();
+              }
             }
           }
           // Upper frame stays crisp and dashed; lower body remains a thin border.
@@ -2324,6 +2394,7 @@ export default function GannamoChart({
             ctx.stroke();
             ctx.setLineDash([]);
           }
+          ctx.restore();
         }
         ctx.font = '9px Tahoma, Arial';
         ctx.fillStyle = 'rgba(125,211,252,.95)';
@@ -2334,7 +2405,7 @@ export default function GannamoChart({
         const dX = xOfA(pattern.points.D.index);
         const mid = (pattern.prz.low + pattern.prz.high) / 2;
         const dY = yOf(mid);
-        if (dX != null && dY != null && inView(dX)) {
+        if (dX != null && dY != null && inView(dX) && (drewThis || isFocus)) {
           const histWin = forecastStats?.byPattern?.[`${pattern.name}|D`];
           const winPct = histWin && histWin.n >= 15 ? histWin.hitRate : forecastStats?.overall?.D?.hitRate;
           const weakPattern = pattern.tier === 'C' || pattern.score < 50;
@@ -2345,7 +2416,7 @@ export default function GannamoChart({
             y: dY,
             x: dX,
             anchor: 'center',
-            priority: weakPattern ? 8 : 14,
+            priority: isFocus ? 20 : weakPattern ? 8 : 14,
             info: {
               source: `${pattern.name} PRZ`,
               price: mid,
@@ -2355,6 +2426,8 @@ export default function GannamoChart({
           });
         }
       }
+      canvas.parentElement?.setAttribute('data-harmonic-drawn', String(drawnHarmonics));
+      canvas.parentElement?.setAttribute('data-focus-harmonic-drawn', focusDrawn ? 'true' : 'false');
       ctx.restore();
     }
 

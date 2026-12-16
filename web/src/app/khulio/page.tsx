@@ -343,20 +343,43 @@ export default function KhulioPage() {
           <div className="mt-2 rounded-2xl border border-line bg-card/70 p-3" data-khulio-mobile-panel="harmonic">
             {harmonics?.patterns.length ? (
               <ul className="space-y-1 text-[10px] text-slate-300">
-                {harmonics.patterns.slice(0, 6).map((p) => (
+                {harmonics.patterns.slice(0, 6).map((p) => {
+                  const entryMid = (p.prz.low + p.prz.high) / 2;
+                  const risk = Math.abs(entryMid - p.sl);
+                  const rr = risk > 0 ? Math.abs(p.tp1 - entryMid) / risk : 0;
+                  const tpPct = entryMid > 0 ? ((p.tp1 - entryMid) / entryMid) * 100 : 0;
+                  const slPct = entryMid > 0 ? ((p.sl - entryMid) / entryMid) * 100 : 0;
+                  const distPct = price > 0 ? ((entryMid - price) / price) * 100 : 0;
+                  const scoreLabel = p.score >= 75 ? 'قوية' : p.score >= 60 ? 'متوسطة' : 'ضعيفة';
+                  return (
                   <li key={p.id}>
                     <button
                       type="button"
                       data-khulio-harmonic-focus={harmonicKey(p)}
                       aria-pressed={focusHarmonic === harmonicKey(p)}
                       onClick={() => focusPattern(harmonicKey(p))}
-                      className={`flex w-full items-center justify-between gap-2 rounded-lg border px-2 py-1.5 text-right ${focusHarmonic === harmonicKey(p) ? 'border-gold bg-gold/15 text-gold' : 'border-line bg-ink/50'}`}
+                      className={`flex w-full flex-col gap-0.5 rounded-lg border px-2 py-1.5 text-right ${focusHarmonic === harmonicKey(p) ? 'border-gold bg-gold/15 text-gold' : 'border-line bg-ink/50'}`}
                     >
-                      <span translate="no">{p.direction === 'bull' ? '▲' : '▼'} {p.name} · {Math.round(p.score)}%</span>
-                      <span translate="no">TP1 {fmt(p.tp1)}</span>
+                      <span className="flex w-full items-center justify-between gap-2">
+                        <span translate="no">{p.direction === 'bull' ? '▲' : '▼'} {p.name} · {Math.round(p.score)}% ({scoreLabel})</span>
+                        <span translate="no" className={rr >= 1.5 ? 'text-emerald-300' : 'text-amber-300'}>R:R 1:{rr.toFixed(1)}</span>
+                      </span>
+                      <span className="text-[9px] text-slate-400">
+                        {p.direction === 'bull' ? 'شراء عند الارتداد من منطقة الانعكاس' : 'بيع عند الارتداد من منطقة الانعكاس'}
+                      </span>
+                      <span className="text-[9px] text-slate-400" translate="no">
+                        دخول {fmt(p.prz.low)}–{fmt(p.prz.high)} · هدف {fmt(p.tp1)} ({tpPct >= 0 ? '+' : ''}{tpPct.toFixed(1)}%) · وقف {fmt(p.sl)} ({slPct >= 0 ? '+' : ''}{slPct.toFixed(1)}%)
+                      </span>
+                      <span className="text-[9px] text-slate-500">
+                        {p.completed
+                          ? 'اكتمل النمط عند D — راقب الارتداد من المنطقة'
+                          : `في الانتظار — المنطقة ${distPct >= 0 ? 'فوق' : 'تحت'} السعر بـ ${Math.abs(distPct).toFixed(1)}% · اضغط لعرضه على الشارت`}
+                        {' '}({p.passCount}/{p.checkCount} · {p.tier})
+                      </span>
                     </button>
                   </li>
-                ))}
+                  );
+                })}
               </ul>
             ) : <p className="text-[10px] text-slate-500">لا أنماط مطابقة حاليًا.</p>}
           </div>
@@ -479,20 +502,43 @@ export default function KhulioPage() {
             <h2 className="mb-1.5 text-[11px] font-black text-gold">أنماط هارمونيك نشطة</h2>
             {harmonics?.patterns.length ? (
               <ul className="space-y-1 text-[10px] text-slate-300">
-                {harmonics.patterns.slice(0, 5).map((p) => (
+                {harmonics.patterns.slice(0, 5).map((p) => {
+                  const entryMid = (p.prz.low + p.prz.high) / 2;
+                  const risk = Math.abs(entryMid - p.sl);
+                  const rr = risk > 0 ? Math.abs(p.tp1 - entryMid) / risk : 0;
+                  const tpPct = entryMid > 0 ? ((p.tp1 - entryMid) / entryMid) * 100 : 0;
+                  const slPct = entryMid > 0 ? ((p.sl - entryMid) / entryMid) * 100 : 0;
+                  const distPct = price > 0 ? ((entryMid - price) / price) * 100 : 0;
+                  const scoreLabel = p.score >= 75 ? 'قوية' : p.score >= 60 ? 'متوسطة' : 'ضعيفة';
+                  return (
                   <li key={p.id}>
                     <button
                       type="button"
                       data-khulio-harmonic-focus={harmonicKey(p)}
                       aria-pressed={focusHarmonic === harmonicKey(p)}
                       onClick={() => focusPattern(harmonicKey(p))}
-                      className={`flex w-full items-center justify-between gap-2 rounded-lg border px-2 py-1.5 text-right ${focusHarmonic === harmonicKey(p) ? 'border-gold bg-gold/15 text-gold' : 'border-line bg-ink/50'}`}
+                      className={`flex w-full flex-col gap-0.5 rounded-lg border px-2 py-1.5 text-right ${focusHarmonic === harmonicKey(p) ? 'border-gold bg-gold/15 text-gold' : 'border-line bg-ink/50'}`}
                     >
-                      <span translate="no">{p.direction === 'bull' ? '▲' : '▼'} {p.name} · {Math.round(p.score)}%</span>
-                      <span translate="no">TP1 {fmt(p.tp1)}</span>
+                      <span className="flex w-full items-center justify-between gap-2">
+                        <span translate="no">{p.direction === 'bull' ? '▲' : '▼'} {p.name} · {Math.round(p.score)}% ({scoreLabel})</span>
+                        <span translate="no" className={rr >= 1.5 ? 'text-emerald-300' : 'text-amber-300'}>R:R 1:{rr.toFixed(1)}</span>
+                      </span>
+                      <span className="text-[9px] text-slate-400">
+                        {p.direction === 'bull' ? 'شراء عند الارتداد من منطقة الانعكاس' : 'بيع عند الارتداد من منطقة الانعكاس'}
+                      </span>
+                      <span className="text-[9px] text-slate-400" translate="no">
+                        دخول {fmt(p.prz.low)}–{fmt(p.prz.high)} · هدف {fmt(p.tp1)} ({tpPct >= 0 ? '+' : ''}{tpPct.toFixed(1)}%) · وقف {fmt(p.sl)} ({slPct >= 0 ? '+' : ''}{slPct.toFixed(1)}%)
+                      </span>
+                      <span className="text-[9px] text-slate-500">
+                        {p.completed
+                          ? 'اكتمل النمط عند D — راقب الارتداد من المنطقة'
+                          : `في الانتظار — المنطقة ${distPct >= 0 ? 'فوق' : 'تحت'} السعر بـ ${Math.abs(distPct).toFixed(1)}% · اضغط لعرضه على الشارت`}
+                        {' '}({p.passCount}/{p.checkCount} · {p.tier})
+                      </span>
                     </button>
                   </li>
-                ))}
+                  );
+                })}
               </ul>
             ) : <p className="text-[10px] text-slate-500">لا أنماط مطابقة حاليًا.</p>}
           </section>
