@@ -783,6 +783,8 @@ export default function Page() {
       return {
         ...c,
         showSq9: true,
+        // A tapped pivot draws its angles above AND below together.
+        sq9Direction: 'both',
         sq9Pivots: [...c.sq9Pivots, { ...pivot, id, mark, color: '#FACC15', visible: true }],
         selectedSq9Id: id,
       };
@@ -791,7 +793,7 @@ export default function Page() {
     if (!keepOpen) { setGannSection('sq9'); setModal('gann'); }
   }, []);
 
-  const addFanPivot = useCallback((pivot: ManualPivot, keepOpen = false) => {
+  const addFanPivot = useCallback((pivot: ManualPivot, keepOpen = false, dual = true) => {
     const id = `fan-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     setGannCfg((c) => {
       const mark: Sq9Mark = (pivot as ManualPivot & { mark?: Sq9Mark }).mark || 'HIGH';
@@ -801,6 +803,9 @@ export default function Page() {
           ...pivot, id, mark, planet: 'Earth', coord: 'geo',
           angles: c.angles.length ? [...c.angles] : ['1x1'],
           color: '#FACC15', visible: true,
+          // Manual tap: fan rays above AND below from the same price.
+          price: pivot.price,
+          direction: dual ? 'BOTH' : undefined,
         }],
         showFan: true,
         selectedFanId: id,
@@ -1607,6 +1612,21 @@ export default function Page() {
                 onLongPress={openFamilySettings}
                 futureVis={schoolTargetVis}
                 onToggleFuture={(school) => toggleSchoolTarget(school)}
+                aiButton={(
+                  <button
+                    type="button"
+                    data-quick-tool="ai"
+                    data-ai-chip="true"
+                    aria-pressed={Boolean(toolsActive.ai)}
+                    aria-label={t('tool.ai')}
+                    title={t('tool.ai')}
+                    onClick={() => openAi()}
+                    className={`school-tab shrink-0 rounded-lg border px-2.5 py-1.5 text-[10px] font-bold transition ${Boolean(toolsActive.ai) ? 'border-gold bg-gold/15 text-gold' : 'border-gold/45 text-gold hover:border-gold'}`}
+                  >
+                    <span className="ml-1" translate="no" aria-hidden="true">🧠</span>
+                    <span translate="no">{t('tool.ai')}</span>
+                  </button>
+                )}
                 t={t}
              />
               {/* Second row: only small indicators + fullscreen side by side.
@@ -1682,24 +1702,11 @@ export default function Page() {
                     onNetworkError={setNetworkError} retryKey={retryKey} t={t}
                  />
                   <YAxisCountdown frame={frame} />
-                  {/* AI analyzer button: separated on the LEFT side of the chart,
-                      away from the schools row (owner layout request). */}
-                  <button
-                    type="button"
-                    data-quick-tool="ai"
-                    data-ai-float="true"
-                    aria-pressed={Boolean(toolsActive.ai)}
-                    aria-label={t('tool.ai')}
-                    title={t('tool.ai')}
-                    onClick={() => openAi()}
-                    className={`absolute left-2 top-2 z-30 flex h-9 items-center gap-1.5 rounded-lg border px-2.5 text-[10px] font-bold shadow-lg backdrop-blur ${Boolean(toolsActive.ai) ? 'border-gold bg-gold/20 text-gold' : 'border-line bg-[rgba(11,15,26,.65)] text-slate-200 hover:border-gold'}`}
-                  >
-                    <span translate="no" aria-hidden="true" className="text-[14px] leading-none">🧠</span>
-                    <span>{t('tool.ai')}</span>
-                  </button>
+                  {/* AI analyzer chip now lives beside VOL (left of it in RTL),
+                      inside the schools row — owner layout request. */}
                   {/* Drawing: small ✏️ button top-right, in the SAME vertical column
-                      as the bottom-right «الكل»/🎯 stack (right-[76px]); tapping
-                      opens the full tool column under it. */}
+                      as the bottom-right «الكل»/🎯 stack (right-[76px]); raised a
+                      touch above the chart edge; tapping opens the tool column. */}
                   <button
                     type="button"
                     data-drawing-toggle="true"
@@ -1707,7 +1714,7 @@ export default function Page() {
                     aria-label={lang === 'en' ? 'Drawing tools' : 'أدوات الرسم'}
                     title={lang === 'en' ? 'Drawing tools' : 'أدوات الرسم'}
                     onClick={() => setDrawingPanelOpen((v) => !v)}
-                    className={`absolute right-[76px] top-2 z-30 flex h-8 w-8 items-center justify-center rounded-lg border text-[14px] shadow-lg backdrop-blur ${drawingPanelOpen || drawingTool ? 'border-gold bg-gold/20 text-gold' : 'border-line bg-[rgba(11,15,26,.65)] text-slate-200 hover:border-gold'}`}
+                    className={`absolute right-[76px] -top-1.5 z-30 flex h-8 w-8 items-center justify-center rounded-lg border text-[14px] shadow-lg backdrop-blur ${drawingPanelOpen || drawingTool ? 'border-gold bg-gold/20 text-gold' : 'border-line bg-[rgba(11,15,26,.65)] text-slate-200 hover:border-gold'}`}
                   >
                     <span aria-hidden="true">✏️</span>
                   </button>

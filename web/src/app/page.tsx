@@ -885,7 +885,7 @@ export default function Page() {
             <p>{t('pulse.subtitle')}</p>
           </div>
           <div className="pulse-shell" data-pulse-panel="true" data-pulse-clean="true">
-            <img className="pulse-bg-art" data-pulse-eye-bg="true" src={`${BASE}/brand/inspiration/insp-02.jpg`} alt="" aria-hidden="true" loading="lazy" />
+            <img className="pulse-bg-art" data-pulse-chart-bg="true" src={`${BASE}/brand/inspiration/insp-03.jpg`} alt="" aria-hidden="true" loading="lazy" />
             <div className="pulse-shell-head">
               <span>{lang === 'ar' ? 'نبض السيولة اللحظي • LIVE' : 'Liquidity Pulse • LIVE'}</span>
               <span className="pulse-shell-live" translate="no"><i /> LIVE</span>
@@ -966,7 +966,8 @@ export default function Page() {
           </div>
         </section>
 
-        <section className="obsidian-section" id="features">
+        <section className="obsidian-section has-bg-art" id="features">
+          <img className="section-bg-art section-bg-art-eye" data-eye-bg="true" src={`${BASE}/brand/inspiration/insp-02.jpg`} alt="" aria-hidden="true" loading="lazy" />
           <div className="obsidian-section-head" data-reveal="true">
             <span className="obsidian-kicker">✦</span>
             <h2>{t('features.title')}</h2>

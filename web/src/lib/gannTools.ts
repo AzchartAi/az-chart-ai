@@ -36,6 +36,9 @@ export interface FanConfig {
   angles: string[];
   color: string;
   visible: boolean;
+  /** Explicit pivot price + ray direction for manual taps (BOTH = up & down). */
+  price?: number;
+  direction?: 'UP' | 'DOWN' | 'BOTH';
 }
 
 export interface GannFanRayView {
@@ -199,6 +202,10 @@ function sanitizeFanPivot(value: unknown, colorIndex: number): FanConfig | null 
     angles: sanitizeStringArray(rec.angles, DEFAULT_GANN.angles),
     color,
     visible: rec.visible !== false,
+    ...(Number.isFinite(Number(rec.price)) ? { price: Number(rec.price) } : {}),
+    ...(rec.direction === 'UP' || rec.direction === 'DOWN' || rec.direction === 'BOTH'
+      ? { direction: rec.direction as 'UP' | 'DOWN' | 'BOTH' }
+      : {}),
   };
 }
 
@@ -444,7 +451,7 @@ export interface FanSeriesData {
   pricePerBar: number;
 }
 
-type FanConfigInternal = FanConfig & { price?: number; direction?: 'UP' | 'DOWN' };
+type FanConfigInternal = FanConfig & { price?: number; direction?: 'UP' | 'DOWN' | 'BOTH' };
 
 export function planetSpeedFactor(
   ephemeris: Record<string, any>,
@@ -519,9 +526,14 @@ export function buildFanRays(params: {
         : Number(anchor.h ?? anchor.c ?? NaN);
   if (!Number.isFinite(pivotPrice) || pivotPrice <= 0) return [];
 
-  let direction: 'UP' | 'DOWN' = internal.direction ?? (fan.mark === 'LOW' ? 'UP' : 'DOWN');
-  if (cfg.fanDirection === 'up') direction = 'UP';
-  if (cfg.fanDirection === 'down') direction = 'DOWN';
+  let direction: 'UP' | 'DOWN' = fan.mark === 'LOW' ? 'UP' : 'DOWN';
+  if (internal.direction === 'UP' || internal.direction === 'DOWN') {
+    direction = internal.direction;
+  } else if (internal.direction !== 'BOTH') {
+    if (cfg.fanDirection === 'up') direction = 'UP';
+    if (cfg.fanDirection === 'down') direction = 'DOWN';
+  }
+  const directions: ('UP' | 'DOWN')[] = internal.direction === 'BOTH' ? ['UP', 'DOWN'] : [direction];
 
   const autoScale = calculateAutoFanScale(
     bars.map((bar) => {
@@ -548,25 +560,25 @@ export function buildFanRays(params: {
     for (let i = 1; i <= 180; i++) timestamps.push(fan.ts + i * step);
   }
 
-  const rays = calculateGannFan({
+  const rays = directions.flatMap((dir) => calculateGannFan({
     pivotTime: fan.ts,
     pivotPrice,
-    direction,
+    direction: dir,
     pricePerBar,
     timestamps,
-  });
+  }).map((ray) => ({ ray, dir })));
   const allowed = Array.isArray(fan.angles)
     ? fan.angles
     : (Array.isArray(cfg.angles) ? cfg.angles : DEFAULT_GANN.angles);
 
   return rays
-    .filter((ray) => allowed.includes(ray.ratio))
-    .map((ray) => ({
-      id: `${fan.id}-${ray.ratio}`,
+    .filter(({ ray }) => allowed.includes(ray.ratio))
+    .map(({ ray, dir }) => ({
+      id: `${fan.id}-${dir}-${ray.ratio}`,
       ratio: ray.ratio,
       color: fan.color || ray.color,
       isMain: ray.isMain,
-      direction,
+      direction: dir,
       data: ray.points.map((point) => ({ time: point.time, value: point.value })),
     }));
 }

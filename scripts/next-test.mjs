@@ -35,6 +35,15 @@ result.toolCount = result.toolLabels.reduce((a, b) => a + b, 0);
 // Owner bundle: no sniper button anywhere, targets icon-only, quick strip
 // without scanner/drawings, deck center = animated logo (home), merged on top.
 result.quickToolIds = await page.locator('[data-quick-tools] [data-quick-tool]').evaluateAll((els) => els.map((el) => el.getAttribute('data-quick-tool')));
+// Owner layout: the AI analyzer chip sits inside the schools row, immediately
+// after VOL (so it renders to VOL's left in RTL).
+result.aiChip = await page.locator('[data-school-selector] [data-quick-tool="ai"]').count();
+result.aiChipAfterVol = await page.locator('[data-school-selector]').evaluate((row) => {
+  const vol = row.querySelector('[data-school="volume"]');
+  const ai = row.querySelector('[data-quick-tool="ai"]');
+  const wrap = vol ? vol.closest('span') : null;
+  return wrap && ai && wrap.nextElementSibling === ai ? 1 : 0;
+});
 result.sniperToolbar = await page.locator('[data-flow="sniper"]').count();
 result.deckCenterLogo = await page.locator('[data-deck-center="true"] [data-fingerprint-logo="true"]').count();
 result.deckMergedBtn = await page.locator('[data-deck-btn="merged"]').count();
@@ -498,6 +507,7 @@ const ok = !errors.length &&
   // Owner bundle: stages section gone, no sniper UI, icon-only targets,
   // quick strip [ai, indicators, fullscreen], logo-center deck + merged top.
   result.aiStageSummary === 0 && result.sniperToolbar === 0 && !result.targetsToggleText.includes('أهداف') && !result.targetsToggleText.includes('مخفية') &&
-  result.quickToolIds.join(',') === 'ai,indicators,fullscreen' &&
+  result.quickToolIds.join(',') === 'indicators,fullscreen' && result.aiChip === 1 &&
+  result.aiChipAfterVol === 1 &&
   result.deckCenterLogo === 1 && result.deckMergedBtn === 1 && result.drawingToggle === 1;
 if (!ok) process.exit(1);

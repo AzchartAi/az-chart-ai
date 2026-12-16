@@ -138,7 +138,7 @@ interface Props {
   pivotPicker: boolean;
   gannPicker: 'sq9' | 'fan' | null;
   onAddSq9Pivot: (pivot: ManualPivot, keepOpen?: boolean) => void;
-  onAddFanPivot: (pivot: ManualPivot, keepOpen?: boolean) => void;
+  onAddFanPivot: (pivot: ManualPivot, keepOpen?: boolean, dual?: boolean) => void;
   autoAnchorKind: 'sq9' | 'fan' | null;
   autoAnchorSeq: number;
   meta: MetaMap;
@@ -4128,8 +4128,10 @@ export default function GannamoChart({
       addSq9({ ...anchors.high, mark: 'HIGH' } as ManualPivot, true);
       addSq9({ ...anchors.low, mark: 'LOW' } as ManualPivot, true);
     } else if (kind === 'fan') {
-      addFan({ ...anchors.high, mark: 'HIGH' } as ManualPivot, true);
-      addFan({ ...anchors.low, mark: 'LOW' } as ManualPivot, true);
+      // Swing-anchored fans stay one-directional (the pair already frames both
+      // sides); only a manual tap draws up + down from the same price.
+      addFan({ ...anchors.high, mark: 'HIGH' } as ManualPivot, true, false);
+      addFan({ ...anchors.low, mark: 'LOW' } as ManualPivot, true, false);
     }
   }, [autoAnchorSeq]);
 

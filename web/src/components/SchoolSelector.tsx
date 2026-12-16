@@ -1,6 +1,7 @@
 'use client';
 
 import { useRef } from 'react';
+import type { ReactNode } from 'react';
 import { SCHOOLS, type SchoolId } from '@/lib/schools';
 
 interface Props {
@@ -11,6 +12,8 @@ interface Props {
   /** Per-school future button (path + targets in that school's style). */
   futureVis?: Partial<Record<string, boolean>>;
   onToggleFuture?: (school: SchoolId) => void;
+  /** Optional chip rendered after the last school (left of VOL in RTL). */
+  aiButton?: ReactNode;
   t: (key: string) => string;
 }
 
@@ -19,7 +22,7 @@ interface Props {
  * Tap a school once to show it, again to hide it. The AI FUSION button shows
  * every school at once, or clears them all when something is already shown.
  */
-export default function SchoolSelector({ active, onToggle, onToggleAll, onLongPress, futureVis, onToggleFuture, t }: Props) {
+export default function SchoolSelector({ active, onToggle, onToggleAll, onLongPress, futureVis, onToggleFuture, aiButton, t }: Props) {
   const longTimerRef = useRef<number | null>(null);
   const longFiredRef = useRef(false);
   const startLongPress = (id: SchoolId) => {
@@ -90,6 +93,7 @@ export default function SchoolSelector({ active, onToggle, onToggleAll, onLongPr
           </span>
         );
       })}
+      {aiButton}
     </div>
   );
 }
