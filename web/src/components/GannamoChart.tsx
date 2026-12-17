@@ -345,6 +345,7 @@ export default function GannamoChart({
   const volumeRef = useRef<any>(null);
   const lwcRef = useRef<any>(null);
   const priceLinesRef = useRef<any[]>([]);
+  const marginKeyRef = useRef('');
   const fanSeriesRef = useRef<Record<string, any>>({});
   const drawRef = useRef<() => void>(() => {});
   const visibleRef = useRef<{ from: number; to: number } | null>(null);
@@ -1756,26 +1757,10 @@ export default function GannamoChart({
       requestAnimationFrame(() => drawRef.current());
       return;
     }
-    const styles = LWC.LineStyle || {};
-    const style = cfg.lineStyle === 'dotted'
-      ? (styles.Dotted ?? styles.Dashed ?? 2)
-      : cfg.lineStyle === 'dashed' ? (styles.Dashed ?? 2) : (styles.Solid ?? 0);
-    for (const line of aspectLines) {
-      try {
-        priceLinesRef.current.push(candle.createPriceLine({
-          price: line.price,
-          color: line.color,
-          lineWidth: cfg.thickness,
-          lineStyle: style,
-          axisLabelVisible: false,
-          title: fmt(line.price, unit),
-        }));
-      } catch { return; }
-    }
     const cycleCounts: Record<string, number> = {};
     for (const line of aspectLines) cycleCounts[line.cycles] = (cycleCounts[line.cycles] || 0) + 1;
     const root = canvasRef.current?.parentElement;
-    root?.setAttribute('data-price-lines', String(priceLinesRef.current.length));
+    root?.setAttribute('data-price-lines', String(aspectLines.length));
     root?.setAttribute('data-astro-visible', layers.gpl && cfg.showPlanetLines && !disableAstro ? 'true' : 'false');
     root?.setAttribute('data-cycle-counts', JSON.stringify(cycleCounts));
     root?.setAttribute('data-aspect-min', aspectLines.length ? String(Math.min(...aspectLines.map((l) => l.price))) : '');
@@ -1815,6 +1800,31 @@ export default function GannamoChart({
     };
     const yOf = (p: number) => candleRef.current.priceToCoordinate(p);
     const axisWidth = (() => { try { return candleRef.current.priceScale().width() || 68; } catch { return 68; } })();
+    const timeAxisH = (() => { try { return ts.height() || 26; } catch { return 26; } })();
+    const indPanes: Array<'rsi' | 'macd' | 'divergence' | 'cvd' | 'stoch' | 'adx'> = [
+      ...(gannCfg.showRsi && !showDivergence && rsiSeries.length ? ['rsi' as const] : []),
+      ...(showDivergence && rsiSeries.length ? ['divergence' as const] : []),
+      ...(indLayers?.stochRsi && indStochRsi.length ? ['stoch' as const] : []),
+      ...(indLayers?.adx && indAdx.adx.length ? ['adx' as const] : []),
+      ...(showCvd && cvdSeries.length ? ['cvd' as const] : []),
+      ...(gannCfg.showMacd && macd.histogram.length ? ['macd' as const] : []),
+    ];
+    const indPaneH = Math.max(64, Math.round(h * 0.17));
+    const panesH = indPaneH * indPanes.length;
+    // Main price area ends where the indicator panes begin: the price scale
+    // (axis labels, targets, astro tracks) never maps into the panes (owner).
+    const priceBottom = Math.max(140, h - timeAxisH - panesH);
+    // Fold the pane height into the right price scale's bottom margin so the
+    // candles live entirely above the panes instead of squeezed under them.
+    const paneFrac = indPanes.length ? Math.min(0.82, panesH / Math.max(1, h - timeAxisH)) : 0;
+    const marginKey = `${indPanes.length}:${Math.round(paneFrac * 1000)}`;
+    if (marginKeyRef.current !== marginKey) {
+      marginKeyRef.current = marginKey;
+      try {
+        candleRef.current?.priceScale().applyOptions({ scaleMargins: { top: 0.12 * (1 - paneFrac), bottom: paneFrac + 0.2 * (1 - paneFrac) } });
+        volumeRef.current?.priceScale().applyOptions({ scaleMargins: { top: (1 - paneFrac) * 0.84, bottom: paneFrac } });
+      } catch { /* noop */ }
+    }
 
     // Quote simulation laser: gold sweep for 400ms, then a short VERIFIED stamp.
     const laser = laserRef.current;
@@ -2027,7 +2037,11 @@ export default function GannamoChart({
       ctx.restore();
     }
 
-    if (layers.gpl && cfg.showPlanetLines) {
+    if (layers.gpl && cfg.showPlanetLines && astroActive) {
+      // Astro tracks are anchored to ephemeris prices, not to the market, so
+      // they are clipped to the price area and never run over the panes.
+      ctx.save();
+      ctx.beginPath(); ctx.rect(0, 0, w, priceBottom); ctx.clip();
       for (let modeIndex = 0; modeIndex < activeModes.length; modeIndex++) {
         const mode = activeModes[modeIndex];
         for (const planet of cfg.planets) {
@@ -2047,17 +2061,38 @@ export default function GannamoChart({
           ctx.setLineDash([]);
         }
       }
+      ctx.restore();
+      // Aspect horizontals drawn on the overlay (not as library price lines):
+      // price lines fed the candle autoscale and stretched the price axis.
+      if (!disableAstro && aspectLines.length) {
+        ctx.save();
+        ctx.beginPath(); ctx.rect(0, 0, w - axisWidth, priceBottom); ctx.clip();
+        for (const line of aspectLines) {
+          const ay = yOf(line.price);
+          if (ay == null || ay < -4 || ay > priceBottom) continue;
+          ctx.strokeStyle = line.color;
+          ctx.globalAlpha = 0.5;
+          ctx.lineWidth = Math.max(1, cfg.thickness - 1);
+          ctx.setLineDash(cfg.lineStyle === 'dotted' ? [2, 4] : cfg.lineStyle === 'dashed' ? [7, 5] : []);
+          ctx.beginPath(); ctx.moveTo(0, ay); ctx.lineTo(w - axisWidth, ay); ctx.stroke();
+        }
+        ctx.globalAlpha = 1;
+        ctx.setLineDash([]);
+        ctx.restore();
+      }
       const aspectBadges = new Map<string, BadgeItem>();
       for (const line of aspectLines) {
         const key = `${line.modeKey}-${line.planet}-${Math.round(line.price * 100)}`;
         if (aspectBadges.has(key)) continue;
         const glyph = line.name.replace('Conj', '☌').replace('Sex', '⚹').replace('Sq', '□').replace('Tri', '△').replace('Opp', '☍')
           .split(/\s+/).find((part) => /[☌⚹□△☍]/.test(part)) || '';
+        const aspectY = yOf(line.price);
+        if (aspectY == null || aspectY < 0 || aspectY > priceBottom) continue;
         aspectBadges.set(key, {
           id: line.id,
           text: `${line.retrograde ? 'R:' : ''}${PLANET_GLYPHS[line.planet] || ''} ${line.planet} ${glyph} $${fmt(line.price, unit)}`,
           color: line.color,
-          y: yOf(line.price) ?? -999,
+          y: aspectY,
           priority: 6,
           info: {
             source: `${line.planet} ${line.aspect}`,
@@ -2076,11 +2111,13 @@ export default function GannamoChart({
             if (planetSeen.has(dedupeKey)) continue;
             planetSeen.add(dedupeKey);
             const price = anchorPrice(p.longitude, unit, cycleOffset);
+            const planetY = yOf(price);
+            if (planetY == null || planetY < 0 || planetY > priceBottom) continue;
             badges.push({
               id: `planet-${mode.key}-${p.name}`,
               text: `${PLANET_GLYPHS[p.name] || ''} ${p.name} $${fmt(price, unit)}`,
               color: COLORS[p.name],
-              y: yOf(price) ?? -999,
+              y: planetY,
               priority: 3,
               info: {
                 source: `${p.name} ${mode.key}`,
@@ -3384,23 +3421,16 @@ export default function GannamoChart({
     }
 
     // Indicator panes stacked at the canvas bottom: RSI (if on) above MACD
-    // (if on). Each pane: max(64, 17% h). Points sampled by stride over the
-    // visible range so fit-all stays readable instead of truncating to 200.
-    const indPanes: Array<'rsi' | 'macd' | 'divergence' | 'cvd' | 'stoch' | 'adx'> = [
-      ...(gannCfg.showRsi && !showDivergence && rsiSeries.length ? ['rsi' as const] : []),
-      ...(showDivergence && rsiSeries.length ? ['divergence' as const] : []),
-      ...(indLayers?.stochRsi && indStochRsi.length ? ['stoch' as const] : []),
-      ...(indLayers?.adx && indAdx.adx.length ? ['adx' as const] : []),
-      ...(showCvd && cvdSeries.length ? ['cvd' as const] : []),
-      ...(gannCfg.showMacd && macd.histogram.length ? ['macd' as const] : []),
-    ];
+    // (if on). Each pane: max(64, 17% h). Series are indexed in the analysis
+    // snapshot's space (which lags the display bars), so every index goes
+    // through xOfA and each pane owns its scale inside the axis column.
     root?.setAttribute('data-divergences', String(showDivergence ? divergences.length : 0));
-    const indPaneH = Math.max(64, Math.round(h * 0.17));
-    let indTop = h - indPaneH * indPanes.length;
+    let indTop = h - timeAxisH - indPaneH * indPanes.length;
     root?.setAttribute('data-indicator-panes', indPanes.join(','));
     for (const pane of indPanes) {
       const top = indTop;
       indTop += indPaneH;
+      const aStart = Math.max(0, from - analysisOffset);
       ctx.fillStyle = 'rgba(7,10,22,.82)';
       ctx.fillRect(0, top, w, indPaneH);
       ctx.strokeStyle = 'rgba(250,204,21,.25)';
@@ -3409,10 +3439,29 @@ export default function GannamoChart({
       ctx.moveTo(0, top + 0.5);
       ctx.lineTo(w, top + 0.5);
       ctx.stroke();
-      let start = Math.max(0, from);
+      // The main price scale ends where the panes begin: mask its labels in the
+      // axis column and print this pane's own small scale instead (owner).
+      const maskH = Math.max(0, Math.min(indPaneH, h - timeAxisH - top));
+      if (maskH > 0) {
+        ctx.fillStyle = '#070a16';
+        ctx.fillRect(w - axisWidth, top, axisWidth, maskH);
+        ctx.strokeStyle = 'rgba(32,42,74,.9)';
+        ctx.beginPath();
+        ctx.moveTo(w - axisWidth + 0.5, top);
+        ctx.lineTo(w - axisWidth + 0.5, top + maskH);
+        ctx.stroke();
+      }
+      const axisTick = (y: number, text: string, color = 'rgba(148,163,184,.75)') => {
+        if (!Number.isFinite(y) || y < top + 6 || y > top + maskH - 3) return;
+        ctx.fillStyle = color;
+        ctx.font = '9px Tahoma, Arial';
+        ctx.textAlign = 'right';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(text, w - 4, y);
+      };
       if (pane === 'cvd') {
-        let end = Math.min(to, bars.length - 1, cvdSeries.length - 1);
-        let start = Math.max(0, from);
+        let start = aStart;
+        let end = Math.min(to - analysisOffset, cvdSeries.length - 1);
         if (end < start) { end = cvdSeries.length - 1; start = Math.max(0, end - 499); }
         const stride = Math.max(1, Math.ceil(Math.max(1, end - start + 1) / 500));
         let mn = Infinity; let mx = -Infinity;
@@ -3422,7 +3471,7 @@ export default function GannamoChart({
         ctx.beginPath();
         let started = false;
         for (let i = start; i <= end; i += stride) {
-          const x = xOf(i);
+          const x = xOfA(i);
           const value = cvdSeries[i];
           if (x == null || !inView(x) || !Number.isFinite(value)) { started = false; continue; }
           const y = yForCvd(value);
@@ -3435,8 +3484,11 @@ export default function GannamoChart({
         ctx.font = '10px sans-serif';
         ctx.textAlign = 'left';
         ctx.fillText(arUI ? 'الدلتا التراكمية CVD' : 'Cumulative Delta (CVD)', 8, top + 12);
+        axisTick(yForCvd(mx), fmt(mx, unit), 'rgba(253,230,138,.7)');
+        axisTick(yForCvd(mn), fmt(mn, unit), 'rgba(253,230,138,.45)');
       } else if (pane === 'rsi' || pane === 'divergence') {
-        let end = Math.min(to, bars.length - 1, rsiSeries.length - 1);
+        let start = aStart;
+        let end = Math.min(to - analysisOffset, rsiSeries.length - 1);
         if (end < start) { end = rsiSeries.length - 1; start = Math.max(0, end - 499); }
         const stride = Math.max(1, Math.ceil(Math.max(1, end - start + 1) / 500));
         const yForRsi = (v: number) => top + indPaneH - 6 - (Math.max(0, Math.min(100, v)) / 100) * (indPaneH - 12);
@@ -3449,7 +3501,7 @@ export default function GannamoChart({
         ctx.beginPath();
         let started = false;
         for (let i = start; i <= end; i += stride) {
-          const x = xOf(i);
+          const x = xOfA(i);
           const value = rsiSeries[i];
           if (x == null || !inView(x) || !Number.isFinite(value)) { started = false; continue; }
           const y = yForRsi(value);
@@ -3462,9 +3514,12 @@ export default function GannamoChart({
         ctx.font = '10px sans-serif';
         ctx.textAlign = 'left';
         ctx.fillText(pane === 'divergence' ? `Divergence · RSI ${gannCfg.rsiPeriod}` : `RSI ${gannCfg.rsiPeriod}`, 8, top + 12);
+        axisTick(yForRsi(gannCfg.rsiOverbought), String(gannCfg.rsiOverbought), 'rgba(239,83,80,.7)');
+        axisTick(yForRsi(50), '50');
+        axisTick(yForRsi(gannCfg.rsiOversold), String(gannCfg.rsiOversold), 'rgba(52,211,153,.7)');
         if (pane === 'divergence') {
           for (const d of divergences) {
-            const dx1 = xOf(d.i1); const dx2 = xOf(d.i2);
+            const dx1 = xOfA(d.i1); const dx2 = xOfA(d.i2);
             if (dx1 == null || dx2 == null) continue;
             ctx.setLineDash([4, 3]);
             ctx.strokeStyle = d.kind === 'bearish' ? 'rgba(251,113,133,.95)' : 'rgba(52,211,153,.95)';
@@ -3482,8 +3537,8 @@ export default function GannamoChart({
         }
       } else if (pane === 'stoch' || pane === 'adx') {
         const vals = pane === 'stoch' ? indStochRsi : indAdx.adx;
-        let end = Math.min(to, bars.length - 1, vals.length - 1);
-        let start = Math.max(0, from);
+        let start = aStart;
+        let end = Math.min(to - analysisOffset, vals.length - 1);
         if (end < start) { end = vals.length - 1; start = Math.max(0, end - 499); }
         const stride = Math.max(1, Math.ceil(Math.max(1, end - start + 1) / 500));
         const yFor = (v: number) => top + indPaneH - 6 - (Math.max(0, Math.min(100, v)) / 100) * (indPaneH - 12);
@@ -3496,7 +3551,7 @@ export default function GannamoChart({
           ctx.beginPath();
           let started = false;
           for (let i = start; i <= end; i += stride) {
-            const x = xOf(i);
+            const x = xOfA(i);
             const value = arr[i];
             if (x == null || !inView(x) || !Number.isFinite(value)) { started = false; continue; }
             const y = yFor(value);
@@ -3511,6 +3566,7 @@ export default function GannamoChart({
           ctx.fillStyle = 'rgba(125,211,252,.8)';
           ctx.font = '10px sans-serif'; ctx.textAlign = 'left';
           ctx.fillText('Stochastic RSI', 8, top + 12);
+          axisTick(yFor(80), '80'); axisTick(yFor(50), '50'); axisTick(yFor(20), '20');
         } else {
           drawLine(indAdx.plusDI, 'rgba(52,211,153,.95)');
           drawLine(indAdx.minusDI, 'rgba(251,113,133,.95)');
@@ -3518,9 +3574,11 @@ export default function GannamoChart({
           ctx.fillStyle = 'rgba(226,232,240,.85)';
           ctx.font = '10px sans-serif'; ctx.textAlign = 'left';
           ctx.fillText('ADX · +DI/-DI', 8, top + 12);
+          axisTick(yFor(100), '100'); axisTick(yFor(50), '50'); axisTick(yFor(0), '0');
         }
       } else {
-        let end = Math.min(to, bars.length - 1, macd.histogram.length - 1);
+        let start = aStart;
+        let end = Math.min(to - analysisOffset, macd.histogram.length - 1);
         if (end < start) { end = macd.histogram.length - 1; start = Math.max(0, end - 499); }
         const stride = Math.max(1, Math.ceil(Math.max(1, end - start + 1) / 500));
         let maxAbs = 0;
@@ -3537,7 +3595,7 @@ export default function GannamoChart({
         const barW = Math.max(2, barSpacing * 0.6);
         let count = 0;
         for (let i = start; i <= end; i += stride) {
-          const x = xOf(i);
+          const x = xOfA(i);
           const value = macd.histogram[i];
           if (x == null || !inView(x) || !Number.isFinite(value)) continue;
           const y = center - value * scale;
@@ -3548,7 +3606,7 @@ export default function GannamoChart({
         ctx.beginPath();
         let started = false;
         for (let i = start; i <= end; i += stride) {
-          const x = xOf(i);
+          const x = xOfA(i);
           const value = macd.signal[i];
           if (x == null || !inView(x) || !Number.isFinite(value)) { started = false; continue; }
           const y = center - value * scale;
@@ -3561,8 +3619,13 @@ export default function GannamoChart({
         ctx.font = '10px sans-serif';
         ctx.textAlign = 'left';
         ctx.fillText(`MACD ${gannCfg.macdFast} ${gannCfg.macdSlow} ${gannCfg.macdSignal}`, 8, top + 12);
+        axisTick(center - maxAbs * scale, `+${fmt(maxAbs, unit)}`, 'rgba(148,163,184,.6)');
+        axisTick(center, '0', 'rgba(148,163,184,.85)');
+        axisTick(center + maxAbs * scale, `-${fmt(maxAbs, unit)}`, 'rgba(148,163,184,.6)');
         root?.setAttribute('data-macd-bars', String(count));
       }
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'alphabetic';
     }
     if (!indPanes.includes('macd')) root?.setAttribute('data-macd-bars', '0');
 
@@ -3606,7 +3669,7 @@ export default function GannamoChart({
           if (idx < 0) continue;
           const x = xOf(idx);
           const y = yOf(setup.entry);
-          if (x == null || y == null || !inView(x)) continue;
+          if (x == null || y == null || !inView(x) || y < 0 || y > priceBottom) continue;
           const reachedPrice = setup.targets?.[setup.targetsHit - 1]?.price ?? setup.tp3;
           ctx.save();
           ctx.setLineDash([3, 3]);
@@ -3686,7 +3749,7 @@ export default function GannamoChart({
         const futureBadges: BadgeItem[] = [];
         rows.forEach((row, index) => {
           const y = yOf(row.value);
-          if (y == null) return;
+          if (y == null || y < 0 || y > priceBottom) return;
           const x = originX < chartRight * 0.55
             ? originX + (chartRight - originX) * 0.16 * (index + 1)
             : Math.min(chartRight - 8, originX + barWidth * (2 + index * 3));
@@ -3806,7 +3869,7 @@ export default function GannamoChart({
         const pathPts: Array<{ x: number; y: number }> = [];
         entries.forEach((row, index) => {
           const y = yOf(row.value);
-          if (y == null) return;
+          if (y == null || y < 0 || y > priceBottom) return;
           const x = originX < chartRight * 0.55 ? originX + (chartRight - originX) * 0.16 * (index + 1) : Math.min(chartRight - 8, originX + barWidth * (2 + index * 3));
           pathPts.push({ x, y });
           ctx.save();
@@ -3890,7 +3953,7 @@ export default function GannamoChart({
     culledBadges.forEach((b) => pillPool.push(b));
     // Unified badge pass: every system (main, past hits, future, extras, AI
     // path) shares ONE placement budget so pills never overlap across systems.
-    const placed = placeBadges(ctx, pillPool, { width: w, height: h, axisWidth, minGapPx: 14, maxVisible: 18, display: arabicDisplayLabel, font: '10px Tahoma, Arial', pillH: 14 });
+    const placed = placeBadges(ctx, pillPool, { width: w, height: priceBottom, axisWidth, minGapPx: 14, maxVisible: 18, display: arabicDisplayLabel, font: '10px Tahoma, Arial', pillH: 14 });
     for (const pill of placed) {
       if (!pill.id.startsWith('school-future-') || !/TP1|TP2/.test(pill.text)) continue;
       const targetX = pill.x ?? w - axisWidth - 40;
