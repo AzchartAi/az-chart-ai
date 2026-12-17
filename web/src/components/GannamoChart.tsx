@@ -47,6 +47,13 @@ const fmtAxis = (n: number, u = 1) => {
   return Number(n).toLocaleString('en-US', { minimumFractionDigits: Number.isInteger(n) ? 0 : d, maximumFractionDigits: d });
 };
 
+type PaneId = 'rsi' | 'macd' | 'divergence' | 'cvd' | 'stoch' | 'adx';
+const PANE_ORDER: PaneId[] = ['rsi', 'divergence', 'stoch', 'adx', 'cvd', 'macd'];
+const PANE_LABEL: Record<PaneId, string> = { rsi: 'RSI', divergence: 'Div', stoch: 'Stoch', adx: 'ADX', cvd: 'CVD', macd: 'MACD' };
+// At most this many indicator panes stay visible; the rest switch via tabs
+// so four indicators can never squeeze the candles into a sliver (owner).
+const MAX_PANES = 2;
+
 const frameSeconds: Record<string, number> = {
   '1m': 60, '5m': 300, '15m': 900, '30m': 1800,
   '1h': 3600, '1H': 3600, '2h': 7200, '4h': 14400, '4H': 14400,
@@ -942,6 +949,32 @@ export default function GannamoChart({
     () => (indLayers?.adx ? adxSeriesOf(analysisDisplayBars) : { plusDI: [] as number[], minusDI: [] as number[], adx: [] as number[] }),
     [indLayers?.adx, analysisDisplayBars],
   );
+  const enabledPaneIds: PaneId[] = [
+    ...(gannCfg.showRsi && !showDivergence && rsiSeries.length ? ['rsi' as const] : []),
+    ...(showDivergence && rsiSeries.length ? ['divergence' as const] : []),
+    ...(indLayers?.stochRsi && indStochRsi.length ? ['stoch' as const] : []),
+    ...(indLayers?.adx && indAdx.adx.length ? ['adx' as const] : []),
+    ...(showCvd && cvdSeries.length ? ['cvd' as const] : []),
+    ...(gannCfg.showMacd && macd.histogram.length ? ['macd' as const] : []),
+  ];
+  const enabledPaneKey = enabledPaneIds.join(',');
+  const [paneFocus, setPaneFocus] = useState<PaneId[]>([]);
+  useEffect(() => {
+    // Keep the most recently used panes first; newly enabled ones take focus.
+    setPaneFocus((prev) => {
+      const kept = prev.filter((id) => enabledPaneIds.includes(id));
+      const added = enabledPaneIds.filter((id) => !kept.includes(id));
+      const next = [...added, ...kept];
+      return next.join(',') === prev.join(',') ? prev : next;
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [enabledPaneKey]);
+  const visiblePaneIds = useMemo(() => {
+    const vis = new Set(paneFocus.slice(0, MAX_PANES));
+    return PANE_ORDER.filter((id) => vis.has(id) && enabledPaneIds.includes(id));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [paneFocus, enabledPaneKey]);
+  const indPaneCount = Math.min(MAX_PANES, enabledPaneIds.length);
 
   const profileRows = useMemo(
     () => [{ key: 'Y', profile: profiles.prev }, { key: 'T', profile: profiles.today }]
@@ -1532,7 +1565,7 @@ export default function GannamoChart({
         autoSize: true,
         layout: { background: { type: LWC.ColorType.Solid, color: '#070a16' }, textColor: '#8b95b8', fontFamily: 'Tahoma, Arial', fontSize: 11 },
         grid: { vertLines: { color: '#131b33' }, horzLines: { color: '#131b33' } },
-        rightPriceScale: { borderColor: '#202a4a', scaleMargins: { top: 0.12, bottom: 0.2 } },
+        rightPriceScale: { borderColor: '#202a4a', minimumWidth: 70, scaleMargins: { top: 0.12, bottom: 0.2 } },
         timeScale: { borderColor: '#202a4a', timeVisible: intraday(frame), rightOffset: 25, barSpacing: 7, tickMarkFormatter: ((time: unknown, tickType: number) => formatTickMark(time, tickType)) as never },
         // Normal (not Magnet): crosshair + price/time labels sit exactly under
         // the finger everywhere — near candles and in empty space alike (owner).
@@ -1824,14 +1857,9 @@ export default function GannamoChart({
     const yOf = (p: number) => candleRef.current.priceToCoordinate(p);
     const axisWidth = (() => { try { return candleRef.current.priceScale().width() || 68; } catch { return 68; } })();
     const timeAxisH = (() => { try { return ts.height() || 26; } catch { return 26; } })();
-    const indPanes: Array<'rsi' | 'macd' | 'divergence' | 'cvd' | 'stoch' | 'adx'> = [
-      ...(gannCfg.showRsi && !showDivergence && rsiSeries.length ? ['rsi' as const] : []),
-      ...(showDivergence && rsiSeries.length ? ['divergence' as const] : []),
-      ...(indLayers?.stochRsi && indStochRsi.length ? ['stoch' as const] : []),
-      ...(indLayers?.adx && indAdx.adx.length ? ['adx' as const] : []),
-      ...(showCvd && cvdSeries.length ? ['cvd' as const] : []),
-      ...(gannCfg.showMacd && macd.histogram.length ? ['macd' as const] : []),
-    ];
+    // Only the focused panes are drawn (max MAX_PANES), ordered like
+    // PANE_ORDER; the rest are reachable from the pane tabs.
+    const indPanes: PaneId[] = visiblePaneIds;
     const indPaneH = Math.max(64, Math.round(h * 0.17));
     const panesH = indPaneH * indPanes.length;
     // Main price area ends where the indicator panes begin: the price scale
@@ -4476,14 +4504,14 @@ export default function GannamoChart({
     root?.setAttribute('data-unicorn-count', String(institutionalCounts.unicorn));
 
     ctx.restore();
-  }, [bars, frame, mode, cfg, smcCfg, gannCfg, layers, ephemeris, aspectLines, smc, pivot, fanRays, renderSq9Pivots, unit, visibleRange, macd, gannCfg.showMacd, inspector, orderFlow, profiles, deltaData, sweeps, replayIndex, flowAlert, displayBars, analysisDisplayBars, elliott, harmonics, liquidityData, mergedSetups, advanced, market, autoScan, schoolPlan, schoolTargetExtras, institutionalCounts, target, laserToken, simpleMode, ladder, ladderAnchors, levelFocus, showPastHits, demoPositions, drawLiquidity, rsiSeries, liveForming, userDrawings, drawingsHidden, selectedDrawingId, focusHarmonic, drawingsPanelOpen, showDivergence, divergences, showCvd, showFootprint, indLayers]);
+  }, [bars, frame, mode, cfg, smcCfg, gannCfg, layers, ephemeris, aspectLines, smc, pivot, fanRays, renderSq9Pivots, unit, visibleRange, macd, gannCfg.showMacd, inspector, orderFlow, profiles, deltaData, sweeps, replayIndex, flowAlert, displayBars, analysisDisplayBars, elliott, harmonics, liquidityData, mergedSetups, advanced, market, autoScan, schoolPlan, schoolTargetExtras, institutionalCounts, target, laserToken, simpleMode, ladder, ladderAnchors, levelFocus, showPastHits, demoPositions, drawLiquidity, rsiSeries, liveForming, userDrawings, drawingsHidden, selectedDrawingId, focusHarmonic, drawingsPanelOpen, showDivergence, divergences, showCvd, showFootprint, indLayers, visiblePaneIds]);
 
   drawRef.current = draw;
   useEffect(() => { if (ready) requestAnimationFrame(draw); }, [ready]);
   // Drawer/settings prop changes (gannCfg pivots, layers, smcCfg, ...) must
   // repaint even when bars are static — no cleanBars change and no live tick
   // would otherwise trigger a redraw (SQ9 auto-anchor pivots never stamped).
-  useEffect(() => { if (ready) requestAnimationFrame(() => drawRef.current()); }, [ready, gannCfg, layers, smcCfg, advanced, orderFlow, cfg, inspector, analysisBars, showDivergence, showPastHits, showCvd, showFootprint, footprintVersion, indLayers, drawingsPanelOpen]);
+  useEffect(() => { if (ready) requestAnimationFrame(() => drawRef.current()); }, [ready, gannCfg, layers, smcCfg, advanced, orderFlow, cfg, inspector, analysisBars, showDivergence, showPastHits, showCvd, showFootprint, footprintVersion, indLayers, drawingsPanelOpen, visiblePaneIds]);
 
   // --- Exness-style drawing hit-tests (tap on the drawing itself) ---
   // Candle step in seconds, derived from the actual bars so invented future
@@ -5026,7 +5054,6 @@ export default function GannamoChart({
     return formatChartTime(parsed) || inspector.badge.time;
   })() : '';
 
-  const indPaneCount = (gannCfg.showRsi && !showDivergence ? 1 : 0) + (showDivergence ? 1 : 0) + (indLayers?.stochRsi ? 1 : 0) + (indLayers?.adx ? 1 : 0) + (showCvd ? 1 : 0) + (gannCfg.showMacd ? 1 : 0);
 
   return (
     <div
@@ -5559,6 +5586,29 @@ export default function GannamoChart({
           </button>
         )}
       </div>}
+      {indPaneCount > 0 && enabledPaneIds.length > 1 && (
+        <div
+          data-pane-tabs="true"
+          className="absolute left-1.5 z-20 flex gap-1"
+          style={{ bottom: `calc(max(${indPaneCount * 64}px, ${indPaneCount * 17}%) + 28px)` }}
+        >
+          {PANE_ORDER.filter((id) => enabledPaneIds.includes(id)).map((id) => {
+            const active = visiblePaneIds.includes(id);
+            return (
+              <button
+                key={id}
+                type="button"
+                data-pane-tab={id}
+                aria-pressed={active}
+                onClick={() => setPaneFocus((prev) => [id, ...prev.filter((x) => x !== id)])}
+                className={`pointer-events-auto h-4 rounded-full border px-1.5 text-[8px] font-bold leading-none ${active ? 'border-gold bg-gold/20 text-gold' : 'border-line bg-[rgba(11,15,26,.72)] text-slate-400'}`}
+              >
+                {PANE_LABEL[id]}
+              </button>
+            );
+          })}
+        </div>
+      )}
       {(() => {
         // Continue the chart's date row through the price-scale corner so the
         // axis reaches the right edge (owner request, image 2).
