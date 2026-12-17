@@ -423,6 +423,7 @@ export default function Page() {
   const [drawingMagnet, setDrawingMagnet] = useState(true);
   const [drawingsHiddenToken, setDrawingsHiddenToken] = useState(0);
   const [drawingsClearToken, setDrawingsClearToken] = useState(0);
+  const [drawingUndoToken, setDrawingUndoToken] = useState(0);
   // Drawing state: ONE uniform width (2), a persisted COLOR PER TOOL chosen
   // by long-pressing the tool button (owner), erase-one mode, hide-all
   // toggle (this session), selected-drawing actions.
@@ -1744,13 +1745,13 @@ export default function Page() {
                     disableAstro={juliusVip}
                     onManualPivot={handleManualPivot} onStatus={setStatus} onPrice={setLastPrice} onChartBars={handleChartBars}
                     drawingTool={drawingTool} drawingMagnet={drawingMagnet} onCancelDrawing={() => cancelDrawingTool()}
-                    drawingsHiddenToken={drawingsHiddenToken} drawingsClearToken={drawingsClearToken}
+                    drawingsHiddenToken={drawingsHiddenToken} drawingsClearToken={drawingsClearToken} drawingUndoToken={drawingUndoToken}
                     drawingStyle={drawingStyle} drawingErase={drawingErase} drawingsHidden={drawingsHiddenAll}
                     drawingCancelToken={drawingCancelToken} drawingRestyleToken={drawingRestyleToken}
                     drawingDeleteSelectedToken={drawingDeleteSelectedToken} drawingHideSelectedToken={drawingHideSelectedToken}
                     drawingLockToken={drawingLockToken} drawingDuplicateToken={drawingDuplicateToken}
                     onDrawingSelect={(id, tool) => { setSelectedDrawingId(id); setSelectedDrawingTool(tool || null); setSelectedDrawingLocked(false); }}
-                    onDrawingPlaced={() => {}}
+                    onDrawingPlaced={() => setDrawingTool(null)}
                     onNetworkError={setNetworkError} retryKey={retryKey} t={t}
                  />
                   <YAxisCountdown frame={frame} />
@@ -1831,6 +1832,16 @@ export default function Page() {
                       >
                         <span aria-hidden="true">{drawingsHiddenAll ? '🙈' : '👁'}</span>
                       </button>
+                      <button
+                        type="button"
+                        data-drawing-undo="true"
+                        aria-label={lang === 'en' ? 'Undo last drawing' : 'تراجع عن آخر رسمة'}
+                        title={lang === 'en' ? 'Undo last drawing' : 'تراجع'}
+                        onClick={() => setDrawingUndoToken((v) => v + 1)}
+                        className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border drawing-tool-3d text-[16px] font-bold border-line bg-transparent text-amber-200 hover:border-gold/60"
+                      >
+                        <span aria-hidden="true">↩</span>
+                      </button>
                                             <button
                         type="button"
                         data-drawing-clear-all="true"
@@ -1903,9 +1914,11 @@ export default function Page() {
                           ? (lang === 'en' ? 'Tap point X' : 'المس نقطة X')
                           : drawingTool === 'elliott'
                             ? (lang === 'en' ? 'Tap wave origin 0' : 'المس أصل الموجة 0')
-                            : (drawingTool === 'hline' || drawingTool === 'vline'
-                              ? (lang === 'en' ? 'Tap the chart to place' : 'المس الشارت للرسم')
-                              : (lang === 'en' ? 'Tap the first point' : 'المس النقطة الأولى'))}
+                            : drawingTool === 'position'
+                              ? (lang === 'en' ? 'Tap entry, then stop (down=buy · up=sell)' : 'المس الدخول ثم الوقف (لتحت=شراء · لفوق=بيع)')
+                              : (drawingTool === 'hline' || drawingTool === 'vline'
+                                ? (lang === 'en' ? 'Tap the chart to place' : 'المس الشارت للرسم')
+                                : (lang === 'en' ? 'Tap the first point' : 'المس النقطة الأولى'))}
                     </div>
                   )}
                   {selectedDrawingId && (
@@ -2136,10 +2149,10 @@ export default function Page() {
 
       {indLibOpen && (
         <div
-          className="fixed inset-x-2 bottom-[calc(var(--bottom-dock-height,148px)+8px)] z-[66] md:left-auto md:right-4 md:w-[380px]"
+          className="fixed right-2 top-[92px] z-[66] w-[min(340px,calc(100%-16px))]"
           data-indicators-library="true"
         >
-          <div className="rounded-2xl border border-gold/40 bg-[rgba(11,15,26,.96)] p-3 shadow-2xl backdrop-blur">
+          <div className="rounded-xl border border-gold/40 bg-[rgba(11,15,26,.58)] p-2.5 shadow-2xl backdrop-blur-xl">
             <div className="mb-2 flex items-center justify-between">
               <span className="text-[12px] font-black text-gold">{lang === 'en' ? 'Indicators' : 'المؤشرات'}</span>
               <button type="button" data-ind-lib-close="true" aria-label={lang === 'en' ? 'Close' : 'إغلاق'} onClick={() => setIndLibOpen(false)} className="flex h-7 w-7 items-center justify-center rounded-lg border border-line text-slate-300">✕</button>
@@ -2152,7 +2165,7 @@ export default function Page() {
               data-ind-search="true"
               className="mb-2 min-h-9 w-full rounded-lg border border-line bg-ink/60 px-2 text-[11px] text-slate-100"
             />
-            <div className="max-h-[46dvh] overflow-y-auto">
+            <div className="max-h-[28dvh] overflow-y-auto">
               {(() => {
                 const q = indQuery.trim().toLowerCase();
                 const matchDef = (d: (typeof INDICATOR_DEFS)[number]) => !q || d.nameAr.toLowerCase().includes(q) || d.nameEn.toLowerCase().includes(q) || d.id.toLowerCase().includes(q);

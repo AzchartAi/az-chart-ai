@@ -8,7 +8,7 @@ export type DrawingToolId =
   | 'fib-retrace' | 'fib-extension'
   | 'gann-fan' | 'gann-sq9'
   | 'harmonic' | 'elliott'
-  | 'brush' | 'long' | 'short';
+  | 'brush' | 'long' | 'short' | 'position';
 
 export interface DrawingToolDef { id: DrawingToolId; icon: ReactNode; labelAr: string; labelEn: string }
 
@@ -148,19 +148,13 @@ const BrushIcon = () => (
   </Svg>
 );
 
-const LongIcon = () => (
+const PositionIcon = () => (
   <Svg>
-    <line x1="4" y1="20" x2="18.4" y2="5.6" stroke="#34d399" strokeWidth="2.2" />
-    <polyline points="12.2,5.6 18.4,5.6 18.4,11.8" stroke="#34d399" strokeWidth="2.2" />
-    <line x1="3.2" y1="20.8" x2="9.5" y2="20.8" stroke="#34d399" strokeWidth="1.5" opacity=".65" />
-  </Svg>
-);
-
-const ShortIcon = () => (
-  <Svg>
-    <line x1="4" y1="4" x2="18.4" y2="18.4" stroke="#fb7185" strokeWidth="2.2" />
-    <polyline points="12.2,18.4 18.4,18.4 18.4,12.2" stroke="#fb7185" strokeWidth="2.2" />
-    <line x1="3.2" y1="3.2" x2="9.5" y2="3.2" stroke="#fb7185" strokeWidth="1.5" opacity=".65" />
+    <rect x="5" y="4" width="11" height="7" fill="rgba(52,211,153,.18)" stroke="#34d399" strokeWidth="1.4" />
+    <rect x="5" y="13" width="11" height="7" fill="rgba(251,113,133,.18)" stroke="#fb7185" strokeWidth="1.4" />
+    <line x1="3.5" y1="12" x2="20.5" y2="12" stroke="#FDE68A" strokeWidth="1.8" strokeDasharray="3 2" />
+    <polyline points="18.5,5.5 21,3 23.5,5.5" stroke="#34d399" strokeWidth="1.8" transform="translate(-3.5 1)" />
+    <polyline points="18.5,18.5 21,21 23.5,18.5" stroke="#fb7185" strokeWidth="1.8" transform="translate(-3.5 -1)" />
   </Svg>
 );
 
@@ -176,8 +170,7 @@ export const DRAWING_TOOLS: DrawingToolDef[] = [
   { id: 'harmonic', icon: <HarmonicIcon />, labelAr: 'هارمونك يدوي XABCD', labelEn: 'Manual Harmonic' },
   { id: 'elliott', icon: <ElliottIcon />, labelAr: 'موجي يدوي إليوت', labelEn: 'Manual Elliott Wave' },
   { id: 'brush', icon: <BrushIcon />, labelAr: 'فرشاة حرة', labelEn: 'Free Brush' },
-  { id: 'long', icon: <LongIcon />, labelAr: 'صفقة شراء', labelEn: 'Long Position' },
-  { id: 'short', icon: <ShortIcon />, labelAr: 'صفقة بيع', labelEn: 'Short Position' },
+  { id: 'position', icon: <PositionIcon />, labelAr: 'صفقة شراء/بيع', labelEn: 'Position (Buy/Sell)' },
 ];
 
 interface Props {
@@ -241,7 +234,7 @@ export default function DrawingToolsPanel(p: Props) {
         {group(ar ? 'فيبوناتشي' : 'Fibonacci', ['fib-retrace', 'fib-extension'])}
         {group(ar ? 'جان' : 'Gann', ['gann-fan', 'gann-sq9'])}
         {group(ar ? 'نماذج' : 'Patterns', ['harmonic', 'elliott'])}
-        {group(ar ? 'حر وصفقة' : 'Free & Position', ['brush', 'long', 'short'])}
+        {group(ar ? 'حر وصفقة' : 'Free & Position', ['brush', 'position'])}
         <div className="mt-3 grid grid-cols-3 gap-1.5">
           <button type="button" data-drawing-magnet="true" aria-pressed={p.magnet} onClick={p.onToggleMagnet} className={`min-h-9 rounded-lg border px-1 text-[10px] font-bold ${p.magnet ? 'border-gold bg-gold/15 text-gold' : 'border-line text-slate-300'}`}>
             🧲 {ar ? 'المغناطيس' : 'Magnet'}

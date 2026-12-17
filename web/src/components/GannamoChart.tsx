@@ -211,6 +211,30 @@ const formatChartTime = (time: unknown): string => {
   return `${iso.slice(0, 10)} ${iso.slice(11, 16)}`;
 };
 
+/** Time-axis tick labels by tick type (owner: dates overlapped when zoomed
+ *  out). Intraday ticks show time only; day/month/year boundaries show the
+ *  date — the library picks the type by spacing, so labels never crowd. */
+const formatTickMark = (time: unknown, tickType: number): string | null => {
+  let seconds = NaN;
+  if (typeof time === 'number') seconds = time;
+  else if (typeof time === 'string') seconds = Date.parse(time) / 1000;
+  else if (time && typeof time === 'object') {
+    const day = time as { year?: number; month?: number; day?: number };
+    if (typeof day.year === 'number' && typeof day.month === 'number' && typeof day.day === 'number') {
+      seconds = Date.UTC(day.year, day.month - 1, day.day) / 1000;
+    }
+  }
+  if (!Number.isFinite(seconds)) return null;
+  const date = new Date(Math.floor(seconds) * 1000);
+  if (Number.isNaN(date.getTime())) return null;
+  const iso = date.toISOString();
+  if (tickType === 0) return iso.slice(0, 4); // Year
+  if (tickType === 1) return iso.slice(0, 7); // Month: YYYY-MM
+  if (tickType === 2) return iso.slice(5, 10); // Day of month: MM-DD
+  if (tickType === 4) return iso.slice(11, 19); // Time with seconds
+  return iso.slice(11, 16); // Time: HH:MM
+};
+
 export interface AiChartUpdate { setups: AiSetup[]; status: string; generatedAt: number }
 
 interface Props {
@@ -239,6 +263,8 @@ interface Props {
   drawingMagnet?: boolean;
   drawingsHiddenToken?: number;
   drawingsClearToken?: number;
+  /** Bump to remove the last manual drawing (owner undo). */
+  drawingUndoToken?: number;
   /** Exness-style drawing: style for new drawings, erase-one mode, hide-all toggle. */
   drawingStyle?: { color: string; width: number; dash?: boolean };
   drawingErase?: boolean;
@@ -307,7 +333,7 @@ interface Props {
 export default function GannamoChart({
   symbol, frame, mode, cfg, smcCfg, gannCfg, layers, manualPivot, pivotPicker,
   gannPicker, orderFlow, onReplayExit, onAddSq9Pivot, onAddFanPivot, autoAnchorKind, autoAnchorSeq,
-  meta, daily, ephemeris, onToggleLayer, onToggleFlowTool, onToggleFan, onOpenSettings, onManualPivot, onStatus, onNetworkError, onPrice, onChartBars, retryKey = 0, drawingTool = null, drawingMagnet = true, drawingsHiddenToken = 0, drawingsClearToken = 0, drawingStyle, drawingErase = false, drawingsHidden = false, drawingCancelToken = 0, drawingRestyleToken = 0, drawingDeleteSelectedToken = 0, drawingHideSelectedToken = 0, onDrawingSelect, onDrawingPlaced, drawingsPanelOpen = false,
+  meta, daily, ephemeris, onToggleLayer, onToggleFlowTool, onToggleFan, onOpenSettings, onManualPivot, onStatus, onNetworkError, onPrice, onChartBars, retryKey = 0, drawingTool = null, drawingMagnet = true, drawingsHiddenToken = 0, drawingsClearToken = 0, drawingUndoToken = 0, drawingStyle, drawingErase = false, drawingsHidden = false, drawingCancelToken = 0, drawingRestyleToken = 0, drawingDeleteSelectedToken = 0, drawingHideSelectedToken = 0, onDrawingSelect, onDrawingPlaced, drawingsPanelOpen = false,
   advanced, market, onAiUpdate, autoScan, schoolPlan = null, schoolTargetExtras = [], institutional = [], target, fitRequest = 0, laserToken = 0, simpleMode = false, disableAstro = false, declutter = false, showDivergence = false, showCvd = false, showFootprint = false, onCancelDrawing, indLayers, demoPositions = [], onCloseDemoPosition, onSelectDemoPosition, onModifyDemoPosition, drawingLockToken = 0, drawingDuplicateToken = 0, focusHarmonic = null, t,
 }: Props) {
   const boxRef = useRef<HTMLDivElement>(null);
@@ -451,6 +477,19 @@ export default function GannamoChart({
   }, [drawingStoreKey]);
   useEffect(() => { drawingsHydratingRef.current = false; }, [userDrawings]);
   useEffect(() => { if (drawingsClearToken) { setUserDrawings([]); pendingRef.current = null; previewRef.current = null; selectDrawing(null); persistDrawings([]); } }, [drawingsClearToken]);
+  useEffect(() => {
+    if (!drawingUndoToken) return;
+    if (!userDrawingsRef.current.length) { onStatus?.('لا توجد رسومات للتراجع عنها'); return; }
+    setUserDrawings((prev) => {
+      if (!prev.length) return prev;
+      const next = prev.slice(0, -1);
+      persistDrawings(next);
+      return next;
+    });
+    selectDrawing(null);
+    onStatus?.('↩ تم التراجع عن آخر رسمة');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [drawingUndoToken]);
   // Switching/cancelling: line tools drop their half point; a manual
   // harmonic/Elliott sequence already started is saved instead of lost.
   const flushPendingDrawing = () => {
@@ -1512,7 +1551,7 @@ export default function GannamoChart({
         layout: { background: { type: LWC.ColorType.Solid, color: '#070a16' }, textColor: '#8b95b8', fontFamily: 'Tahoma, Arial', fontSize: 11 },
         grid: { vertLines: { color: '#131b33' }, horzLines: { color: '#131b33' } },
         rightPriceScale: { borderColor: '#202a4a', scaleMargins: { top: 0.12, bottom: 0.2 } },
-        timeScale: { borderColor: '#202a4a', timeVisible: intraday(frame), rightOffset: 25, barSpacing: 7 },
+        timeScale: { borderColor: '#202a4a', timeVisible: intraday(frame), rightOffset: 25, barSpacing: 7, tickMarkFormatter: ((time: unknown, tickType: number) => formatTickMark(time, tickType)) as never },
         // Normal (not Magnet): crosshair + price/time labels sit exactly under
         // the finger everywhere — near candles and in empty space alike (owner).
         crosshair: { mode: (LWC as any).CrosshairMode?.Normal ?? 0, vertLine: { color: '#4a5a8a', labelBackgroundColor: '#202a4a' }, horzLine: { color: '#4a5a8a', labelBackgroundColor: '#202a4a' } },
@@ -4317,7 +4356,12 @@ export default function GannamoChart({
       };
       userDrawings.forEach(drawUser);
       const pend = pendingRef.current;
-      if (pend && pend.points.length) drawUser({ id: 'pending', tool: pend.tool, points: pend.points });
+      if (pend && pend.points.length) {
+        const pendTool = pend.tool === 'position'
+          ? (pend.points[1] && pend.points[1].price < pend.points[0].price ? 'long' : 'short')
+          : pend.tool;
+        drawUser({ id: 'pending', tool: pendTool, points: pend.points });
+      }
       // Rubber-band preview: live segment from the first point to the finger.
       const pv = previewRef.current;
       if (pend && pend.points.length >= 1 && pv && !drawingsHidden) {
@@ -4508,11 +4552,19 @@ export default function GannamoChart({
     }
     let snapped = price;
     if (bar && drawingMagnet) {
-      const hi = candleRef.current.priceToCoordinate(bar.h);
-      const lo = candleRef.current.priceToCoordinate(bar.l);
-      const dHi = hi == null ? Infinity : Math.abs(pt.y - hi);
-      const dLo = lo == null ? Infinity : Math.abs(pt.y - lo);
-      if (Math.min(dHi, dLo) < 10) snapped = dHi <= dLo ? bar.h : bar.l;
+      // Touch-friendly snap (owner: magnet felt dead): nearest of the bar's
+      // high/low/open/close within 18px — up or down, whichever is closer.
+      const candidates = [bar.h, bar.l, bar.o, bar.c];
+      let bestDist = 18;
+      let bestPrice = price;
+      for (const cand of candidates) {
+        if (cand == null || !Number.isFinite(cand)) continue;
+        const cy = candleRef.current.priceToCoordinate(cand);
+        if (cy == null) continue;
+        const dist = Math.abs(pt.y - cy);
+        if (dist < bestDist) { bestDist = dist; bestPrice = cand; }
+      }
+      snapped = bestPrice;
     }
     return { index, price: snapped, time };
   };
@@ -4591,7 +4643,7 @@ export default function GannamoChart({
     const style = drawingStyleRef.current;
     const isHarmonic = kind === 'harmonic';
     const isElliott = kind === 'elliott';
-    const twoClick = kind === 'trendline' || kind === 'ray' || kind === 'fib-retrace' || kind === 'fib-extension' || kind === 'long' || kind === 'short';
+    const twoClick = kind === 'trendline' || kind === 'ray' || kind === 'fib-retrace' || kind === 'fib-extension' || kind === 'long' || kind === 'short' || kind === 'position';
     if (!twoClick && !isHarmonic && !isElliott) {
       setUserDrawings((prev) => {
         const next = [...prev, { id: `u${Date.now()}-${prev.length}`, tool: kind, points: [point], color: style?.color, width: style?.width, dash: style?.dash === true }];
@@ -4613,14 +4665,22 @@ export default function GannamoChart({
         const pr = points.map((q) => q.price);
         const bad2 = pr.length >= 3 && (pr[1] >= pr[0] ? pr[2] < pr[0] : pr[2] > pr[0]);
         onStatus?.(`المس الموجة ${['0', '1', '2', '3', '4', '5', 'A', 'B', 'C'][points.length]} 🌊${bad2 ? ' ⚠ الموجة 2 تجاوزت 100% من 1' : ''}`);
+      } else if (kind === 'position') {
+        onStatus?.('المس نقطة الوقف — لتحت = شراء ▲ · لفوق = بيع ▼');
       } else {
         onStatus?.('المس النقطة الثانية');
       }
       requestAnimationFrame(() => drawRef.current());
       return true;
     }
+    // Merged position tool (owner): direction from the gesture — second point
+    // below entry = stop below = LONG; above entry = stop above = SHORT.
+    // Saved as legacy long/short so rendering/handles stay identical.
+    const saveTool = kind === 'position'
+      ? (points[1] && points[0] && points[1].price < points[0].price ? 'long' : 'short')
+      : kind;
     setUserDrawings((prev) => {
-      const next = [...prev, { id: `u${Date.now()}-${prev.length}`, tool: kind, points, color: style?.color, width: style?.width, dash: style?.dash === true }];
+      const next = [...prev, { id: `u${Date.now()}-${prev.length}-${Math.floor(Math.random() * 1e6)}`, tool: saveTool, points, color: style?.color, width: style?.width, dash: style?.dash === true }];
       persistDrawings(next);
       return next;
     });
@@ -4643,8 +4703,8 @@ export default function GannamoChart({
     } else {
       onStatus?.(kind.startsWith('fib')
         ? '📐 تم رسم فيبوناتشي'
-        : kind === 'long' || kind === 'short'
-          ? '📊 تم إنشاء الصفقة — اسحب مقابض الدخول والوقف للتعديل'
+        : kind === 'long' || kind === 'short' || kind === 'position'
+          ? `📊 صفقة ${saveTool === 'long' ? 'شراء ▲' : 'بيع ▼'} — اسحب مقابض الدخول والوقف للتعديل`
           : '📏 تم رسم الخط');
     }
     onDrawingPlaced?.();
@@ -4661,7 +4721,7 @@ export default function GannamoChart({
     const pp = panePointFromClient(clientX, clientY);
     return pp ? pointFromChartParam({ point: pp }) : null;
   };
-  const DRAG_DRAW_TOOLS = ['trendline', 'ray', 'fib-retrace', 'fib-extension', 'long', 'short', 'harmonic', 'elliott', 'brush'];
+  const DRAG_DRAW_TOOLS = ['trendline', 'ray', 'fib-retrace', 'fib-extension', 'long', 'short', 'position', 'harmonic', 'elliott', 'brush'];
   const onChartPointerDownCapture = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!(e.target instanceof HTMLCanvasElement)) return;
     const pp = panePointFromClient(e.clientX, e.clientY);
@@ -4960,6 +5020,30 @@ export default function GannamoChart({
         const slY = yFor(slPrice);
         const tpY = yFor(tpPrice);
         const boxH = boxRef.current?.clientHeight ?? 0;
+        const chartW = boxRef.current?.clientWidth ?? 0;
+        // Pin the tags to the ENTRY CANDLE (owner): they travel only with
+        // pan/zoom — never floating at the left margin or drifting with PnL.
+        const entryBarTime = (() => {
+          const all = barsRef.current;
+          if (!all.length || !pos.entryTs) return 0;
+          let idx = -1;
+          for (let i = 0; i < all.length; i++) {
+            const bt = Number(all[i].ts) || Date.parse(String(all[i].t)) / 1000 || 0;
+            if (bt <= pos.entryTs) idx = i; else break;
+          }
+          return idx >= 0 ? (Number(all[idx].ts) || Date.parse(String(all[idx].t)) / 1000 || 0) : 0;
+        })();
+        let entryX: number | null = null;
+        if (entryBarTime > 0) {
+          try { entryX = chartRef.current?.timeScale().timeToCoordinate(entryBarTime as never) ?? null; } catch { entryX = null; }
+        }
+        // Entry candle off-chart (panned away / not loaded / replay before open): hide.
+        if (entryX == null || entryX < 0 || entryX > chartW - 76) return null;
+        const pinnedLeft = Math.max(10, Math.min(entryX, Math.max(10, chartW - 86)));
+        const expandLeft = entryX > chartW * 0.55;
+        const tagTransform = (expanded: boolean) => expanded
+          ? (expandLeft ? 'translate(calc(-100% - 4px),-50%)' : 'translate(4px,-50%)')
+          : 'translate(-50%,-50%)';
         const startDrag = (e: React.PointerEvent, kind: 'sl' | 'tp') => {
           e.preventDefault();
           e.stopPropagation();
@@ -4993,7 +5077,7 @@ export default function GannamoChart({
             data-demo-tag={kind}
             data-demo-drag={kind}
             className={`demo-position-tag demo-drag-tag${expandedDemoTag === `${pos.id}-${kind}` ? '' : ' demo-tag-mini'}`}
-            style={{ top: yFor(price) ?? -100, borderColor: color, color, background: bg }}
+            style={{ top: yFor(price) ?? -100, left: pinnedLeft, transform: tagTransform(expandedDemoTag === `${pos.id}-${kind}`), borderColor: color, color, background: bg }}
             onPointerEnter={() => setExpandedDemoTag(`${pos.id}-${kind}`)}
             onPointerLeave={() => { if (!demoDragRef.current) setExpandedDemoTag(null); }}
             onPointerDown={(e) => { setExpandedDemoTag(`${pos.id}-${kind}`); startDrag(e, kind); }}
@@ -5010,22 +5094,28 @@ export default function GannamoChart({
         return (
           <div key={pos.id} className="contents">
             {entryY != null && tpY != null && entryY >= 0 && entryY <= boxH && tpY >= 0 && tpY <= boxH && (
-              <div className="pointer-events-none absolute left-0 right-[76px]" style={{ top: Math.min(entryY, tpY), height: Math.max(1, Math.abs(tpY - entryY)), background: 'rgba(52,211,153,.13)' }} />
+              <div className="pointer-events-none absolute" style={{ left: pinnedLeft, right: 76, top: Math.min(entryY, tpY), height: Math.max(1, Math.abs(tpY - entryY)), background: 'rgba(52,211,153,.13)' }} />
             )}
             {entryY != null && slY != null && entryY >= 0 && entryY <= boxH && slY >= 0 && slY <= boxH && (
-              <div className="pointer-events-none absolute left-0 right-[76px]" style={{ top: Math.min(entryY, slY), height: Math.max(1, Math.abs(slY - entryY)), background: 'rgba(251,113,133,.13)' }} />
+              <div className="pointer-events-none absolute" style={{ left: pinnedLeft, right: 76, top: Math.min(entryY, slY), height: Math.max(1, Math.abs(slY - entryY)), background: 'rgba(251,113,133,.13)' }} />
             )}
             {entryY != null && entryY >= 0 && entryY <= boxH && (
-              <div className="pointer-events-none absolute left-0 right-[76px] border-t-2 border-dashed border-[#F5C542]/80" style={{ top: entryY }} />
+              <div className="pointer-events-none absolute" style={{ left: pinnedLeft, right: 76, top: entryY }}><div className="border-t-2 border-dashed border-[#F5C542]/80" /></div>
+            )}
+            {entryY != null && slY != null && tpY != null && entryY >= 0 && entryY <= boxH && slY >= 0 && slY <= boxH && tpY >= 0 && tpY <= boxH && (
+              <div className="pointer-events-none absolute w-px bg-[#F5C542]/70" style={{ left: pinnedLeft, top: Math.min(entryY, slY, tpY), height: Math.max(1, Math.abs(Math.max(entryY, slY, tpY) - Math.min(entryY, slY, tpY))) }} />
             )}
             {slY != null && slY >= 0 && slY <= boxH && dragTag('sl', slPrice, pos.pnlAtSl, '#FB923C', 'rgba(67,32,4,.92)')}
             {tpY != null && tpY >= 0 && tpY <= boxH && dragTag('tp', tpPrice, pos.pnlAtTp, '#34D399', 'rgba(4,47,46,.92)')}
             {entryY != null && entryY >= 0 && entryY <= boxH && (
               <div
                 data-demo-position-tag={pos.id}
+                data-demo-entry-x={Math.round(entryX)}
                 className={`demo-position-tag${expandedDemoTag === `${pos.id}-entry` ? '' : ' demo-tag-mini'}`}
                 style={{
                   top: entryY,
+                  left: pinnedLeft,
+                  transform: tagTransform(expandedDemoTag === `${pos.id}-entry`),
                   borderColor: pos.pnl >= 0 ? 'rgba(52,211,153,.8)' : 'rgba(251,113,133,.8)',
                   color: pos.pnl >= 0 ? '#6EE7B7' : '#FDA4AF',
                 }}
