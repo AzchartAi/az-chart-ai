@@ -13,10 +13,11 @@ interface Props {
   settingsBadges?: Partial<Record<ControlId, string>>;
 }
 
-const QUICK: ControlId[] = ['indicators'];
+// No indicators/replay rows here (owner): both already live OUTSIDE this
+// sheet (quick-tools row above the chart; replay button beside the price).
 const GANN: ControlId[] = ['gplLines', 'fan', 'gann', 'solarTiming'];
 const SMC: ControlId[] = ['structure', 'orderBlocks', 'fvg', 'equal', 'strength'];
-const FLOW: ControlId[] = ['profile', 'delta', 'sweep', 'replay', 'liquidity', 'manipulation'];
+const FLOW: ControlId[] = ['profile', 'delta', 'sweep', 'liquidity', 'manipulation'];
 const ELLIOTT: ControlId[] = ['elliott', 'aiComplete'];
 const HARMONICS: ControlId[] = ['harmonic'];
 const QUANT: ControlId[] = ['ai'];
@@ -74,10 +75,6 @@ export default function StrategyControls({
 
   return (
     <div className="space-y-3" data-strategy-hub={compact ? 'compact' : 'full'}>
-      <section data-section="hub-quick">
-        <h3 className="mb-1 text-[10px] font-bold tracking-wide text-gold">{t('hub.quick')}</h3>
-        <div className="space-y-1">{QUICK.map(renderRow)}</div>
-      </section>
       <section data-section="hub-gann">
         <h3 className="mb-1 text-[10px] font-bold tracking-wide text-gold">{t('hub.gann')}</h3>
         <div className="space-y-1">{GANN.map(renderRow)}</div>

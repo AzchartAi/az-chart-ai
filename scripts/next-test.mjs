@@ -378,9 +378,7 @@ await page.locator('[data-sheet-close="true"]').click();
 await page.waitForTimeout(600);
 await page.locator('[data-zoom="all"]').click().catch(() => {});
 await page.waitForTimeout(1800);
-await page.locator('[data-deck-btn="strategies"]').first().click();
-await page.waitForTimeout(700);
-await mobileHub.locator('button[data-control="indicators"]').click();
+await page.locator('[data-quick-tools] [data-quick-tool="indicators"]').click();
 await page.waitForSelector('[role="dialog"] [data-group="macd"]');
 result.macdToggle = await page.locator('[role="dialog"] [data-group="macd"] button[aria-pressed]').count();
 for (let attempt = 0; attempt < 4; attempt++) {
@@ -497,7 +495,7 @@ const ok = !errors.length &&
   result.englishNav && result.arabicRestored &&
   result.mobileToolbarScrollable && result.bottomNavVisible &&
   result.chartWidthRatio >= 0.99 && result.chartViewportRatio >= 0.49 &&
-  result.mobileHubVisible && result.mobileHubSections === 9 && result.mobileHubControls === 23 && result.mobileHubGears === 23 &&
+  result.mobileHubVisible && result.mobileHubSections === 8 && result.mobileHubControls === 21 && result.mobileHubGears === 21 &&
   result.mobileStructureBefore !== result.mobileStructureAfter && result.mobileGearFocus &&
   result.watchlistMarkets === 13 && result.symbolAfterSelect === 'sol' && result.backToChart &&
   result.solUnit === 0.1 && result.solCycleSpan === 36 && result.solActiveCycle === 1 && result.solCycle0 === 0 && result.solCycle1 > 0 && result.solCycle2 > 0 &&

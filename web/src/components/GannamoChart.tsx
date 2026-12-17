@@ -10,6 +10,7 @@ import { arabicDisplayLabel, placeBadges, type BadgeItem } from '@/lib/badges';
 import { computeSmc, type SmcConfig } from '@/lib/smc';
 import { computeDelta, computeVolumeProfile, detectSweeps, type OrderFlowConfig } from '@/lib/orderFlow';
 import { autoAnchorPivots, buildFanRays, buildFanSeries, computeMacd, normalizeManualPivot, resolvePivot, sq9Levels, type GannConfig, type ManualPivot, type Sq9Pivot } from '@/lib/gannTools';
+import { detectConfluenceAlerts } from '@/lib/confluence';
 import { SQ9_ANGLES, solarDegreeMarks } from '@/utils/gannGeometry';
 import { mergeLiveBar, useBinanceLive } from '@/lib/useBinanceLive';
 import { detectElliottWaves, ELLIOTT_STRUCTURE_COLORS } from '@/lib/elliott';
@@ -3078,6 +3079,47 @@ export default function GannamoChart({
       }
     }
 
+    // Confluence alerts (owner): Ironclad + sweep + strong harmonic PRZ at
+    // the same price/direction. Shown only while the Sniper layer is ON.
+    {
+      const alerts = showPastHits && layers.harmonic
+        ? detectConfluenceAlerts(harmonics.patterns, drawLiquidity.ironclad, liquidityData.manipulations)
+        : [];
+      canvas.parentElement?.setAttribute('data-confluence-alerts', String(alerts.length));
+      for (const a of alerts) {
+        const y = yOf(a.entry);
+        if (y == null) continue;
+        pillPool.push({
+          id: `confluence-${a.patternName}-${a.direction}`,
+          text: `🔥 التقاء ${a.score}% ${a.direction === 'long' ? 'شراء ▲' : 'بيع ▼'} · دخول $${fmt(a.entry, unit)} · 1:${a.rr.toFixed(1)}`,
+          color: '#F5C542',
+          y,
+          anchor: 'center',
+          priority: 18,
+          info: {
+            source: `Confluence · ${a.patternName}`,
+            price: a.entry,
+            time: bars[bars.length - 1]?.t || '',
+            zone: 'target',
+            detail: `${a.direction} · Ironclad $${fmt(a.ironPrice, unit)} + sweep + ${a.patternName} PRZ ${a.score}%`,
+            plan: {
+              kind: 'future',
+              school: 'Confluence',
+              direction: a.direction,
+              entry: a.entry,
+              sl: a.sl,
+              targets: [{ label: 'TP1', price: a.tp1 }, { label: 'TP2', price: a.tp2 }],
+              confidence: a.score,
+            },
+            why: [
+              `التقاء ثلاث إشارات عند $${fmt(a.entry, unit)}: مستوى Ironclad قوي $${fmt(a.ironPrice, unit)} + سحب سيولة + منطقة انعكاس ${a.patternName} (مطابقة ${a.score}%).`,
+              `الدخول $${fmt(a.entry, unit)} · الوقف $${fmt(a.sl, unit)} خلف المنطقة · الهدف الأول $${fmt(a.tp1, unit)} (عائد/مخاطرة 1:${a.rr.toFixed(1)}).`,
+            ],
+          },
+        });
+      }
+    }
+
     // Per-school extra targets (◎ toggles): each enabled school draws its own
     // future setup (filtered TP1-TP3) so all-on never stacks unfiltered pills.
     root?.setAttribute('data-school-target-extras', String(schoolTargetExtras.length));
@@ -4758,13 +4800,15 @@ export default function GannamoChart({
           type="button"
           data-chart-past-toggle="true"
           data-chart-targets-toggle="true"
+          data-sniper-toggle="true"
           aria-pressed={showPastHits}
-          aria-label="Toggle all targets (achieved + future)"
-          title="الأهداف — محققة ومستقبلية"
-          onClick={() => setShowPastHits((value) => !value)}
-          className={`flex h-8 min-h-8 w-8 min-w-8 items-center justify-center rounded-lg border px-0 text-[15px] leading-none ${showPastHits ? 'border-gold bg-gold/15 text-gold' : 'border-line bg-[rgba(11,15,26,.55)] text-slate-300 hover:border-gold'}`}
+          aria-label="القنص — الأهداف وتنبيه الالتقاء"
+          title="القنص: الأهداف + تنبيه الالتقاء"
+          onClick={() => { const next = !showPastHits; setShowPastHits(next); try { onStatus?.(next ? 'القنص شغّال: الأهداف والالتقاء ظاهرة' : 'القنص مقفول: الأهداف والالتقاء مخفية'); } catch { /* status optional */ } }}
+          className={`flex h-8 min-h-8 min-w-16 items-center justify-center gap-1 rounded-lg border px-1.5 text-[10px] font-black leading-none ${showPastHits ? 'border-gold bg-gold/20 text-gold shadow-[0_0_10px_rgba(245,192,66,.35)]' : 'border-line bg-[rgba(11,15,26,.55)] text-slate-300 hover:border-gold'}`}
         >
           <span className={`leading-none ${showPastHits ? '' : 'opacity-40 grayscale'}`} translate="no">🎯</span>
+          <span>قنص</span>
         </button>
       </div>
       {!bars.length && <div className="absolute inset-0 z-30 grid place-items-center text-xs text-slate-500">{t('chart.loading')}</div>}
