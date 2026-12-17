@@ -310,6 +310,8 @@ interface Props {
   simpleMode?: boolean;
   /** Disable all astrological price-line drawing (used by خوليو في اي بي). */
   disableAstro?: boolean;
+  /** Astro/Gann dashed lines only when GAN (or Omni) school is selected (owner). */
+  astroActive?: boolean;
   /** Khulio: draw only nearest liquidity/Ironclad levels to declutter. */
   declutter?: boolean;
   /** Divergence layer (owner): RSI pane + price/oscillator connector lines. */
@@ -334,7 +336,7 @@ export default function GannamoChart({
   symbol, frame, mode, cfg, smcCfg, gannCfg, layers, manualPivot, pivotPicker,
   gannPicker, orderFlow, onReplayExit, onAddSq9Pivot, onAddFanPivot, autoAnchorKind, autoAnchorSeq,
   meta, daily, ephemeris, onToggleLayer, onToggleFlowTool, onToggleFan, onOpenSettings, onManualPivot, onStatus, onNetworkError, onPrice, onChartBars, retryKey = 0, drawingTool = null, drawingMagnet = true, drawingsHiddenToken = 0, drawingsClearToken = 0, drawingUndoToken = 0, drawingStyle, drawingErase = false, drawingsHidden = false, drawingCancelToken = 0, drawingRestyleToken = 0, drawingDeleteSelectedToken = 0, drawingHideSelectedToken = 0, onDrawingSelect, onDrawingPlaced, drawingsPanelOpen = false,
-  advanced, market, onAiUpdate, autoScan, schoolPlan = null, schoolTargetExtras = [], institutional = [], target, fitRequest = 0, laserToken = 0, simpleMode = false, disableAstro = false, declutter = false, showDivergence = false, showCvd = false, showFootprint = false, onCancelDrawing, indLayers, demoPositions = [], onCloseDemoPosition, onSelectDemoPosition, onModifyDemoPosition, drawingLockToken = 0, drawingDuplicateToken = 0, focusHarmonic = null, t,
+  advanced, market, onAiUpdate, autoScan, schoolPlan = null, schoolTargetExtras = [], institutional = [], target, fitRequest = 0, laserToken = 0, simpleMode = false, disableAstro = false, astroActive = true, declutter = false, showDivergence = false, showCvd = false, showFootprint = false, onCancelDrawing, indLayers, demoPositions = [], onCloseDemoPosition, onSelectDemoPosition, onModifyDemoPosition, drawingLockToken = 0, drawingDuplicateToken = 0, focusHarmonic = null, t,
 }: Props) {
   const boxRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -389,6 +391,8 @@ export default function GannamoChart({
   const [tick, setTick] = useState(0);
   const [countdown, setCountdown] = useState('--:--:--');
   const [inspector, setInspector] = useState<any>(null);
+  const inspectorRef = useRef<any>(null);
+  inspectorRef.current = inspector;
   const [inspectorExpanded, setInspectorExpanded] = useState(false);
   useEffect(() => { setInspectorExpanded(false); }, [inspector]);
   const [replayIndex, setReplayIndex] = useState<number | null>(null);
@@ -592,6 +596,17 @@ export default function GannamoChart({
   const demoDraftsRef = useRef(demoDrafts);
   demoDraftsRef.current = demoDrafts;
   const demoDragRef = useRef<{ id: string; kind: 'sl' | 'tp'; startY: number; moved: boolean } | null>(null);
+  // Hover-intent: expanded demo pill opens offset from the pin, so the cursor
+  // briefly leaves the mini circle — delay the collapse 350ms (owner flicker fix).
+  const demoLeaveTimerRef = useRef<number | null>(null);
+  const enterDemoTag = (key: string) => {
+    if (demoLeaveTimerRef.current) { window.clearTimeout(demoLeaveTimerRef.current); demoLeaveTimerRef.current = null; }
+    setExpandedDemoTag(key);
+  };
+  const leaveDemoTag = () => {
+    if (demoLeaveTimerRef.current) window.clearTimeout(demoLeaveTimerRef.current);
+    demoLeaveTimerRef.current = window.setTimeout(() => setExpandedDemoTag(null), 350);
+  };
   const [seedArchive, setSeedArchive] = useState<ArchivedHarmonic[]>([]);
   const [forecastStats, setForecastStats] = useState<any>(null);
   const [historyComplete, setHistoryComplete] = useState(false);
@@ -710,9 +725,9 @@ export default function GannamoChart({
     analysisTimerRef.current = window.setTimeout(flush, 2000);
   }, [cleanBars, symbol, frame, orderFlow.replay.enabled, historyComplete]);
   const sealedLast = cleanBars[cleanBars.length - 1];
-  const aspectLines = useMemo(() => sealedLast
+  const aspectLines = useMemo(() => (sealedLast && astroActive)
     ? buildAspectLines({ ephemeris, time: sealedLast.t, unit, cfg, price: sealedLast.c })
-    : [], [ephemeris, sealedLast?.t, sealedLast?.c, unit, cfg]);
+    : [], [ephemeris, sealedLast?.t, sealedLast?.c, unit, cfg, astroActive]);
   const smc = useMemo(() => computeSmc(analysisBars, { ...smcCfg, maxActiveObs: 6000, showMitigatedObs: true }), [analysisBars, smcCfg]);
   const pivot = useMemo(() => {
     if (mode !== 'ghannamo') return null;
@@ -962,7 +977,7 @@ export default function GannamoChart({
   // margin so projected D zones + future targets have room to draw.
   useEffect(() => {
     const chart = chartRef.current; if (!chart) return;
-    try { chart.timeScale().applyOptions({ rightOffset: showPastHits ? 160 : 25 }); } catch { /* noop */ }
+    try { chart.timeScale().applyOptions({ rightOffset: showPastHits ? 100 : 25 }); } catch { /* noop */ }
   }, [showPastHits, ready]);
   const liveForming = useMemo<Array<FormingHarmonicPattern & { prob: number | null }>>(() => {
     if (!layers.harmonic) return [];
@@ -1160,10 +1175,16 @@ export default function GannamoChart({
     const candle = candleRef.current;
     if (!candle) return;
     const mode = longPress ? 'long' : 'quick';
-    // Hit-tests (badges / price lines / levels) run at the exact touch point.
-    // Only the generic candle fallback snaps onto the nearest candle, so the
-    // marker never floats in empty space above/below candles or beyond the
-    // last candle's time at the right edge.
+    // Re-tap at the open card's anchor closes it (owner toggle): the card is
+    // tied to the crosshair intersection point the user controls by touch.
+    const curAnchor = inspectorRef.current?.anchor as { x: number; y: number } | undefined;
+    if (curAnchor && Math.abs(x - curAnchor.x) <= 46 && Math.abs(y - curAnchor.y) <= 20) {
+      setInspector(null);
+      return;
+    }
+    // Hit-tests (badges / price lines / levels) run at the exact crosshair
+    // intersection point under the finger (owner): only elements actually
+    // visible there open the card — empty-space taps just close it.
     let badgeHit: { x: number; y: number; text: string; info?: BadgeItem['info'] } | null = null;
     let badgeDistance = Infinity;
     for (const b of placedBadgesRef.current) {
@@ -1298,70 +1319,7 @@ export default function GannamoChart({
         });
         return;
       }
-      // Any tap anywhere opens details for that exact place (candle OHLC +
-      // nearest level distance), so crowded charts stay tappable.
-      try {
-        const logical = chartRef.current?.timeScale().coordinateToLogical(x);
-        if (logical != null && bars.length) {
-          const idx = Math.max(0, Math.min(bars.length - 1, Math.round(logical)));
-          const bar = bars[idx];
-          if (bar && Number.isFinite(bar.c)) {
-            // Nearest-candle snap is only used to pick the reference line
-            // below; the inspector anchor itself stays at the exact touch.
-            let sy = y;
-            try {
-              const cy = candle.priceToCoordinate(bar.c);
-              if (cy != null && Number.isFinite(cy)) sy = cy;
-            } catch { /* keep the touch point */ }
-            const chg = bar.o ? ((bar.c - bar.o) / bar.o) * 100 : 0;
-            let nearestTxt = '';
-            let bestLine: (typeof aspectLines)[number] | null = null;
-            let bestDist = Infinity;
-            for (const line of aspectLines) {
-              const ly = candle.priceToCoordinate(line.price);
-              if (ly == null) continue;
-              const d = Math.abs(ly - sy);
-              if (d < bestDist) { bestDist = d; bestLine = line; }
-            }
-            if (bestLine) {
-              const tol = Math.max(bestLine.price * 0.002, unit * 0.5);
-              let tc = 0; let lt = '';
-              for (const b of cleanBars) { if (b.h >= bestLine.price - tol && b.l <= bestLine.price + tol) { tc++; lt = String(b.t || '').slice(0, 10); } }
-              nearestTxt = ` · Nearest ${bestLine.name} ${bestLine.aspect} $${fmt(bestLine.price, unit)} (${((bestLine.price - bar.c) / bar.c * 100).toFixed(2)}%)${tc ? ` · Touches ×${tc} (last ${lt})` : ''}`;
-            }
-            const candleTime = bar.t || '';
-            const whyLines = arUI
-              ? [
-                `شمعة ${symbol.toUpperCase()} فريم ${frame}${candleTime ? ` بتاريخ ${String(candleTime).slice(0, 16)}` : ''}.`,
-                `افتتاح ${fmt(bar.o, unit)} · أعلى ${fmt(bar.h, unit)} · أدنى ${fmt(bar.l, unit)} · إغلاق ${fmt(bar.c, unit)} (${chg >= 0 ? '+' : ''}${chg.toFixed(2)}%).`,
-                bestLine
-                  ? `أقرب خط فلكي: ${bestLine.name} ${bestLine.aspect} عند ${fmt(bestLine.price, unit)} (${((bestLine.price - bar.c) / bar.c * 100).toFixed(2)}%).`
-                  : 'لا يوجد خط فلكي قريب من هذه الشمعة.',
-              ]
-              : [
-                `${symbol.toUpperCase()} ${frame} candle${candleTime ? ` · ${String(candleTime).slice(0, 16)}` : ''}.`,
-                `O ${fmt(bar.o, unit)} · H ${fmt(bar.h, unit)} · L ${fmt(bar.l, unit)} · C ${fmt(bar.c, unit)} (${chg >= 0 ? '+' : ''}${chg.toFixed(2)}%).`,
-                bestLine ? `Nearest astro line: ${bestLine.name} ${bestLine.aspect} at ${fmt(bestLine.price, unit)}.` : 'No astro line is close to this candle.',
-              ];
-            setInspector({
-              mode,
-              badge: {
-                source: `${symbol} ${frame}`,
-                price: bar.c,
-                time: candleTime,
-                detail: `O ${fmt(bar.o, unit)} · H ${fmt(bar.h, unit)} · L ${fmt(bar.l, unit)} · C ${fmt(bar.c, unit)} (${chg >= 0 ? '+' : ''}${chg.toFixed(2)}%) · Vol ${fmt(bar.v, unit)}`,
-                why: whyLines,
-                fullDetail: `O $${fmt(bar.o, unit)} H $${fmt(bar.h, unit)} L $${fmt(bar.l, unit)} C $${fmt(bar.c, unit)} (${chg >= 0 ? '+' : ''}${chg.toFixed(2)}%) · Vol ${fmt(bar.v, unit)}${nearestTxt}`,
-              },
-              distance: 0,
-              // Anchor stays at the exact touch (owner): quick tap shows the card
-              // only; long press draws the gold line from this anchor.
-              anchor: { x, y },
-            });
-            return;
-          }
-        }
-      } catch { /* fall through to clear */ }
+      // No visible element at the intersection point: tap closes the card.
       setInspector(null);
       return;
     }
@@ -1692,7 +1650,7 @@ export default function GannamoChart({
           // Restoring a time range clamps its right edge to the last bar;
           // re-apply the future offset so the empty area after the last
           // candle (where drawings can be placed) survives the backfill.
-          chart.timeScale().applyOptions({ rightOffset: showPastHits ? 160 : 25 });
+          chart.timeScale().applyOptions({ rightOffset: showPastHits ? 100 : 25 });
           const visible = chart.timeScale().getVisibleLogicalRange();
           if (visible) {
             visibleRef.current = { from: visible.from, to: visible.to };
@@ -3615,7 +3573,7 @@ export default function GannamoChart({
     let schoolFuturePills = 0;
     let schoolDecisionFlow = 0;
     if (schoolPlan) {
-      const chartRight = Math.max(40, w - axisWidth);
+      const chartRight = Math.max(40, w - axisWidth - (drawingsPanelOpen ? 68 : 0));
       const lastIndex = bars.length - 1;
       const lastX = xOf(lastIndex);
       const prevX = xOf(Math.max(0, lastIndex - 1));
@@ -3822,7 +3780,7 @@ export default function GannamoChart({
     // future setup (filtered TP1-TP3) so all-on never stacks unfiltered pills.
     root?.setAttribute('data-school-target-extras', String(schoolTargetExtras.length));
     if (schoolTargetExtras.length) {
-      const chartRight = Math.max(40, w - axisWidth);
+      const chartRight = Math.max(40, w - axisWidth - (drawingsPanelOpen ? 68 : 0));
       const lastIndex = bars.length - 1;
       const lastX = xOf(lastIndex);
       const prevX = xOf(Math.max(0, lastIndex - 1));
@@ -4432,14 +4390,14 @@ export default function GannamoChart({
     root?.setAttribute('data-unicorn-count', String(institutionalCounts.unicorn));
 
     ctx.restore();
-  }, [bars, frame, mode, cfg, smcCfg, gannCfg, layers, ephemeris, aspectLines, smc, pivot, fanRays, renderSq9Pivots, unit, visibleRange, macd, gannCfg.showMacd, inspector, orderFlow, profiles, deltaData, sweeps, replayIndex, flowAlert, displayBars, analysisDisplayBars, elliott, harmonics, liquidityData, mergedSetups, advanced, market, autoScan, schoolPlan, schoolTargetExtras, institutionalCounts, target, laserToken, simpleMode, ladder, ladderAnchors, levelFocus, showPastHits, demoPositions, drawLiquidity, rsiSeries, liveForming, userDrawings, drawingsHidden, selectedDrawingId, focusHarmonic, showDivergence, divergences, showCvd, showFootprint, indLayers]);
+  }, [bars, frame, mode, cfg, smcCfg, gannCfg, layers, ephemeris, aspectLines, smc, pivot, fanRays, renderSq9Pivots, unit, visibleRange, macd, gannCfg.showMacd, inspector, orderFlow, profiles, deltaData, sweeps, replayIndex, flowAlert, displayBars, analysisDisplayBars, elliott, harmonics, liquidityData, mergedSetups, advanced, market, autoScan, schoolPlan, schoolTargetExtras, institutionalCounts, target, laserToken, simpleMode, ladder, ladderAnchors, levelFocus, showPastHits, demoPositions, drawLiquidity, rsiSeries, liveForming, userDrawings, drawingsHidden, selectedDrawingId, focusHarmonic, drawingsPanelOpen, showDivergence, divergences, showCvd, showFootprint, indLayers]);
 
   drawRef.current = draw;
   useEffect(() => { if (ready) requestAnimationFrame(draw); }, [ready]);
   // Drawer/settings prop changes (gannCfg pivots, layers, smcCfg, ...) must
   // repaint even when bars are static — no cleanBars change and no live tick
   // would otherwise trigger a redraw (SQ9 auto-anchor pivots never stamped).
-  useEffect(() => { if (ready) requestAnimationFrame(() => drawRef.current()); }, [ready, gannCfg, layers, smcCfg, advanced, orderFlow, cfg, inspector, analysisBars, showDivergence, showPastHits, showCvd, showFootprint, footprintVersion, indLayers]);
+  useEffect(() => { if (ready) requestAnimationFrame(() => drawRef.current()); }, [ready, gannCfg, layers, smcCfg, advanced, orderFlow, cfg, inspector, analysisBars, showDivergence, showPastHits, showCvd, showFootprint, footprintVersion, indLayers, drawingsPanelOpen]);
 
   // --- Exness-style drawing hit-tests (tap on the drawing itself) ---
   // Candle step in seconds, derived from the actual bars so invented future
@@ -4737,7 +4695,7 @@ export default function GannamoChart({
         // LONG PRESS ONLY: gold line + concise «why this line» card.
         suppressInspectorClickUntilRef.current = Date.now() + 800;
         clickInspectorRef.current?.(locked.x, locked.y, true);
-      }, 380);
+      }, 600);
       return;
     }
     if (tool && DRAG_DRAW_TOOLS.includes(tool)) {
@@ -5042,8 +5000,9 @@ export default function GannamoChart({
         const pinnedLeft = Math.max(10, Math.min(entryX, Math.max(10, chartW - 86)));
         const expandLeft = entryX > chartW * 0.55;
         const tagTransform = (expanded: boolean) => expanded
-          ? (expandLeft ? 'translate(calc(-100% - 4px),-50%)' : 'translate(4px,-50%)')
+          ? (expandLeft ? 'translate(calc(-100% - 10px),-50%)' : 'translate(10px,-50%)')
           : 'translate(-50%,-50%)';
+        const zoneHot = !!expandedDemoTag?.startsWith(pos.id);
         const startDrag = (e: React.PointerEvent, kind: 'sl' | 'tp') => {
           e.preventDefault();
           e.stopPropagation();
@@ -5077,10 +5036,10 @@ export default function GannamoChart({
             data-demo-tag={kind}
             data-demo-drag={kind}
             className={`demo-position-tag demo-drag-tag${expandedDemoTag === `${pos.id}-${kind}` ? '' : ' demo-tag-mini'}`}
-            style={{ top: yFor(price) ?? -100, left: pinnedLeft, transform: tagTransform(expandedDemoTag === `${pos.id}-${kind}`), borderColor: color, color, background: bg }}
-            onPointerEnter={() => setExpandedDemoTag(`${pos.id}-${kind}`)}
-            onPointerLeave={() => { if (!demoDragRef.current) setExpandedDemoTag(null); }}
-            onPointerDown={(e) => { setExpandedDemoTag(`${pos.id}-${kind}`); startDrag(e, kind); }}
+            style={{ top: yFor(price) ?? -100, left: pinnedLeft, transform: tagTransform(expandedDemoTag === `${pos.id}-${kind}`), borderColor: color, color, background: bg, display: expandedDemoTag && expandedDemoTag.startsWith(pos.id) && expandedDemoTag !== `${pos.id}-${kind}` ? 'none' : undefined }}
+            onPointerEnter={() => enterDemoTag(`${pos.id}-${kind}`)}
+            onPointerLeave={() => { if (!demoDragRef.current) leaveDemoTag(); }}
+            onPointerDown={(e) => { enterDemoTag(`${pos.id}-${kind}`); startDrag(e, kind); }}
             onPointerMove={(e) => moveDrag(e, kind)}
             onPointerUp={() => endDrag(kind)}
             onPointerCancel={() => { demoDragRef.current = null; }}
@@ -5094,10 +5053,10 @@ export default function GannamoChart({
         return (
           <div key={pos.id} className="contents">
             {entryY != null && tpY != null && entryY >= 0 && entryY <= boxH && tpY >= 0 && tpY <= boxH && (
-              <div className="pointer-events-none absolute" style={{ left: pinnedLeft, right: 76, top: Math.min(entryY, tpY), height: Math.max(1, Math.abs(tpY - entryY)), background: 'rgba(52,211,153,.13)' }} />
+              <div className="pointer-events-none absolute" style={{ left: pinnedLeft, right: 76, top: Math.min(entryY, tpY), height: Math.max(1, Math.abs(tpY - entryY)), background: zoneHot ? 'rgba(52,211,153,.24)' : 'rgba(52,211,153,.15)', boxShadow: `inset 0 0 0 1px rgba(52,211,153,${zoneHot ? .55 : .3})` }} />
             )}
             {entryY != null && slY != null && entryY >= 0 && entryY <= boxH && slY >= 0 && slY <= boxH && (
-              <div className="pointer-events-none absolute" style={{ left: pinnedLeft, right: 76, top: Math.min(entryY, slY), height: Math.max(1, Math.abs(slY - entryY)), background: 'rgba(251,113,133,.13)' }} />
+              <div className="pointer-events-none absolute" style={{ left: pinnedLeft, right: 76, top: Math.min(entryY, slY), height: Math.max(1, Math.abs(slY - entryY)), background: zoneHot ? 'rgba(251,113,133,.24)' : 'rgba(251,113,133,.15)', boxShadow: `inset 0 0 0 1px rgba(251,113,133,${zoneHot ? .55 : .3})` }} />
             )}
             {entryY != null && entryY >= 0 && entryY <= boxH && (
               <div className="pointer-events-none absolute" style={{ left: pinnedLeft, right: 76, top: entryY }}><div className="border-t-2 border-dashed border-[#F5C542]/80" /></div>
@@ -5115,13 +5074,14 @@ export default function GannamoChart({
                 style={{
                   top: entryY,
                   left: pinnedLeft,
+                  display: expandedDemoTag && expandedDemoTag.startsWith(pos.id) && expandedDemoTag !== `${pos.id}-entry` ? 'none' : undefined,
                   transform: tagTransform(expandedDemoTag === `${pos.id}-entry`),
                   borderColor: pos.pnl >= 0 ? 'rgba(52,211,153,.8)' : 'rgba(251,113,133,.8)',
                   color: pos.pnl >= 0 ? '#6EE7B7' : '#FDA4AF',
                 }}
-                onPointerEnter={() => setExpandedDemoTag(`${pos.id}-entry`)}
-                onPointerLeave={() => setExpandedDemoTag(null)}
-                onClick={() => { setExpandedDemoTag(`${pos.id}-entry`); onSelectDemoPosition?.(pos.id); }}
+                onPointerEnter={() => enterDemoTag(`${pos.id}-entry`)}
+                onPointerLeave={leaveDemoTag}
+                onClick={() => { enterDemoTag(`${pos.id}-entry`); onSelectDemoPosition?.(pos.id); }}
                 role="button"
                 aria-label="اختيار الصفقة التجريبية"
               >
@@ -5307,13 +5267,18 @@ export default function GannamoChart({
               : (ar ? 'بطاقة سريعة' : 'Quick card');
         const fullDetail = info ? String(info.fullDetail || info.detail || '') : '';
         const quickDetail = info && !plan && !why.length ? String(info.detail || '').slice(0, 200) : '';
+        // Place the card on the opposite half of the chart from the tapped
+        // point, so it never covers that point: repeat tap toggles it closed.
+        const anchorY = Number(inspector?.anchor?.y ?? 0);
+        const boxH = boxRef.current?.clientHeight || 0;
+        const cardAtTop = boxH > 0 && anchorY > boxH * 0.5;
         return (
         <div
           dir={ar ? 'rtl' : 'ltr'}
           data-inspector="true"
           data-inspector-mode={isLong ? 'long' : 'quick'}
           data-inspector-kind={info ? (plan ? 'targets' : (zoneKind || 'candle')) : 'line'}
-          className="chart-setup-card absolute inset-x-2 bottom-2 z-30 max-h-[44%] overflow-y-auto rounded-xl border border-gold/50 bg-[rgba(11,15,26,.9)] p-3 text-[10px] shadow-2xl backdrop-blur-md"
+          className={`chart-setup-card absolute inset-x-2 z-30 max-h-[44%] overflow-y-auto rounded-xl border border-gold/50 bg-[rgba(11,15,26,.9)] p-3 text-[10px] shadow-2xl backdrop-blur-md ${cardAtTop ? 'top-2' : 'bottom-2'}`}
         >
           <div className="mb-1.5 flex items-center justify-between gap-2">
             <span className="font-bold text-gold">{title}</span>

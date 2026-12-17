@@ -335,7 +335,7 @@ export function buildShortContextNote(ctx: ShortChartContext): string {
   const lines: string[] = [];
   const parts: string[] = [`الأصل=${String(ctx.symbol || '').toUpperCase()}`, `الفريم=${ctx.frame}`];
   if (ctx.price && ctx.price > 0) parts.push(`السعر الحالي=${fmtNum(ctx.price)}`);
-  if (ctx.schools?.length) parts.push(`المدارس المفعّلة=${ctx.schools.slice(0, 4).join('،')}`);
+  if (ctx.schools?.length) parts.push(`المدارس (الكل)=${ctx.schools.slice(0, 8).join('،')}`);
   if (ctx.setups != null) parts.push(`عدد الإعدادات=${ctx.setups}`);
   if (ctx.harmonics != null) parts.push(`أنماط هارمونيك=${ctx.harmonics}`);
   if (ctx.elliott != null) parts.push(`تسلسلات إليوت=${ctx.elliott}`);

@@ -507,7 +507,7 @@ const ok = !errors.length &&
   // Owner bundle: stages section gone, no sniper UI, icon-only targets,
   // quick strip [ai, indicators, fullscreen], logo-center deck + merged top.
   result.aiStageSummary === 0 && result.sniperToolbar === 0 && !result.targetsToggleText.includes('أهداف') && !result.targetsToggleText.includes('مخفية') &&
-  result.quickToolIds.join(',') === 'indicators,fullscreen' && result.aiChip === 1 &&
+  result.quickToolIds.join(',') === 'indicators,undo,fullscreen' && result.aiChip === 1 &&
   result.aiChipAfterVol === 1 &&
   result.deckCenterLogo === 1 && result.deckMergedBtn === 1 && result.drawingToggle === 1;
 if (!ok) process.exit(1);

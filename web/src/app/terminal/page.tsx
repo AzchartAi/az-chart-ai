@@ -18,7 +18,7 @@ import GannamoChart, { type AiChartUpdate } from '@/components/GannamoChart';
 import GannSettingsDrawer, { type GannSection } from '@/components/GannSettingsDrawer';
 import IndicatorsDrawer from '@/components/IndicatorsDrawer';
 import SchoolAtomPanel, { type AtomRow } from '@/components/SchoolAtomPanel';
-import { DRAWING_TOOLS, type DrawingToolId } from '@/components/DrawingToolsPanel';
+import { DRAWING_TOOLS, DRAWING_TOOL_COLORS, type DrawingToolId } from '@/components/DrawingToolsPanel';
 import FingerprintLogo from '@/components/FingerprintLogo';
 import GplDrawer from '@/components/GplDrawer';
 import InstitutionalSettingsDrawer, { DEFAULT_INSTITUTIONAL, migrateInstitutionalConfig, type InstitutionalConfig } from '@/components/InstitutionalSettingsDrawer';
@@ -1590,7 +1590,7 @@ export default function Page() {
   };
 
   return (
-    <div className={`obsidian-terminal terminal-locked four-d-shell min-h-screen bg-ink pb-24 md:pb-20${dockTab === 'none' ? ' sheet-closed' : ''}`} data-islamic-mode={islamicMode ? 'true' : 'false'} data-pro-mode={proMode ? 'true' : 'false'} data-chart-mode={juliusVip ? 'juliusVip' : proMode ? 'pro' : 'simple'}>
+    <div className={`obsidian-terminal terminal-locked four-d-shell min-h-screen bg-ink pb-24 md:pb-20${dockTab === 'none' ? ' sheet-closed' : ''}`} data-islamic-mode={islamicMode ? 'true' : 'false'} data-pro-mode={proMode ? 'true' : 'false'} data-chart-mode={juliusVip ? 'juliusVip' : proMode ? 'pro' : 'simple'} data-ai-setups-all={liveAnalyzerSetups.length}>
       <SplitScreen
         className="four-d-terminal-split"
         top={(
@@ -1688,6 +1688,7 @@ export default function Page() {
               <div className="no-scrollbar flex items-center justify-end gap-1.5 px-1 pb-1.5" data-quick-tools="true" dir="ltr">
                 {([
                   ['indicators', '∿', lang === 'en' ? 'Indicators' : 'مؤشرات', Boolean(gannCfg.showMacd || gannCfg.showRsi || Object.values(indPrefs).some(Boolean)), () => setIndLibOpen(true)],
+                  ['undo', '↩', lang === 'en' ? 'Undo' : 'تراجع', false, () => setDrawingUndoToken((v) => v + 1)],
                   ['fullscreen', '⛶', lang === 'en' ? 'Full' : 'ملء', false, () => fullScreen()],
                 ] as const).map(([id, glyph, label, pressed, onClick]) => (
                   <button
@@ -1742,7 +1743,7 @@ export default function Page() {
                     fitRequest={fitRequest}
                     laserToken={laserToken}
                     simpleMode={!proMode} declutter={!selectedSchools.includes('volume') && !selectedSchools.includes('smc')} showDivergence={showDivergence} showCvd={showCvd} showFootprint={showFootprint} indLayers={indLayers}
-                    disableAstro={juliusVip}
+                    disableAstro={juliusVip} astroActive={selectedSchools.includes('gann') || selectedSchools.includes('omni')}
                     onManualPivot={handleManualPivot} onStatus={setStatus} onPrice={setLastPrice} onChartBars={handleChartBars}
                     drawingTool={drawingTool} drawingMagnet={drawingMagnet} onCancelDrawing={() => cancelDrawingTool()}
                     drawingsHiddenToken={drawingsHiddenToken} drawingsClearToken={drawingsClearToken} drawingUndoToken={drawingUndoToken}
@@ -1805,7 +1806,7 @@ export default function Page() {
                             }}
                             className={`flex h-10 w-10 shrink-0 flex-col items-center justify-center rounded-lg border drawing-tool-3d text-[9px] font-bold leading-none ${on ? 'border-gold bg-gold/20 text-gold' : 'border-line bg-transparent text-slate-200 hover:border-gold/60'}`}
                           >
-                            <span translate="no" className="flex items-center justify-center leading-none">{tool.icon}</span>
+                            <span translate="no" style={{ color: DRAWING_TOOL_COLORS[tool.id] }} className="flex items-center justify-center leading-none">{tool.icon}</span>
                           </button>
                         );
                       })}
@@ -1831,16 +1832,6 @@ export default function Page() {
                         className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border drawing-tool-3d text-[15px] ${drawingsHiddenAll ? 'border-gold bg-gold/20 text-gold' : 'border-line bg-transparent text-slate-200 hover:border-gold/60'}`}
                       >
                         <span aria-hidden="true">{drawingsHiddenAll ? '🙈' : '👁'}</span>
-                      </button>
-                      <button
-                        type="button"
-                        data-drawing-undo="true"
-                        aria-label={lang === 'en' ? 'Undo last drawing' : 'تراجع عن آخر رسمة'}
-                        title={lang === 'en' ? 'Undo last drawing' : 'تراجع'}
-                        onClick={() => setDrawingUndoToken((v) => v + 1)}
-                        className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border drawing-tool-3d text-[16px] font-bold border-line bg-transparent text-amber-200 hover:border-gold/60"
-                      >
-                        <span aria-hidden="true">↩</span>
                       </button>
                                             <button
                         type="button"

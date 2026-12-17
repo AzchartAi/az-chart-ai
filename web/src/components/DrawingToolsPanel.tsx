@@ -173,6 +173,13 @@ export const DRAWING_TOOLS: DrawingToolDef[] = [
   { id: 'position', icon: <PositionIcon />, labelAr: 'صفقة شراء/بيع', labelEn: 'Position (Buy/Sell)' },
 ];
 
+export const DRAWING_TOOL_COLORS: Partial<Record<DrawingToolId, string>> = {
+  trendline: '#F5C042', ray: '#38BDF8', vline: '#E2E8F0', hline: '#E2E8F0',
+  'fib-retrace': '#A78BFA', 'fib-extension': '#C084FC',
+  'gann-fan': '#FBBF24', 'gann-sq9': '#60A5FA',
+  harmonic: '#F472B6', elliott: '#2DD4BF', brush: '#FB923C', position: '#FDE68A',
+};
+
 interface Props {
   open: boolean;
   onClose: () => void;
@@ -205,7 +212,7 @@ export default function DrawingToolsPanel(p: Props) {
               onClick={(event) => { event.stopPropagation(); p.onPick(tool.id); }}
               className={`flex min-h-14 flex-col items-center justify-center gap-1 rounded-xl border px-1 py-2 text-[9px] font-bold leading-tight ${on ? 'border-gold bg-gold/15 text-gold' : 'border-line bg-[rgba(11,15,26,.5)] text-slate-200 hover:border-gold/60'}`}
             >
-              <span translate="no" className="flex items-center justify-center leading-none">{tool.icon}</span>
+              <span translate="no" style={{ color: DRAWING_TOOL_COLORS[tool.id] }} className="flex items-center justify-center leading-none">{tool.icon}</span>
               <span>{ar ? tool.labelAr : tool.labelEn}</span>
             </button>
           );

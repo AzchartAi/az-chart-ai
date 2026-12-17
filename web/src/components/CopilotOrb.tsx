@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { runAutoScan } from '@/lib/autoScan';
+import { SCHOOLS } from '@/lib/schools';
 import { loadMarketContext } from '@/lib/marketContext';
 import { useAuth } from '@/lib/auth';
 import { askProviders, buildShortContextNote, loadByokKeys, localDeterministicAnswer, platformHelpAnswer, sanitizeLevel, saveByokKeys, type ChatLevelContext, type ChatVisiblePattern, type ProviderId, type ShortChartContext } from '@/lib/aiProviders';
@@ -432,16 +433,16 @@ export default function CopilotOrb() {
     const nearest = [...domPatterns].sort((a: any, b: any) => (ref > 0
       ? Math.abs((Number(a?.przMid) || 0) - ref) - Math.abs((Number(b?.przMid) || 0) - ref)
       : (Number(b?.score) || 0) - (Number(a?.score) || 0)))[0];
-    const schoolsRaw = String(document.querySelector('[data-school-selector]')?.getAttribute('data-schools-active') || '');
     const setups = num(pick('data-ai-setups'));
+    const setupsAll = num(String(document.querySelector('[data-ai-setups-all]')?.getAttribute('data-ai-setups-all') || ''));
     const harmonicsCount = num(pick('data-harmonic-patterns'));
     const elliott = num(pick('data-elliott-sequences'));
     return {
       symbol,
       frame,
       price: topPrice || liveMatch?.entry || undefined,
-      schools: schoolsRaw.split(',').map((s) => s.trim()).filter(Boolean).slice(0, 5),
-      setups: setups || undefined,
+      schools: SCHOOLS.map((s) => s.short),
+      setups: Math.max(setups, setupsAll) || undefined,
       harmonics: harmonicsCount || undefined,
       elliott: elliott || undefined,
       live: liveMatch ? {
@@ -596,7 +597,7 @@ export default function CopilotOrb() {
       answer = helpFallback || localDeterministicAnswer(question, safeResult, matchedSignal?.symbol || symbol, answerFrame, {
         patterns: patternsForAnswer,
         livePrice: chartPriceNow > 0 ? chartPriceNow : undefined,
-        activeSchools: String(document.querySelector('[data-school-selector]')?.getAttribute('data-schools-active') || ''),
+        activeSchools: SCHOOLS.map((s) => s.id).join(','),
         statsByName: await loadPatternStats(),
         level: activeLevel,
       });
