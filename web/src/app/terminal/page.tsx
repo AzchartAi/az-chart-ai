@@ -47,6 +47,7 @@ import { DEFAULT_SMC, type SmcConfig } from '@/lib/smc';
 import { recordInspection, recordReplaySession, recordSchoolActivation, type SchoolKey } from '@/lib/analytics';
 import { auditSchool, auditSchools, auditSubSchools, type SchoolPlan, type SchoolSetup, type SubSchoolStat } from '@/lib/schoolEngine';
 import { isolationFlow, isolationInstitutional, isolationLayers, unionFlow, unionInstitutional, unionLayers, toAnalyticsKey, type SchoolId } from '@/lib/schools';
+import { INDICATOR_DEFS, DEFAULT_IND_PREFS, type IndicatorPrefs } from '@/lib/indicators';
 
 type Tab = 'chart' | 'strategies' | 'watchlists' | 'analysis';
 type Lang = 'ar' | 'en';
@@ -190,19 +191,26 @@ export default function Page() {
   const [showDivergence, setShowDivergence] = useState(false);
   const [showCvd, setShowCvd] = useState(false);
   const [showFootprint, setShowFootprint] = useState(false);
-  // Saved layouts (owner: Restore-my-charts equivalent — named view snapshots).
-  const [savedLayouts, setSavedLayouts] = useState<Array<{ id: string; name: string; symbol: string; frame: string; schools: SchoolId[]; gannCfg: unknown }>>(() => {
+  // Indicators library prefs + favorites (persisted; owner library window).
+  const [indPrefs, setIndPrefs] = useState<IndicatorPrefs>(() => {
+    try {
+      if (typeof window === 'undefined') return DEFAULT_IND_PREFS;
+      const parsed = JSON.parse(window.localStorage.getItem('az-indicators-v1') || '{}');
+      return { ...DEFAULT_IND_PREFS, ...(parsed && typeof parsed === 'object' ? parsed : {}) };
+    } catch { return DEFAULT_IND_PREFS; }
+  });
+  useEffect(() => { try { window.localStorage.setItem('az-indicators-v1', JSON.stringify(indPrefs)); } catch { /* optional */ } }, [indPrefs]);
+  const [indFavs, setIndFavs] = useState<string[]>(() => {
     try {
       if (typeof window === 'undefined') return [];
-      const parsed = JSON.parse(window.localStorage.getItem('az-layouts-v1') || '[]');
+      const parsed = JSON.parse(window.localStorage.getItem('az-ind-favs-v1') || '[]');
       return Array.isArray(parsed) ? parsed : [];
     } catch { return []; }
   });
-  const [layoutsOpen, setLayoutsOpen] = useState(false);
-  const [layoutName, setLayoutName] = useState('');
-  useEffect(() => {
-    try { window.localStorage.setItem('az-layouts-v1', JSON.stringify(savedLayouts)); } catch { /* optional */ }
-  }, [savedLayouts]);
+  useEffect(() => { try { window.localStorage.setItem('az-ind-favs-v1', JSON.stringify(indFavs)); } catch { /* optional */ } }, [indFavs]);
+  const [indLibOpen, setIndLibOpen] = useState(false);
+  const [indQuery, setIndQuery] = useState('');
+  const indLayers = useMemo(() => ({ ...indPrefs }), [indPrefs]);
   const schoolActive = selectedSchools.length > 0;
   const activeSchool: SchoolId = selectedSchools[0] ?? 'omni';
   const [manualPivot, setManualPivot] = useState<ManualPivot | null>(null);
@@ -580,18 +588,38 @@ export default function Page() {
     [autoScan, market, institutional, anchoredMarket],
   );
 
-  /** Full-history audit for every selected school; multi-select fuses into one consensus. */
+  /** Full-history audit for every selected school; multi-select fuses into one consensus.
+   * Debounced + cached: chartBars streams during backfill; recomputing the
+   * whole audit per batch made frame/symbol switches feel frozen (owner). */
+  const [deferredChartBars, setDeferredChartBars] = useState(chartBars);
+  useEffect(() => {
+    const id = window.setTimeout(() => setDeferredChartBars(chartBars), 800);
+    return () => window.clearTimeout(id);
+  }, [chartBars]);
+  const schoolAuditCacheRef = useRef(new Map<string, ReturnType<typeof auditSchools>>());
   const schoolAudit = useMemo(
-    () => (selectedSchools.length
-      ? auditSchools(selectedSchools, market, effectiveAutoScan, symbol, frame, chartBars)
-      : {
-        result: null,
-        plans: [] as SchoolPlan[],
-        qualified: false,
-        combined: null,
-        members: [] as SchoolPlan[],
-      }),
-    [selectedSchools, market, effectiveAutoScan, symbol, frame, chartBars],
+    () => {
+      if (!selectedSchools.length) {
+        return {
+          result: null,
+          plans: [] as SchoolPlan[],
+          qualified: false,
+          combined: null,
+          members: [] as SchoolPlan[],
+        };
+      }
+      const cacheKey = `${symbol}:${frame}:${selectedSchools.join(',')}:${Math.floor(deferredChartBars.length / 500)}`;
+      const cached = schoolAuditCacheRef.current.get(cacheKey);
+      if (cached) return cached;
+      const audited = auditSchools(selectedSchools, market, effectiveAutoScan, symbol, frame, deferredChartBars);
+      schoolAuditCacheRef.current.set(cacheKey, audited);
+      if (schoolAuditCacheRef.current.size > 24) {
+        const first = schoolAuditCacheRef.current.keys().next().value;
+        if (first) schoolAuditCacheRef.current.delete(first);
+      }
+      return audited;
+    },
+    [selectedSchools, market, effectiveAutoScan, symbol, frame, deferredChartBars],
   );
   const chartPlan: SchoolPlan | null = schoolAudit.combined ?? schoolAudit.members[0] ?? null;
   const schoolPlan: SchoolPlan | null = chartPlan;
@@ -1658,7 +1686,7 @@ export default function Page() {
                   the schools row (owner layout request). */}
               <div className="no-scrollbar flex items-center justify-end gap-1.5 px-1 pb-1.5" data-quick-tools="true" dir="ltr">
                 {([
-                  ['indicators', '∿', lang === 'en' ? 'Indicators' : 'مؤشرات', Boolean(gannCfg.showMacd || gannCfg.showRsi), () => toggleControl('indicators')],
+                  ['indicators', '∿', lang === 'en' ? 'Indicators' : 'مؤشرات', Boolean(gannCfg.showMacd || gannCfg.showRsi || Object.values(indPrefs).some(Boolean)), () => setIndLibOpen(true)],
                   ['fullscreen', '⛶', lang === 'en' ? 'Full' : 'ملء', false, () => fullScreen()],
                 ] as const).map(([id, glyph, label, pressed, onClick]) => (
                   <button
@@ -1673,17 +1701,6 @@ export default function Page() {
                     <span className="whitespace-nowrap">{label}</span>
                   </button>
                 ))}
-                <button
-                  type="button"
-                  data-quick-tool="layouts"
-                  data-layouts-open="true"
-                  aria-pressed={layoutsOpen}
-                  onClick={() => setLayoutsOpen((v) => !v)}
-                  className={`flex h-8 items-center justify-center gap-1 rounded-lg border px-2 text-[10px] font-bold leading-none ${layoutsOpen ? 'border-gold bg-gold/15 text-gold' : 'border-line bg-panel text-slate-300'}`}
-                >
-                  <span translate="no" className="text-[12px] leading-none">🗂</span>
-                  <span className="whitespace-nowrap">{lang === 'en' ? 'Layouts' : 'تخطيطاتي'}</span>
-                </button>
               </div>
               </div>
               <aside className="hidden" data-sidebar="left">
@@ -1723,10 +1740,10 @@ export default function Page() {
                     target={chartTarget}
                     fitRequest={fitRequest}
                     laserToken={laserToken}
-                    simpleMode={!proMode} declutter={!selectedSchools.includes('volume') && !selectedSchools.includes('smc')} showDivergence={showDivergence} showCvd={showCvd} showFootprint={showFootprint}
+                    simpleMode={!proMode} declutter={!selectedSchools.includes('volume') && !selectedSchools.includes('smc')} showDivergence={showDivergence} showCvd={showCvd} showFootprint={showFootprint} indLayers={indLayers}
                     disableAstro={juliusVip}
                     onManualPivot={handleManualPivot} onStatus={setStatus} onPrice={setLastPrice} onChartBars={handleChartBars}
-                    drawingTool={drawingTool} drawingMagnet={drawingMagnet}
+                    drawingTool={drawingTool} drawingMagnet={drawingMagnet} onCancelDrawing={() => cancelDrawingTool()}
                     drawingsHiddenToken={drawingsHiddenToken} drawingsClearToken={drawingsClearToken}
                     drawingStyle={drawingStyle} drawingErase={drawingErase} drawingsHidden={drawingsHiddenAll}
                     drawingCancelToken={drawingCancelToken} drawingRestyleToken={drawingRestyleToken}
@@ -1749,7 +1766,7 @@ export default function Page() {
                     aria-label={lang === 'en' ? 'Drawing tools' : 'أدوات الرسم'}
                     title={lang === 'en' ? 'Drawing tools' : 'أدوات الرسم'}
                     onClick={() => setDrawingPanelOpen((v) => !v)}
-                    className={`absolute right-[76px] -top-1.5 z-30 flex h-8 w-8 items-center justify-center rounded-lg border text-[14px] shadow-lg backdrop-blur ${drawingPanelOpen || drawingTool ? 'border-gold bg-gold/20 text-gold' : 'border-line bg-[rgba(11,15,26,.65)] text-slate-200 hover:border-gold'}`}
+                    className={`absolute right-[84px] -top-1.5 z-30 flex h-8 w-8 items-center justify-center rounded-lg border text-[14px] shadow-lg backdrop-blur ${drawingPanelOpen || drawingTool ? 'border-gold bg-gold/20 text-gold' : 'border-line bg-[rgba(11,15,26,.65)] text-slate-200 hover:border-gold'}`}
                   >
                     <span aria-hidden="true">✏️</span>
                   </button>
@@ -1759,7 +1776,7 @@ export default function Page() {
                       data-drawing-column="true"
                       role="dialog"
                       aria-label={lang === 'en' ? 'Chart drawings' : 'رسومات الشارت'}
-                      className="absolute right-[76px] top-11 z-30 flex max-h-[calc(100%-56px)] w-[52px] flex-col items-center gap-1 overflow-y-auto rounded-xl border border-gold/40 bg-[rgba(11,15,26,.78)] p-1.5 shadow-2xl backdrop-blur"
+                      className="absolute right-[84px] top-11 z-30 flex max-h-[calc(100%-56px)] w-[52px] flex-col items-center gap-1 overflow-y-auto rounded-xl border border-gold/40 bg-[rgba(11,15,26,.78)] p-1.5 shadow-2xl backdrop-blur"
                     >
                       {DRAWING_TOOLS.map((tool) => {
                         const on = drawingTool === tool.id;
@@ -1785,7 +1802,7 @@ export default function Page() {
                               if (longPressFiredRef.current) { longPressFiredRef.current = false; return; }
                               pickDrawingTool(tool.id);
                             }}
-                            className={`flex h-10 w-10 shrink-0 flex-col items-center justify-center rounded-lg border text-[9px] font-bold leading-none ${on ? 'border-gold bg-gold/20 text-gold' : 'border-line bg-transparent text-slate-200 hover:border-gold/60'}`}
+                            className={`flex h-10 w-10 shrink-0 flex-col items-center justify-center rounded-lg border drawing-tool-3d text-[9px] font-bold leading-none ${on ? 'border-gold bg-gold/20 text-gold' : 'border-line bg-transparent text-slate-200 hover:border-gold/60'}`}
                           >
                             <span translate="no" className="flex items-center justify-center leading-none">{tool.icon}</span>
                           </button>
@@ -1799,7 +1816,7 @@ export default function Page() {
                         aria-label={lang === 'en' ? 'Magnet' : 'المغناطيس'}
                         title={lang === 'en' ? 'Magnet' : 'المغناطيس'}
                         onClick={() => setDrawingMagnet((v) => !v)}
-                        className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border text-[15px] ${drawingMagnet ? 'border-gold bg-gold/20 text-gold' : 'border-line bg-transparent text-slate-200 hover:border-gold/60'}`}
+                        className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border drawing-tool-3d text-[15px] ${drawingMagnet ? 'border-gold bg-gold/20 text-gold' : 'border-line bg-transparent text-slate-200 hover:border-gold/60'}`}
                       >
                         <span aria-hidden="true">🧲</span>
                       </button>
@@ -1810,22 +1827,11 @@ export default function Page() {
                         aria-label={lang === 'en' ? 'Hide or show all drawings' : 'إخفاء أو إظهار كل الرسومات'}
                         title={lang === 'en' ? 'Hide/show all' : 'إخفاء/إظهار الكل'}
                         onClick={() => setDrawingsHiddenAll((v) => !v)}
-                        className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border text-[15px] ${drawingsHiddenAll ? 'border-gold bg-gold/20 text-gold' : 'border-line bg-transparent text-slate-200 hover:border-gold/60'}`}
+                        className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border drawing-tool-3d text-[15px] ${drawingsHiddenAll ? 'border-gold bg-gold/20 text-gold' : 'border-line bg-transparent text-slate-200 hover:border-gold/60'}`}
                       >
                         <span aria-hidden="true">{drawingsHiddenAll ? '🙈' : '👁'}</span>
                       </button>
-                      <button
-                        type="button"
-                        data-drawing-erase="true"
-                        aria-pressed={drawingErase}
-                        aria-label={lang === 'en' ? 'Erase one drawing' : 'مسح رسمة واحدة'}
-                        title={lang === 'en' ? 'Erase one' : 'مسح واحدة'}
-                        onClick={() => { setDrawingErase((v) => !v); setDrawingTool(null); setColorTool(null); }}
-                        className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border text-[15px] ${drawingErase ? 'border-rose-400 bg-rose-500/20 text-rose-300' : 'border-line bg-transparent text-slate-200 hover:border-rose-300/60'}`}
-                      >
-                        <span aria-hidden="true">🗑</span>
-                      </button>
-                      <button
+                                            <button
                         type="button"
                         data-drawing-clear-all="true"
                         aria-pressed={confirmClearDrawings}
@@ -1843,7 +1849,7 @@ export default function Page() {
                           setSelectedDrawingTool(null);
                           setStatus(lang === 'en' ? 'All drawings cleared' : 'تم مسح كل الرسومات');
                         }}
-                        className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border text-[15px] font-bold ${confirmClearDrawings ? 'border-rose-400 bg-rose-500/30 text-rose-200' : 'border-line bg-transparent text-rose-300 hover:border-rose-400/60'}`}
+                        className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border drawing-tool-3d text-[15px] font-bold ${confirmClearDrawings ? 'border-rose-400 bg-rose-500/30 text-rose-200' : 'border-line bg-transparent text-rose-300 hover:border-rose-400/60'}`}
                       >
                         <span aria-hidden="true">{confirmClearDrawings ? '؟' : '✕'}</span>
                       </button>
@@ -1855,7 +1861,7 @@ export default function Page() {
                       data-drawing-color-tool={colorTool}
                       role="dialog"
                       aria-label={lang === 'en' ? 'Tool color' : 'لون الأداة'}
-                      className="absolute right-[136px] top-11 z-30 w-44 rounded-xl border border-gold/40 bg-[rgba(11,15,26,.92)] p-2 shadow-2xl backdrop-blur"
+                      className="absolute right-[144px] top-11 z-30 w-44 rounded-xl border border-gold/40 bg-[rgba(11,15,26,.92)] p-2 shadow-2xl backdrop-blur"
                     >
                       <div className="mb-1 flex items-center justify-between">
                         <span className="text-[10px] font-bold text-gold">{lang === 'en' ? 'Line color' : 'لون الخط'}</span>
@@ -2128,70 +2134,93 @@ export default function Page() {
         )}
      />
 
-      {layoutsOpen && (
+      {indLibOpen && (
         <div
-          className="fixed inset-x-2 bottom-[calc(var(--bottom-dock-height,148px)+8px)] z-[66] md:left-auto md:right-4 md:w-[360px]"
-          data-layouts-modal="true"
+          className="fixed inset-x-2 bottom-[calc(var(--bottom-dock-height,148px)+8px)] z-[66] md:left-auto md:right-4 md:w-[380px]"
+          data-indicators-library="true"
         >
-          <div className="rounded-2xl border border-gold/40 bg-[rgba(11,15,26,.94)] p-3 shadow-2xl backdrop-blur">
+          <div className="rounded-2xl border border-gold/40 bg-[rgba(11,15,26,.96)] p-3 shadow-2xl backdrop-blur">
             <div className="mb-2 flex items-center justify-between">
-              <span className="text-[11px] font-black text-gold">{lang === 'en' ? 'My layouts' : 'تخطيطاتي المحفوظة'}</span>
-              <button type="button" data-layouts-close="true" aria-label={lang === 'en' ? 'Close' : 'إغلاق'} onClick={() => setLayoutsOpen(false)} className="flex h-7 w-7 items-center justify-center rounded-lg border border-line text-slate-300">✕</button>
+              <span className="text-[12px] font-black text-gold">{lang === 'en' ? 'Indicators' : 'المؤشرات'}</span>
+              <button type="button" data-ind-lib-close="true" aria-label={lang === 'en' ? 'Close' : 'إغلاق'} onClick={() => setIndLibOpen(false)} className="flex h-7 w-7 items-center justify-center rounded-lg border border-line text-slate-300">✕</button>
             </div>
-            {savedLayouts.length ? (
-              <div className="max-h-[38dvh] space-y-1 overflow-y-auto">
-                {savedLayouts.map((v) => (
-                  <div key={v.id} className="flex items-center gap-1.5 rounded-lg border border-line bg-ink/50 px-2 py-1.5">
-                    <button
-                      type="button"
-                      data-layout-apply={v.id}
-                      onClick={() => {
-                        setSymbol(v.symbol); setFrame(v.frame);
-                        setSelectedSchools(v.schools?.length ? v.schools : ['omni']);
-                        setGannCfg(migrateGannConfig(v.gannCfg));
-                        setLayoutsOpen(false);
-                      }}
-                      className="min-w-0 flex-1 text-right"
-                    >
-                      <span className="block truncate text-[11px] font-bold text-slate-100">{v.name}</span>
-                      <span className="block text-[9px] text-slate-500" translate="no">{v.symbol.toUpperCase()} · {v.frame} · {(v.schools || []).join(', ')}</span>
-                    </button>
-                    <button
-                      type="button"
-                      data-layout-delete={v.id}
-                      aria-label={lang === 'en' ? 'Delete layout' : 'حذف التخطيط'}
-                      onClick={() => setSavedLayouts((prev) => prev.filter((x) => x.id !== v.id))}
-                      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-line text-[11px] text-rose-300"
-                    >
-                      🗑
-                    </button>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <p className="py-2 text-[10px] text-slate-500">{lang === 'en' ? 'No saved layouts yet — save the current view below.' : 'لا توجد تخطيطات محفوظة بعد — احفظ العرض الحالي بالأسفل.'}</p>
-            )}
-            <div className="mt-2 flex items-center gap-1.5">
-              <input
-                type="text"
-                value={layoutName}
-                onChange={(e) => setLayoutName(e.target.value)}
-                placeholder={lang === 'en' ? 'Layout name…' : 'اسم التخطيط…'}
-                data-layout-name="true"
-                className="min-h-9 min-w-0 flex-1 rounded-lg border border-line bg-ink/60 px-2 text-[11px] text-slate-100"
-              />
-              <button
-                type="button"
-                data-layout-save="true"
-                onClick={() => {
-                  const name = layoutName.trim() || `${symbol.toUpperCase()} · ${frame}`;
-                  setSavedLayouts((prev) => [{ id: `layout-${Date.now()}`, name, symbol, frame, schools: [...selectedSchools], gannCfg }, ...prev].slice(0, 12));
-                  setLayoutName('');
-                }}
-                className="min-h-9 shrink-0 rounded-lg border border-gold/60 bg-gold/15 px-2.5 text-[10px] font-bold text-gold"
-              >
-                {lang === 'en' ? 'Save current' : 'حفظ الحالي'}
-              </button>
+            <input
+              type="text"
+              value={indQuery}
+              onChange={(e) => setIndQuery(e.target.value)}
+              placeholder={lang === 'en' ? 'Search indicators…' : 'ابحث عن مؤشر…'}
+              data-ind-search="true"
+              className="mb-2 min-h-9 w-full rounded-lg border border-line bg-ink/60 px-2 text-[11px] text-slate-100"
+            />
+            <div className="max-h-[46dvh] overflow-y-auto">
+              {(() => {
+                const q = indQuery.trim().toLowerCase();
+                const matchDef = (d: (typeof INDICATOR_DEFS)[number]) => !q || d.nameAr.toLowerCase().includes(q) || d.nameEn.toLowerCase().includes(q) || d.id.toLowerCase().includes(q);
+                const favs = INDICATOR_DEFS.filter((d) => indFavs.includes(d.id) && matchDef(d));
+                const rest = INDICATOR_DEFS.filter((d) => !indFavs.includes(d.id) && matchDef(d));
+                const renderRow = (d: (typeof INDICATOR_DEFS)[number]) => {
+                  const on = d.id === 'macd' ? gannCfg.showMacd
+                    : d.id === 'rsi' ? gannCfg.showRsi
+                    : d.supported ? !!(indPrefs as unknown as Record<string, boolean>)[d.id]
+                    : false;
+                  const toggleInd = () => {
+                    if (!d.supported) return;
+                    if (d.id === 'macd') setGannCfg((c) => ({ ...c, showMacd: !c.showMacd }));
+                    else if (d.id === 'rsi') setGannCfg((c) => ({ ...c, showRsi: !c.showRsi }));
+                    else setIndPrefs((p) => ({ ...p, [d.id]: !(p as unknown as Record<string, boolean>)[d.id] } as IndicatorPrefs));
+                  };
+                  return (
+                    <div key={d.id} data-ind-row={d.id} className="flex items-center gap-1.5 rounded-lg px-1.5 py-1 hover:bg-white/5">
+                      <button
+                        type="button"
+                        data-ind-fav={d.id}
+                        aria-pressed={indFavs.includes(d.id)}
+                        aria-label={lang === 'en' ? 'Favorite' : 'مفضلة'}
+                        onClick={() => setIndFavs((prev) => (prev.includes(d.id) ? prev.filter((x) => x !== d.id) : [d.id, ...prev]))}
+                        className={`flex h-7 w-7 shrink-0 items-center justify-center text-[13px] ${indFavs.includes(d.id) ? 'text-amber-300' : 'text-slate-600'}`}
+                      >
+                        ★
+                      </button>
+                      <span className={`min-w-0 flex-1 truncate text-[11px] font-bold ${d.supported ? 'text-slate-100' : 'text-slate-500'}`}>
+                        {lang === 'en' ? d.nameEn : d.nameAr}
+                        {!d.supported && <span className="ml-1 text-[8px] text-slate-500">{lang === 'en' ? 'Soon' : 'قريبًا'}</span>}
+                      </span>
+                      {d.hasSettings && (
+                        <button
+                          type="button"
+                          data-ind-gear={d.id}
+                          aria-label={`${lang === 'en' ? d.nameEn : d.nameAr} ⚙`}
+                          onClick={() => { setIndLibOpen(false); openSettingsFor('indicators'); }}
+                          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-line text-[11px] text-slate-300"
+                        >
+                          ⚙
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={on}
+                        data-ind-toggle={d.id}
+                        disabled={!d.supported}
+                        aria-label={lang === 'en' ? d.nameEn : d.nameAr}
+                        onClick={toggleInd}
+                        className={`relative h-6 w-11 shrink-0 rounded-full border transition ${on ? 'border-emerald-300 bg-emerald-500/70' : 'border-line bg-slate-700/70'} ${d.supported ? '' : 'opacity-40'}`}
+                      >
+                        <span className={`absolute top-1/2 h-4 w-4 -translate-y-1/2 rounded-full bg-white transition-all ${on ? 'end-1' : 'start-1'}`} />
+                      </button>
+                    </div>
+                  );
+                };
+                return (
+                  <>
+                    {favs.length > 0 && <div className="mb-1 mt-1 text-[9px] font-bold text-amber-300">★ {lang === 'en' ? 'Favorites' : 'المفضلة'}</div>}
+                    {favs.map(renderRow)}
+                    {rest.length > 0 && favs.length > 0 && <div className="mb-1 mt-2 text-[9px] font-bold text-slate-400">{lang === 'en' ? 'All indicators' : 'كل المؤشرات'}</div>}
+                    {rest.map(renderRow)}
+                    {!favs.length && !rest.length && <p className="py-2 text-[10px] text-slate-500">{lang === 'en' ? 'No matches.' : 'لا نتائج مطابقة.'}</p>}
+                  </>
+                );
+              })()}
             </div>
           </div>
         </div>

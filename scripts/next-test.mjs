@@ -379,6 +379,8 @@ await page.waitForTimeout(600);
 await page.locator('[data-zoom="all"]').click().catch(() => {});
 await page.waitForTimeout(1800);
 await page.locator('[data-quick-tools] [data-quick-tool="indicators"]').click();
+await page.waitForSelector('[data-indicators-library="true"]');
+await page.locator('[data-ind-gear="macd"]').click();
 await page.waitForSelector('[role="dialog"] [data-group="macd"]');
 result.macdToggle = await page.locator('[role="dialog"] [data-group="macd"] button[aria-pressed]').count();
 for (let attempt = 0; attempt < 4; attempt++) {
@@ -505,7 +507,7 @@ const ok = !errors.length &&
   // Owner bundle: stages section gone, no sniper UI, icon-only targets,
   // quick strip [ai, indicators, fullscreen], logo-center deck + merged top.
   result.aiStageSummary === 0 && result.sniperToolbar === 0 && !result.targetsToggleText.includes('أهداف') && !result.targetsToggleText.includes('مخفية') &&
-  result.quickToolIds.join(',') === 'indicators,fullscreen,layouts' && result.aiChip === 1 &&
+  result.quickToolIds.join(',') === 'indicators,fullscreen' && result.aiChip === 1 &&
   result.aiChipAfterVol === 1 &&
   result.deckCenterLogo === 1 && result.deckMergedBtn === 1 && result.drawingToggle === 1;
 if (!ok) process.exit(1);

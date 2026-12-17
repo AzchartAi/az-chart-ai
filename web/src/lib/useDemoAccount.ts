@@ -202,7 +202,7 @@ export function useDemoAccount(livePrice: number, priceReady = true) {
       if (!changed) return prev;
       return { balance: prev.balance + realized, orders };
     });
-  }, [livePrice, priceReady]);
+  }, [livePrice, priceReady, account.orders.length]);
 
   const placeMarket = useCallback((side: 'buy' | 'sell', symbol: string) => {
     if (!priceReady) { flash('بانتظار تحميل السعر الحي أولاً…'); return; }

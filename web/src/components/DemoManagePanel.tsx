@@ -16,6 +16,8 @@ export default function DemoManagePanel({ demo, symbol, livePrice, lang, signal 
   const ar = lang === 'ar';
   const [tab, setTab] = useState<'open' | 'pending' | 'closed' | 'perf'>('open');
   const [amount, setAmount] = useState('10000');
+  const [pendingPrice, setPendingPrice] = useState('');
+  const [pendingSide, setPendingSide] = useState<'buy' | 'sell'>('buy');
   const { account, openOrders, pendingOrders, closedOrders, floating, equity, perf, lot, setLot, mult, setMult, sizeMode, setSizeMode, notice } = demo;
 
   const tabs = [
@@ -107,11 +109,65 @@ export default function DemoManagePanel({ demo, symbol, livePrice, lang, signal 
         )}
       </div>
       <div className="mt-2 flex flex-wrap items-center gap-1.5">
-        {signal && (
-          <button type="button" data-demo-pending="true" onClick={() => demo.placePending(symbol, signal)} className="min-h-9 flex-1 rounded-lg border border-gold/50 bg-gold/10 px-2 text-[10px] font-bold text-gold">
-            {ar ? 'أمر معلق من الإشارة' : 'Pending from signal'}
+        <button
+          type="button"
+          data-demo-pending="true"
+          disabled={!signal}
+          onClick={() => { if (signal) demo.placePending(symbol, signal); }}
+          className={`min-h-9 flex-1 rounded-lg border px-2 text-[10px] font-bold ${signal ? 'border-gold/50 bg-gold/10 text-gold' : 'border-line text-slate-600 opacity-60'}`}
+        >
+          {ar ? 'أمر معلق من الإشارة' : 'Pending from signal'}
+        </button>
+        {!signal && <span className="w-full text-[9px] text-slate-500">{ar ? 'لا إشارة حية حاليًا — استخدم السعر اليدوي بالأسفل' : 'No live signal right now — use the manual price below'}</span>}
+        <div className="flex w-full items-center gap-1.5" data-pending-custom-row="true">
+          <input
+            type="number"
+            step="any"
+            value={pendingPrice}
+            onChange={(e) => setPendingPrice(e.target.value)}
+            placeholder={ar ? 'السعر المطلوب' : 'Desired price'}
+            data-pending-price="true"
+            className="min-h-9 min-w-0 flex-1 rounded-lg border border-line bg-ink/60 px-2 text-[11px] text-slate-100"
+            translate="no"
+          />
+          <button
+            type="button"
+            data-pending-side="buy"
+            aria-pressed={pendingSide === 'buy'}
+            onClick={() => setPendingSide('buy')}
+            className={`min-h-9 shrink-0 rounded-lg border px-2 text-[10px] font-bold ${pendingSide === 'buy' ? 'border-emerald-400/60 bg-emerald-500/15 text-emerald-300' : 'border-line text-slate-400'}`}
+          >
+            {ar ? 'شراء' : 'Buy'}
           </button>
-        )}
+          <button
+            type="button"
+            data-pending-side="sell"
+            aria-pressed={pendingSide === 'sell'}
+            onClick={() => setPendingSide('sell')}
+            className={`min-h-9 shrink-0 rounded-lg border px-2 text-[10px] font-bold ${pendingSide === 'sell' ? 'border-rose-400/60 bg-rose-500/15 text-rose-300' : 'border-line text-slate-400'}`}
+          >
+            {ar ? 'بيع' : 'Sell'}
+          </button>
+          <button
+            type="button"
+            data-pending-custom="true"
+            onClick={() => {
+              const entry = Number(pendingPrice);
+              if (!(entry > 0)) return;
+              const risk = entry * 0.012;
+              const buy = pendingSide === 'buy';
+              demo.placePending(symbol, {
+                entry,
+                sl: buy ? entry - risk : entry + risk,
+                tp1: buy ? entry + risk * 2 : entry - risk * 2,
+                direction: buy ? 'long' : 'short',
+              });
+            }}
+            className="min-h-9 shrink-0 rounded-lg border border-gold/60 bg-gold/15 px-2.5 text-[10px] font-bold text-gold"
+          >
+            {ar ? 'علّق' : 'Place'}
+          </button>
+        </div>
       </div>
       <p className="mt-1 text-[9px] text-slate-500">{ar ? 'الشراء والبيع بنقرة واحدة من زري المربع السفلي.' : 'One-click Buy/Sell live in the bottom deck.'}</p>
 

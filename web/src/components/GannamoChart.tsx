@@ -78,6 +78,90 @@ const countdownText = (frame: string): string => {
   return `${pad(Math.floor(left / 3600))}:${pad(Math.floor((left % 3600) / 60))}:${pad(left % 60)}`;
 };
 
+const emaSeriesOf = (vals: number[], period: number): number[] => {
+  const k = 2 / (period + 1);
+  const out = new Array<number>(vals.length).fill(NaN);
+  let cur = NaN;
+  vals.forEach((v, i) => {
+    cur = Number.isFinite(cur) ? v * k + cur * (1 - k) : v;
+    out[i] = cur;
+  });
+  return out;
+};
+
+const stochRsiOf = (rsi: number[], rsiLen = 14, smooth = 3): number[] => {
+  const raw = new Array<number>(rsi.length).fill(NaN);
+  for (let i = rsiLen - 1; i < rsi.length; i++) {
+    let mn = Infinity; let mx = -Infinity;
+    for (let k = i - rsiLen + 1; k <= i; k++) {
+      const v = rsi[k];
+      if (Number.isFinite(v)) { mn = Math.min(mn, v); mx = Math.max(mx, v); }
+    }
+    raw[i] = mx > mn && Number.isFinite(rsi[i]) ? ((rsi[i] - mn) / (mx - mn)) * 100 : 50;
+  }
+  return emaSeriesOf(raw, smooth);
+};
+
+const adxSeriesOf = (bars: Bar[]): { plusDI: number[]; minusDI: number[]; adx: number[] } => {
+  const n = bars.length;
+  const plusDI = new Array<number>(n).fill(NaN);
+  const minusDI = new Array<number>(n).fill(NaN);
+  const adx = new Array<number>(n).fill(NaN);
+  if (n < 30) return { plusDI, minusDI, adx };
+  let trS = 0; let pdmS = 0; let mdmS = 0;
+  const dx: number[] = new Array(n).fill(NaN);
+  for (let i = 1; i < n; i++) {
+    const h = bars[i].h; const l = bars[i].l; const pc = bars[i - 1].c;
+    const ph = bars[i - 1].h; const pl = bars[i - 1].l;
+    const tr = Math.max(h - l, Math.abs(h - pc), Math.abs(l - pc));
+    const up = h - ph; const dn = pl - l;
+    const pdm = up > dn && up > 0 ? up : 0;
+    const mdm = dn > up && dn > 0 ? dn : 0;
+    if (i <= 14) { trS += tr; pdmS += pdm; mdmS += mdm; }
+    else {
+      trS += (tr - trS) / 14; pdmS += (pdm - pdmS) / 14; mdmS += (mdm - mdmS) / 14;
+    }
+    if (i >= 14 && trS > 0) {
+      plusDI[i] = (pdmS / trS) * 100;
+      minusDI[i] = (mdmS / trS) * 100;
+      const sum = plusDI[i] + minusDI[i];
+      dx[i] = sum > 0 ? (Math.abs(plusDI[i] - minusDI[i]) / sum) * 100 : 0;
+    }
+  }
+  let adxCur = NaN;
+  for (let i = 14; i < n; i++) {
+    if (!Number.isFinite(dx[i])) continue;
+    adxCur = Number.isFinite(adxCur) ? (dx[i] + adxCur * 13) / 14 : dx[i];
+    adx[i] = adxCur;
+  }
+  return { plusDI, minusDI, adx };
+};
+
+const seBandsOf = (closes: number[], period = 20): { upper: number[]; lower: number[]; mid: number[] } => {
+  const n = closes.length;
+  const upper = new Array<number>(n).fill(NaN);
+  const lower = new Array<number>(n).fill(NaN);
+  const mid = new Array<number>(n).fill(NaN);
+  for (let i = period - 1; i < n; i++) {
+    const xs = Array.from({ length: period }, (_, k) => k);
+    const ys = closes.slice(i - period + 1, i + 1);
+    const mx = (period - 1) / 2;
+    const my = ys.reduce((a, b) => a + b, 0) / period;
+    let num = 0; let den = 0;
+    xs.forEach((x, k) => { num += (x - mx) * (ys[k] - my); den += (x - mx) ** 2; });
+    const slope = den > 0 ? num / den : 0;
+    const intercept = my - slope * mx;
+    let se = 0;
+    xs.forEach((x, k) => { se += (ys[k] - (intercept + slope * x)) ** 2; });
+    se = Math.sqrt(se / period);
+    const fit = intercept + slope * (period - 1);
+    mid[i] = fit;
+    upper[i] = fit + 2 * se;
+    lower[i] = fit - 2 * se;
+  }
+  return { upper, lower, mid };
+};
+
 const computeRsi = (bars: Bar[], period = 14): number[] => {
   const out = new Array<number>(bars.length).fill(NaN);
   if (bars.length <= period) return out;
@@ -208,6 +292,10 @@ interface Props {
   showCvd?: boolean;
   /** Footprint clusters from aggTrades for the visible window. */
   showFootprint?: boolean;
+  /** Cancel the in-progress drawing (status-line ✕ button). */
+  onCancelDrawing?: () => void;
+  /** Optional indicator overlays/panes toggled from the indicators library. */
+  indLayers?: { emaCross?: boolean; vwma?: boolean; vwap?: boolean; seb?: boolean; fractal?: boolean; stochRsi?: boolean; adx?: boolean; vrProfile?: boolean };
   /** Open demo positions drawn as entry lines with live PnL tags (Exness-style). */
   demoPositions?: Array<{ id: string; side: 'buy' | 'sell'; lot: number; entry: number; sl: number; tp1: number; pnl: number; pnlAtSl: number; pnlAtTp: number; entryTs: number }>;
   onCloseDemoPosition?: (id: string) => void;
@@ -220,7 +308,7 @@ export default function GannamoChart({
   symbol, frame, mode, cfg, smcCfg, gannCfg, layers, manualPivot, pivotPicker,
   gannPicker, orderFlow, onReplayExit, onAddSq9Pivot, onAddFanPivot, autoAnchorKind, autoAnchorSeq,
   meta, daily, ephemeris, onToggleLayer, onToggleFlowTool, onToggleFan, onOpenSettings, onManualPivot, onStatus, onNetworkError, onPrice, onChartBars, retryKey = 0, drawingTool = null, drawingMagnet = true, drawingsHiddenToken = 0, drawingsClearToken = 0, drawingStyle, drawingErase = false, drawingsHidden = false, drawingCancelToken = 0, drawingRestyleToken = 0, drawingDeleteSelectedToken = 0, drawingHideSelectedToken = 0, onDrawingSelect, onDrawingPlaced, drawingsPanelOpen = false,
-  advanced, market, onAiUpdate, autoScan, schoolPlan = null, schoolTargetExtras = [], institutional = [], target, fitRequest = 0, laserToken = 0, simpleMode = false, disableAstro = false, declutter = false, showDivergence = false, showCvd = false, showFootprint = false, demoPositions = [], onCloseDemoPosition, onSelectDemoPosition, onModifyDemoPosition, drawingLockToken = 0, drawingDuplicateToken = 0, focusHarmonic = null, t,
+  advanced, market, onAiUpdate, autoScan, schoolPlan = null, schoolTargetExtras = [], institutional = [], target, fitRequest = 0, laserToken = 0, simpleMode = false, disableAstro = false, declutter = false, showDivergence = false, showCvd = false, showFootprint = false, onCancelDrawing, indLayers, demoPositions = [], onCloseDemoPosition, onSelectDemoPosition, onModifyDemoPosition, drawingLockToken = 0, drawingDuplicateToken = 0, focusHarmonic = null, t,
 }: Props) {
   const boxRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -461,6 +549,7 @@ export default function GannamoChart({
   }, [drawingsHiddenToken]);
   useEffect(() => { requestAnimationFrame(() => drawRef.current()); }, [userDrawings]);
   const [demoDrafts, setDemoDrafts] = useState<Record<string, { sl?: number; tp1?: number }>>({});
+  const [expandedDemoTag, setExpandedDemoTag] = useState<string | null>(null);
   const demoDraftsRef = useRef(demoDrafts);
   demoDraftsRef.current = demoDrafts;
   const demoDragRef = useRef<{ id: string; kind: 'sl' | 'tp'; startY: number; moved: boolean } | null>(null);
@@ -555,7 +644,7 @@ export default function GannamoChart({
       analysisKeyRef.current = key;
       analysisLastRef.current = performance.now();
       const visSpan = visibleRef.current ? Math.max(0, visibleRef.current.to - visibleRef.current.from) : 0;
-      const capNow = Math.min(12000, Math.max(ANALYSIS_CAP, Math.round(visSpan * 1.5)));
+      const capNow = Math.min(8000, Math.max(ANALYSIS_CAP, Math.round(visSpan * 1.2)));
       setAnalysisBars(cleanBars.length > capNow ? cleanBars.slice(-capNow) : cleanBars);
     };
     const becameComplete = historyComplete && !prevCompleteRef.current;
@@ -741,6 +830,44 @@ export default function GannamoChart({
       return acc;
     });
   }, [showCvd, analysisDisplayBars]);
+  const indEmaFast = useMemo(() => (indLayers?.emaCross ? emaSeriesOf(analysisDisplayBars.map((b) => b.c), 20) : []), [indLayers?.emaCross, analysisDisplayBars]);
+  const indEmaSlow = useMemo(() => (indLayers?.emaCross ? emaSeriesOf(analysisDisplayBars.map((b) => b.c), 50) : []), [indLayers?.emaCross, analysisDisplayBars]);
+  const indVwma = useMemo(() => {
+    if (!indLayers?.vwma) return [];
+    const out = new Array<number>(analysisDisplayBars.length).fill(NaN);
+    let sv = 0; let sp = 0;
+    analysisDisplayBars.forEach((b, i) => {
+      const v = Number.isFinite(b.v) ? b.v : 0;
+      const k = 2 / 21;
+      sv += (v - sv) * k;
+      sp += (b.c * v - sp) * k;
+      out[i] = sv > 0 ? sp / sv : b.c;
+    });
+    return out;
+  }, [indLayers?.vwma, analysisDisplayBars]);
+  const indVwap = useMemo(() => {
+    if (!indLayers?.vwap) return [];
+    const out = new Array<number>(analysisDisplayBars.length).fill(NaN);
+    let sv = 0; let sp = 0; let day = '';
+    analysisDisplayBars.forEach((b, i) => {
+      const d = String(b.t || '').slice(0, 10);
+      if (d !== day) { day = d; sv = 0; sp = 0; }
+      const v = Number.isFinite(b.v) ? b.v : 0;
+      const tp = (b.h + b.l + b.c) / 3;
+      sv += v; sp += tp * v;
+      out[i] = sv > 0 ? sp / sv : tp;
+    });
+    return out;
+  }, [indLayers?.vwap, analysisDisplayBars]);
+  const indSeb = useMemo(
+    () => (indLayers?.seb ? seBandsOf(analysisDisplayBars.map((b) => b.c)) : { upper: [] as number[], lower: [] as number[], mid: [] as number[] }),
+    [indLayers?.seb, analysisDisplayBars],
+  );
+  const indStochRsi = useMemo(() => (indLayers?.stochRsi ? stochRsiOf(rsiSeries) : []), [indLayers?.stochRsi, rsiSeries]);
+  const indAdx = useMemo(
+    () => (indLayers?.adx ? adxSeriesOf(analysisDisplayBars) : { plusDI: [] as number[], minusDI: [] as number[], adx: [] as number[] }),
+    [indLayers?.adx, analysisDisplayBars],
+  );
 
   const profileRows = useMemo(
     () => [{ key: 'Y', profile: profiles.prev }, { key: 'T', profile: profiles.today }]
@@ -3149,12 +3276,124 @@ export default function GannamoChart({
 
     const root = canvas.parentElement;
 
+    // Optional indicator overlays (library toggles): EMA cross, VWMA, VWAP,
+    // SE bands, Williams fractals, visible-range volume profile.
+    const drawIndLine = (vals: number[], color: string, width = 1.4, dash: number[] = []) => {
+      if (!vals.length) return;
+      ctx.save();
+      ctx.strokeStyle = color; ctx.lineWidth = width; ctx.setLineDash(dash);
+      ctx.beginPath();
+      let started = false;
+      for (let i = 0; i < vals.length; i++) {
+        const v = vals[i];
+        if (!Number.isFinite(v)) { started = false; continue; }
+        const x = xOfA(i); const y = yOf(v);
+        if (x == null || y == null) { started = false; continue; }
+        if (!started) { ctx.moveTo(x, y); started = true; } else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+    };
+    if (indLayers?.emaCross) {
+      drawIndLine(indEmaFast, 'rgba(56,189,248,.9)');
+      drawIndLine(indEmaSlow, 'rgba(251,191,36,.9)');
+      ctx.save();
+      ctx.fillStyle = '#FDE68A';
+      for (let i = 1; i < indEmaFast.length; i++) {
+        if (!Number.isFinite(indEmaFast[i]) || !Number.isFinite(indEmaSlow[i])) continue;
+        const crossed = (indEmaFast[i - 1] <= indEmaSlow[i - 1] && indEmaFast[i] > indEmaSlow[i])
+          || (indEmaFast[i - 1] >= indEmaSlow[i - 1] && indEmaFast[i] < indEmaSlow[i]);
+        if (!crossed) continue;
+        const x = xOfA(i); const y = yOf(analysisDisplayBars[i]?.c ?? NaN);
+        if (x == null || y == null) continue;
+        ctx.beginPath(); ctx.arc(x, y, 2.5, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.restore();
+    }
+    if (indLayers?.vwma) drawIndLine(indVwma, 'rgba(45,212,191,.9)', 1.3, [6, 4]);
+    if (indLayers?.vwap) drawIndLine(indVwap, 'rgba(250,204,21,.95)', 1.6);
+    if (indLayers?.seb && indSeb.upper.length) {
+      ctx.save();
+      ctx.beginPath();
+      let started = false;
+      for (let i = 0; i < indSeb.upper.length; i++) {
+        const x = xOfA(i); const y = yOf(indSeb.upper[i]);
+        if (x == null || y == null || !Number.isFinite(indSeb.upper[i])) { started = false; continue; }
+        if (!started) { ctx.moveTo(x, y); started = true; } else ctx.lineTo(x, y);
+      }
+      for (let i = indSeb.lower.length - 1; i >= 0; i--) {
+        const x = xOfA(i); const y = yOf(indSeb.lower[i]);
+        if (x == null || y == null || !Number.isFinite(indSeb.lower[i])) continue;
+        ctx.lineTo(x, y);
+      }
+      ctx.closePath();
+      ctx.fillStyle = 'rgba(167,139,250,.07)';
+      ctx.fill();
+      ctx.restore();
+      drawIndLine(indSeb.upper, 'rgba(167,139,250,.8)', 1.2, [5, 4]);
+      drawIndLine(indSeb.lower, 'rgba(167,139,250,.8)', 1.2, [5, 4]);
+      drawIndLine(indSeb.mid, 'rgba(226,232,240,.5)', 1.2, [2, 3]);
+    }
+    if (indLayers?.fractal) {
+      ctx.save();
+      for (const sw of smc.swings) {
+        const x = xOfA(sw.index); const y = yOf(sw.price);
+        if (x == null || y == null || !inView(x)) continue;
+        ctx.fillStyle = sw.type === 'high' ? '#FDE68A' : '#93C5FD';
+        ctx.beginPath();
+        if (sw.type === 'high') { ctx.moveTo(x, y - 6); ctx.lineTo(x - 4, y + 2); ctx.lineTo(x + 4, y + 2); }
+        else { ctx.moveTo(x, y + 6); ctx.lineTo(x - 4, y - 2); ctx.lineTo(x + 4, y - 2); }
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+    if (indLayers?.vrProfile) {
+      const vf = Math.max(0, Math.floor(visibleRef.current?.from ?? 0));
+      const vt = Math.min(bars.length - 1, Math.ceil(visibleRef.current?.to ?? bars.length - 1));
+      if (vt > vf + 5) {
+        let mn = Infinity; let mx = -Infinity;
+        for (let i = vf; i <= vt; i++) { mn = Math.min(mn, bars[i].l); mx = Math.max(mx, bars[i].h); }
+        if (Number.isFinite(mn) && Number.isFinite(mx) && mx > mn) {
+          const rowsN = 24;
+          const rowH = (mx - mn) / rowsN;
+          const vols = new Array<number>(rowsN).fill(0);
+          for (let i = vf; i <= vt; i++) {
+            const v = Number.isFinite(bars[i].v) ? bars[i].v : 0;
+            const midP = (bars[i].h + bars[i].l) / 2;
+            const r = Math.min(rowsN - 1, Math.max(0, Math.floor((midP - mn) / rowH)));
+            vols[r] += v;
+          }
+          const maxV = Math.max(...vols, 1);
+          const pocR = vols.indexOf(maxV);
+          ctx.save();
+          for (let r = 0; r < rowsN; r++) {
+            const p0 = mn + r * rowH; const p1 = p0 + rowH;
+            const yT = yOf(p1); const yB = yOf(p0);
+            if (yT == null || yB == null) continue;
+            const bw = (vols[r] / maxV) * Math.max(30, (w - axisWidth) * 0.22);
+            ctx.fillStyle = r === pocR ? 'rgba(245,192,66,.35)' : 'rgba(96,165,250,.20)';
+            ctx.fillRect(6, yT, bw, Math.max(1, yB - yT - 1));
+          }
+          const pocY = yOf(mn + (pocR + 0.5) * rowH);
+          if (pocY != null) {
+            ctx.fillStyle = '#FDE68A'; ctx.font = '9px Tahoma, Arial'; ctx.textAlign = 'left';
+            ctx.fillText(`VR POC $${fmt(mn + (pocR + 0.5) * rowH, unit)}`, 8, pocY - 4);
+          }
+          ctx.restore();
+        }
+      }
+    }
+
     // Indicator panes stacked at the canvas bottom: RSI (if on) above MACD
     // (if on). Each pane: max(64, 17% h). Points sampled by stride over the
     // visible range so fit-all stays readable instead of truncating to 200.
-    const indPanes: Array<'rsi' | 'macd' | 'divergence' | 'cvd'> = [
+    const indPanes: Array<'rsi' | 'macd' | 'divergence' | 'cvd' | 'stoch' | 'adx'> = [
       ...(gannCfg.showRsi && !showDivergence && rsiSeries.length ? ['rsi' as const] : []),
       ...(showDivergence && rsiSeries.length ? ['divergence' as const] : []),
+      ...(indLayers?.stochRsi && indStochRsi.length ? ['stoch' as const] : []),
+      ...(indLayers?.adx && indAdx.adx.length ? ['adx' as const] : []),
       ...(showCvd && cvdSeries.length ? ['cvd' as const] : []),
       ...(gannCfg.showMacd && macd.histogram.length ? ['macd' as const] : []),
     ];
@@ -3243,6 +3482,45 @@ export default function GannamoChart({
               ctx.fillStyle = d.kind === 'bearish' ? '#fb7185' : '#34d399'; ctx.fill();
             }
           }
+        }
+      } else if (pane === 'stoch' || pane === 'adx') {
+        const vals = pane === 'stoch' ? indStochRsi : indAdx.adx;
+        let end = Math.min(to, bars.length - 1, vals.length - 1);
+        let start = Math.max(0, from);
+        if (end < start) { end = vals.length - 1; start = Math.max(0, end - 499); }
+        const stride = Math.max(1, Math.ceil(Math.max(1, end - start + 1) / 500));
+        const yFor = (v: number) => top + indPaneH - 6 - (Math.max(0, Math.min(100, v)) / 100) * (indPaneH - 12);
+        ctx.setLineDash([4, 4]);
+        ctx.strokeStyle = 'rgba(226,232,240,.35)';
+        ctx.beginPath(); ctx.moveTo(0, yFor(80)); ctx.lineTo(w - axisWidth, yFor(80)); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(0, yFor(20)); ctx.lineTo(w - axisWidth, yFor(20)); ctx.stroke();
+        ctx.setLineDash([]);
+        const drawLine = (arr: number[], color: string) => {
+          ctx.beginPath();
+          let started = false;
+          for (let i = start; i <= end; i += stride) {
+            const x = xOf(i);
+            const value = arr[i];
+            if (x == null || !inView(x) || !Number.isFinite(value)) { started = false; continue; }
+            const y = yFor(value);
+            if (!started) { ctx.moveTo(x, y); started = true; } else ctx.lineTo(x, y);
+          }
+          ctx.strokeStyle = color;
+          ctx.lineWidth = 1.4;
+          ctx.stroke();
+        };
+        if (pane === 'stoch') {
+          drawLine(indStochRsi, 'rgba(56,189,248,.95)');
+          ctx.fillStyle = 'rgba(125,211,252,.8)';
+          ctx.font = '10px sans-serif'; ctx.textAlign = 'left';
+          ctx.fillText('Stochastic RSI', 8, top + 12);
+        } else {
+          drawLine(indAdx.plusDI, 'rgba(52,211,153,.95)');
+          drawLine(indAdx.minusDI, 'rgba(251,113,133,.95)');
+          drawLine(indAdx.adx, 'rgba(226,232,240,.95)');
+          ctx.fillStyle = 'rgba(226,232,240,.85)';
+          ctx.font = '10px sans-serif'; ctx.textAlign = 'left';
+          ctx.fillText('ADX · +DI/-DI', 8, top + 12);
         }
       } else {
         let end = Math.min(to, bars.length - 1, macd.histogram.length - 1);
@@ -3796,7 +4074,7 @@ export default function GannamoChart({
             ctx.fillStyle = '#FDE68A'; ctx.fill();
             ctx.strokeStyle = baseColor; ctx.fillStyle = baseColor;
           } else {
-            ctx.beginPath(); ctx.arc(q.x, q.y, 3.2, 0, Math.PI * 2); ctx.fill();
+            ctx.beginPath(); ctx.arc(q.x, q.y, 4.5, 0, Math.PI * 2); ctx.fill();
           }
         };
         if (d.tool === 'hline' && pts[0]) {
@@ -4110,14 +4388,14 @@ export default function GannamoChart({
     root?.setAttribute('data-unicorn-count', String(institutionalCounts.unicorn));
 
     ctx.restore();
-  }, [bars, frame, mode, cfg, smcCfg, gannCfg, layers, ephemeris, aspectLines, smc, pivot, fanRays, renderSq9Pivots, unit, visibleRange, macd, gannCfg.showMacd, inspector, orderFlow, profiles, deltaData, sweeps, replayIndex, flowAlert, displayBars, analysisDisplayBars, elliott, harmonics, liquidityData, mergedSetups, advanced, market, autoScan, schoolPlan, schoolTargetExtras, institutionalCounts, target, laserToken, simpleMode, ladder, ladderAnchors, levelFocus, showPastHits, demoPositions, drawLiquidity, rsiSeries, liveForming, userDrawings, drawingsHidden, selectedDrawingId, focusHarmonic, showDivergence, divergences, showCvd, showFootprint]);
+  }, [bars, frame, mode, cfg, smcCfg, gannCfg, layers, ephemeris, aspectLines, smc, pivot, fanRays, renderSq9Pivots, unit, visibleRange, macd, gannCfg.showMacd, inspector, orderFlow, profiles, deltaData, sweeps, replayIndex, flowAlert, displayBars, analysisDisplayBars, elliott, harmonics, liquidityData, mergedSetups, advanced, market, autoScan, schoolPlan, schoolTargetExtras, institutionalCounts, target, laserToken, simpleMode, ladder, ladderAnchors, levelFocus, showPastHits, demoPositions, drawLiquidity, rsiSeries, liveForming, userDrawings, drawingsHidden, selectedDrawingId, focusHarmonic, showDivergence, divergences, showCvd, showFootprint, indLayers]);
 
   drawRef.current = draw;
   useEffect(() => { if (ready) requestAnimationFrame(draw); }, [ready]);
   // Drawer/settings prop changes (gannCfg pivots, layers, smcCfg, ...) must
   // repaint even when bars are static — no cleanBars change and no live tick
   // would otherwise trigger a redraw (SQ9 auto-anchor pivots never stamped).
-  useEffect(() => { if (ready) requestAnimationFrame(() => drawRef.current()); }, [ready, gannCfg, layers, smcCfg, advanced, orderFlow, cfg, inspector, analysisBars, showDivergence, showPastHits, showCvd, showFootprint, footprintVersion]);
+  useEffect(() => { if (ready) requestAnimationFrame(() => drawRef.current()); }, [ready, gannCfg, layers, smcCfg, advanced, orderFlow, cfg, inspector, analysisBars, showDivergence, showPastHits, showCvd, showFootprint, footprintVersion, indLayers]);
 
   // --- Exness-style drawing hit-tests (tap on the drawing itself) ---
   // Candle step in seconds, derived from the actual bars so invented future
@@ -4175,24 +4453,24 @@ export default function GannamoChart({
         const dist = Math.hypot(x - m.xy!.x, y - m.xy!.y);
         if (!nearestDot || dist < nearestDot.dist) nearestDot = { i: m.i, dist };
       }
-      if (nearestDot && nearestDot.dist <= 14) return { drawing: d, pointIndex: nearestDot.i };
+      if (nearestDot && nearestDot.dist <= 20) return { drawing: d, pointIndex: nearestDot.i };
       const a = mapped[0].xy!;
-      if (d.tool === 'hline') { if (Math.abs(y - a.y) <= 12) return { drawing: d, pointIndex: null }; continue; }
-      if (d.tool === 'vline') { if (Math.abs(x - a.x) <= 12) return { drawing: d, pointIndex: null }; continue; }
+      if (d.tool === 'hline') { if (Math.abs(y - a.y) <= 16) return { drawing: d, pointIndex: null }; continue; }
+      if (d.tool === 'vline') { if (Math.abs(x - a.x) <= 16) return { drawing: d, pointIndex: null }; continue; }
       if (d.tool === 'ray' && mapped.length >= 2) {
         const bPt = mapped[1].xy!;
         const dxl = bPt.x - a.x; const dyl = bPt.y - a.y;
         const lenL = Math.hypot(dxl, dyl);
-        if (lenL > 0 && Math.abs((x - a.x) * dyl - (y - a.y) * dxl) / lenL <= 12) return { drawing: d, pointIndex: null };
+        if (lenL > 0 && Math.abs((x - a.x) * dyl - (y - a.y) * dxl) / lenL <= 16) return { drawing: d, pointIndex: null };
         continue;
       }
       if (d.tool === 'fib-retrace' || d.tool === 'fib-extension') {
         const b = mapped[1]?.xy;
         if (!b) continue;
-        if (distToSegment(x, y, a.x, a.y, b.x, b.y) <= 12) return { drawing: d, pointIndex: null };
+        if (distToSegment(x, y, a.x, a.y, b.x, b.y) <= 16) return { drawing: d, pointIndex: null };
         const levels = d.tool === 'fib-retrace' ? [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1] : [0, 0.5, 0.618, 1, 1.272, 1.618, 2.061];
         const inX = x >= Math.min(a.x, b.x) - 6 && x <= Math.max(a.x, b.x) + 6;
-        if (inX && levels.some((lv) => Math.abs(y - (a.y + (b.y - a.y) * lv)) <= 12)) return { drawing: d, pointIndex: null };
+        if (inX && levels.some((lv) => Math.abs(y - (a.y + (b.y - a.y) * lv)) <= 16)) return { drawing: d, pointIndex: null };
         continue;
       }
       if (mapped.length >= 2) {
@@ -4644,7 +4922,7 @@ export default function GannamoChart({
     return formatChartTime(parsed) || inspector.badge.time;
   })() : '';
 
-  const indPaneCount = (gannCfg.showRsi && !showDivergence ? 1 : 0) + (showDivergence ? 1 : 0) + (showCvd ? 1 : 0) + (gannCfg.showMacd ? 1 : 0);
+  const indPaneCount = (gannCfg.showRsi && !showDivergence ? 1 : 0) + (showDivergence ? 1 : 0) + (indLayers?.stochRsi ? 1 : 0) + (indLayers?.adx ? 1 : 0) + (showCvd ? 1 : 0) + (gannCfg.showMacd ? 1 : 0);
 
   return (
     <div
@@ -4714,37 +4992,51 @@ export default function GannamoChart({
             key={`${pos.id}-${kind}`}
             data-demo-tag={kind}
             data-demo-drag={kind}
-            className="demo-position-tag demo-drag-tag"
+            className={`demo-position-tag demo-drag-tag${expandedDemoTag === `${pos.id}-${kind}` ? '' : ' demo-tag-mini'}`}
             style={{ top: yFor(price) ?? -100, borderColor: color, color, background: bg }}
-            onPointerDown={(e) => startDrag(e, kind)}
+            onPointerEnter={() => setExpandedDemoTag(`${pos.id}-${kind}`)}
+            onPointerLeave={() => { if (!demoDragRef.current) setExpandedDemoTag(null); }}
+            onPointerDown={(e) => { setExpandedDemoTag(`${pos.id}-${kind}`); startDrag(e, kind); }}
             onPointerMove={(e) => moveDrag(e, kind)}
             onPointerUp={() => endDrag(kind)}
             onPointerCancel={() => { demoDragRef.current = null; }}
             role="button"
             aria-label={kind === 'sl' ? 'سحب لتعديل وقف الخسارة' : 'سحب لتعديل جني الربح'}
           >
-            <span translate="no">{draft[kind === 'sl' ? 'sl' : 'tp1'] != null ? `$${fmt(price, unit)}` : `${pos.lot} · ${amount >= 0 ? '+' : ''}${amount.toFixed(2)} USD`}</span>
+            <span translate="no" className="demo-tag-text">{draft[kind === 'sl' ? 'sl' : 'tp1'] != null ? `$${fmt(price, unit)}` : `${pos.lot} · ${amount >= 0 ? '+' : ''}${amount.toFixed(2)} USD`}</span>
             <span aria-hidden="true" className="opacity-70">⠿</span>
           </div>
         );
         return (
           <div key={pos.id} className="contents">
+            {entryY != null && tpY != null && entryY >= 0 && entryY <= boxH && tpY >= 0 && tpY <= boxH && (
+              <div className="pointer-events-none absolute left-0 right-[76px]" style={{ top: Math.min(entryY, tpY), height: Math.max(1, Math.abs(tpY - entryY)), background: 'rgba(52,211,153,.13)' }} />
+            )}
+            {entryY != null && slY != null && entryY >= 0 && entryY <= boxH && slY >= 0 && slY <= boxH && (
+              <div className="pointer-events-none absolute left-0 right-[76px]" style={{ top: Math.min(entryY, slY), height: Math.max(1, Math.abs(slY - entryY)), background: 'rgba(251,113,133,.13)' }} />
+            )}
+            {entryY != null && entryY >= 0 && entryY <= boxH && (
+              <div className="pointer-events-none absolute left-0 right-[76px] border-t-2 border-dashed border-[#F5C542]/80" style={{ top: entryY }} />
+            )}
             {slY != null && slY >= 0 && slY <= boxH && dragTag('sl', slPrice, pos.pnlAtSl, '#FB923C', 'rgba(67,32,4,.92)')}
             {tpY != null && tpY >= 0 && tpY <= boxH && dragTag('tp', tpPrice, pos.pnlAtTp, '#34D399', 'rgba(4,47,46,.92)')}
             {entryY != null && entryY >= 0 && entryY <= boxH && (
               <div
                 data-demo-position-tag={pos.id}
-                className="demo-position-tag"
+                className={`demo-position-tag${expandedDemoTag === `${pos.id}-entry` ? '' : ' demo-tag-mini'}`}
                 style={{
                   top: entryY,
                   borderColor: pos.pnl >= 0 ? 'rgba(52,211,153,.8)' : 'rgba(251,113,133,.8)',
                   color: pos.pnl >= 0 ? '#6EE7B7' : '#FDA4AF',
                 }}
-                onClick={() => onSelectDemoPosition?.(pos.id)}
+                onPointerEnter={() => setExpandedDemoTag(`${pos.id}-entry`)}
+                onPointerLeave={() => setExpandedDemoTag(null)}
+                onClick={() => { setExpandedDemoTag(`${pos.id}-entry`); onSelectDemoPosition?.(pos.id); }}
                 role="button"
                 aria-label="اختيار الصفقة التجريبية"
               >
-                <span translate="no" className={pos.side === 'buy' ? 'text-emerald-300' : 'text-rose-300'}>{pos.side === 'buy' ? '+' : '−'}{pos.lot} · {pos.pnl >= 0 ? '+' : ''}{pos.pnl.toFixed(2)} USD</span>
+                <span translate="no" className={`demo-tag-text ${pos.side === 'buy' ? 'text-emerald-300' : 'text-rose-300'}`}>{pos.side === 'buy' ? '+' : '−'}{pos.lot} · {pos.pnl >= 0 ? '+' : ''}{pos.pnl.toFixed(2)} USD</span>
+                <span aria-hidden="true" className="demo-tag-mini-glyph">{pos.side === 'buy' ? '▲' : '▼'}</span>
                 <button
                   type="button"
                   aria-label={pos.side === 'buy' ? 'إغلاق صفقة الشراء التجريبية' : 'إغلاق صفقة البيع التجريبية'}
@@ -5114,6 +5406,17 @@ export default function GannamoChart({
       })()}
       <div data-chart-status-line="true" className="pointer-events-none absolute bottom-7 left-2 z-20 max-w-[calc(100%-130px)] truncate rounded-md border border-line bg-[rgba(11,15,26,.55)] px-2 py-0.5 text-[9px] text-slate-400" translate="no" dir="ltr">
         {status}
+        {drawingTool && (
+          <button
+            type="button"
+            data-drawing-cancel-x="true"
+            aria-label="إلغاء الرسم"
+            onClick={() => { pendingRef.current = null; previewRef.current = null; try { onCancelDrawing?.(); } catch { /* optional */ } requestAnimationFrame(() => drawRef.current()); }}
+            className="pointer-events-auto ml-1 inline-flex h-4 w-4 items-center justify-center rounded-full border border-rose-400/70 text-[9px] leading-none text-rose-300"
+          >
+            ✕
+          </button>
+        )}
       </div>
       {(() => {
         // Continue the chart's date row through the price-scale corner so the
