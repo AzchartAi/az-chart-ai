@@ -118,11 +118,12 @@ function setupSchool(school: string | undefined): SchoolKey {
   return 'SMC';
 }
 
-function controlIsOn(id: ControlId, layers: StrategyLayers, gannCfg: GannConfig, advanced: AdvancedConfig, orderFlow: OrderFlowConfig, institutional?: InstitutionalConfig): boolean {
+function controlIsOn(id: ControlId, layers: StrategyLayers, gannCfg: GannConfig, advanced: AdvancedConfig, orderFlow: OrderFlowConfig, institutional?: InstitutionalConfig, divergenceOn = false): boolean {
   if (id === 'gplLines') return layers.gpl;
   if (id === 'smc') return SMC_LAYERS.some((key) => layers[key]);
   if (id === 'gann') return gannCfg.showSq9 || gannCfg.sq9Pivots.length > 0 || gannCfg.fanPivots.length > 0 || gannCfg.showFan;
   if (id === 'fan') return gannCfg.showFan || gannCfg.fanPivots.length > 0;
+  if (id === 'divergence') return divergenceOn;
   if (id === 'indicators') return gannCfg.showMacd || gannCfg.showRsi;
   if (id === 'solarTiming') return gannCfg.sq9SolarEnabled;
   if (id === 'sniper') return orderFlow.sniper;
@@ -186,6 +187,20 @@ export default function Page() {
   const [flowSection, setFlowSection] = useState<FlowSettingsSection>('profile');
   const [layers, setLayers] = useState<StrategyLayers>(ALL_LAYERS);
   const [selectedSchools, setSelectedSchools] = useState<SchoolId[]>(['omni']);
+  const [showDivergence, setShowDivergence] = useState(false);
+  // Saved layouts (owner: Restore-my-charts equivalent — named view snapshots).
+  const [savedLayouts, setSavedLayouts] = useState<Array<{ id: string; name: string; symbol: string; frame: string; schools: SchoolId[]; gannCfg: unknown }>>(() => {
+    try {
+      if (typeof window === 'undefined') return [];
+      const parsed = JSON.parse(window.localStorage.getItem('az-layouts-v1') || '[]');
+      return Array.isArray(parsed) ? parsed : [];
+    } catch { return []; }
+  });
+  const [layoutsOpen, setLayoutsOpen] = useState(false);
+  const [layoutName, setLayoutName] = useState('');
+  useEffect(() => {
+    try { window.localStorage.setItem('az-layouts-v1', JSON.stringify(savedLayouts)); } catch { /* optional */ }
+  }, [savedLayouts]);
   const schoolActive = selectedSchools.length > 0;
   const activeSchool: SchoolId = selectedSchools[0] ?? 'omni';
   const [manualPivot, setManualPivot] = useState<ManualPivot | null>(null);
@@ -676,6 +691,7 @@ export default function Page() {
     delta: orderFlow.delta.enabled,
     sweep: orderFlow.sweep.enabled,
     replay: orderFlow.replay.enabled,
+    divergence: showDivergence,
     structure: layers.structure,
     orderBlocks: layers.orderBlocks,
     fvg: layers.fvg,
@@ -861,7 +877,7 @@ export default function Page() {
   }, []);
 
   const toggleControl = useCallback((id: ControlId) => {
-    const turningOn = !controlIsOn(id, layers, gannCfg, advanced, orderFlow, institutional);
+    const turningOn = !controlIsOn(id, layers, gannCfg, advanced, orderFlow, institutional, showDivergence);
     if (turningOn) {
       const school = CONTROL_SCHOOL[id];
       if (school) recordSchoolActivation(school);
@@ -887,6 +903,10 @@ export default function Page() {
       setLayers((c) => SMC_LAYERS.some((k) => c[k])
         ? { ...c, ...Object.fromEntries(SMC_LAYERS.map((k) => [k, false])) } as StrategyLayers
         : { ...c, ...Object.fromEntries(SMC_LAYERS.map((k) => [k, true])) } as StrategyLayers);
+      return;
+    }
+    if (id === 'divergence') {
+      setShowDivergence((v) => !v);
       return;
     }
     if (id === 'indicators') {
@@ -1649,6 +1669,17 @@ export default function Page() {
                     <span className="whitespace-nowrap">{label}</span>
                   </button>
                 ))}
+                <button
+                  type="button"
+                  data-quick-tool="layouts"
+                  data-layouts-open="true"
+                  aria-pressed={layoutsOpen}
+                  onClick={() => setLayoutsOpen((v) => !v)}
+                  className={`flex h-8 items-center justify-center gap-1 rounded-lg border px-2 text-[10px] font-bold leading-none ${layoutsOpen ? 'border-gold bg-gold/15 text-gold' : 'border-line bg-panel text-slate-300'}`}
+                >
+                  <span translate="no" className="text-[12px] leading-none">🗂</span>
+                  <span className="whitespace-nowrap">{lang === 'en' ? 'Layouts' : 'تخطيطاتي'}</span>
+                </button>
               </div>
               </div>
               <aside className="hidden" data-sidebar="left">
@@ -1688,7 +1719,7 @@ export default function Page() {
                     target={chartTarget}
                     fitRequest={fitRequest}
                     laserToken={laserToken}
-                    simpleMode={!proMode} declutter
+                    simpleMode={!proMode} declutter showDivergence={showDivergence}
                     disableAstro={juliusVip}
                     onManualPivot={handleManualPivot} onStatus={setStatus} onPrice={setLastPrice} onChartBars={handleChartBars}
                     drawingTool={drawingTool} drawingMagnet={drawingMagnet}
@@ -2090,6 +2121,74 @@ export default function Page() {
         )}
      />
 
+      {layoutsOpen && (
+        <div
+          className="fixed inset-x-2 bottom-[calc(var(--bottom-dock-height,148px)+8px)] z-[66] md:left-auto md:right-4 md:w-[360px]"
+          data-layouts-modal="true"
+        >
+          <div className="rounded-2xl border border-gold/40 bg-[rgba(11,15,26,.94)] p-3 shadow-2xl backdrop-blur">
+            <div className="mb-2 flex items-center justify-between">
+              <span className="text-[11px] font-black text-gold">{lang === 'en' ? 'My layouts' : 'تخطيطاتي المحفوظة'}</span>
+              <button type="button" data-layouts-close="true" aria-label={lang === 'en' ? 'Close' : 'إغلاق'} onClick={() => setLayoutsOpen(false)} className="flex h-7 w-7 items-center justify-center rounded-lg border border-line text-slate-300">✕</button>
+            </div>
+            {savedLayouts.length ? (
+              <div className="max-h-[38dvh] space-y-1 overflow-y-auto">
+                {savedLayouts.map((v) => (
+                  <div key={v.id} className="flex items-center gap-1.5 rounded-lg border border-line bg-ink/50 px-2 py-1.5">
+                    <button
+                      type="button"
+                      data-layout-apply={v.id}
+                      onClick={() => {
+                        setSymbol(v.symbol); setFrame(v.frame);
+                        setSelectedSchools(v.schools?.length ? v.schools : ['omni']);
+                        setGannCfg(migrateGannConfig(v.gannCfg));
+                        setLayoutsOpen(false);
+                      }}
+                      className="min-w-0 flex-1 text-right"
+                    >
+                      <span className="block truncate text-[11px] font-bold text-slate-100">{v.name}</span>
+                      <span className="block text-[9px] text-slate-500" translate="no">{v.symbol.toUpperCase()} · {v.frame} · {(v.schools || []).join(', ')}</span>
+                    </button>
+                    <button
+                      type="button"
+                      data-layout-delete={v.id}
+                      aria-label={lang === 'en' ? 'Delete layout' : 'حذف التخطيط'}
+                      onClick={() => setSavedLayouts((prev) => prev.filter((x) => x.id !== v.id))}
+                      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-line text-[11px] text-rose-300"
+                    >
+                      🗑
+                    </button>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="py-2 text-[10px] text-slate-500">{lang === 'en' ? 'No saved layouts yet — save the current view below.' : 'لا توجد تخطيطات محفوظة بعد — احفظ العرض الحالي بالأسفل.'}</p>
+            )}
+            <div className="mt-2 flex items-center gap-1.5">
+              <input
+                type="text"
+                value={layoutName}
+                onChange={(e) => setLayoutName(e.target.value)}
+                placeholder={lang === 'en' ? 'Layout name…' : 'اسم التخطيط…'}
+                data-layout-name="true"
+                className="min-h-9 min-w-0 flex-1 rounded-lg border border-line bg-ink/60 px-2 text-[11px] text-slate-100"
+              />
+              <button
+                type="button"
+                data-layout-save="true"
+                onClick={() => {
+                  const name = layoutName.trim() || `${symbol.toUpperCase()} · ${frame}`;
+                  setSavedLayouts((prev) => [{ id: `layout-${Date.now()}`, name, symbol, frame, schools: [...selectedSchools], gannCfg }, ...prev].slice(0, 12));
+                  setLayoutName('');
+                }}
+                className="min-h-9 shrink-0 rounded-lg border border-gold/60 bg-gold/15 px-2.5 text-[10px] font-bold text-gold"
+              >
+                {lang === 'en' ? 'Save current' : 'حفظ الحالي'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       {selectedDemo && (
         <div
           className="fixed inset-x-2 bottom-[calc(var(--bottom-dock-height,148px)+8px)] z-[65] md:left-auto md:right-4 md:w-[380px]"

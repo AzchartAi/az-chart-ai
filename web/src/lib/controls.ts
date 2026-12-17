@@ -1,4 +1,4 @@
-export const CONTROL_IDS = ['gplLines','smc','fan','gann','solarTiming','indicators','sniper','profile','delta','sweep','replay','structure','orderBlocks','fvg','equal','strength','elliott','harmonic','liquidity','manipulation','aiComplete','ai','smt','powerOfThree','unicorn'] as const;
+export const CONTROL_IDS = ['gplLines','smc','fan','gann','solarTiming','indicators','sniper','profile','delta','sweep','replay','structure','orderBlocks','fvg','equal','strength','elliott','harmonic','liquidity','manipulation','aiComplete','ai','smt','powerOfThree','unicorn','divergence'] as const;
 export type ControlId = typeof CONTROL_IDS[number];
 export type SettingsModal = 'gpl' | 'smc' | 'gann' | 'flow' | 'advanced' | 'ai' | 'institutional' | 'indicators';
 export interface SettingsTarget { modal: SettingsModal; section: string }
@@ -28,6 +28,7 @@ export const CONTROL_SETTINGS: Record<ControlId, SettingsTarget> = {
   smt: { modal: 'institutional', section: 'smt-core' },
   powerOfThree: { modal: 'institutional', section: 'amd-sessions' },
   unicorn: { modal: 'institutional', section: 'unicorn-zones' },
+  divergence: { modal: 'indicators', section: 'indicators' },
 };
 export const CONTROL_LABELS: Record<ControlId, string> = {
   gplLines:'tool.gpl', smc:'tool.smc', gann:'settings.sq9', fan:'tool.fan', solarTiming:'tool.solar', indicators:'settings.indicators',
@@ -35,13 +36,13 @@ export const CONTROL_LABELS: Record<ControlId, string> = {
   structure:'pill.structure', orderBlocks:'pill.orderBlocks', fvg:'pill.fvg', equal:'pill.equal', strength:'pill.strength',
   elliott:'tool.elliott', harmonic:'tool.harmonic', liquidity:'tool.liquidity', manipulation:'tool.manipulation',
   aiComplete:'tool.aiComplete', ai:'tool.ai',
-  smt:'institution.smtShort', powerOfThree:'institution.powerOfThreeShort', unicorn:'institution.unicornShort',
+  smt:'institution.smtShort', powerOfThree:'institution.powerOfThreeShort', unicorn:'institution.unicornShort', divergence:'tool.divergence',
 };
 export const CONTROL_GLYPHS: Record<ControlId, string> = {
   gplLines:'🪐', smc:'📊', gann:'📐', fan:'✧', solarTiming:'☉', indicators:'∿', sniper:'🎯', profile:'📊', delta:'⚖️', sweep:'⚡', replay:'⏪',
   structure:'⌁', orderBlocks:'▣', fvg:'◇', equal:'═', strength:'⇅',
   elliott:'🌊', harmonic:'🌀', liquidity:'💧', manipulation:'🚨', aiComplete:'🤖', ai:'🧠',
-  smt:'🔀', powerOfThree:'🕒', unicorn:'🦄',
+  smt:'🔀', powerOfThree:'🕒', unicorn:'🦄', divergence:'⇌',
 };
 
 /** Institutional control identifiers, kept in one place for pills, hubs and the engine. */

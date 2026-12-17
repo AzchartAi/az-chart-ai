@@ -495,7 +495,7 @@ const ok = !errors.length &&
   result.englishNav && result.arabicRestored &&
   result.mobileToolbarScrollable && result.bottomNavVisible &&
   result.chartWidthRatio >= 0.99 && result.chartViewportRatio >= 0.49 &&
-  result.mobileHubVisible && result.mobileHubSections === 8 && result.mobileHubControls === 21 && result.mobileHubGears === 21 &&
+  result.mobileHubVisible && result.mobileHubSections === 8 && result.mobileHubControls === 22 && result.mobileHubGears === 22 &&
   result.mobileStructureBefore !== result.mobileStructureAfter && result.mobileGearFocus &&
   result.watchlistMarkets === 13 && result.symbolAfterSelect === 'sol' && result.backToChart &&
   result.solUnit === 0.1 && result.solCycleSpan === 36 && result.solActiveCycle === 1 && result.solCycle0 === 0 && result.solCycle1 > 0 && result.solCycle2 > 0 &&
@@ -505,7 +505,7 @@ const ok = !errors.length &&
   // Owner bundle: stages section gone, no sniper UI, icon-only targets,
   // quick strip [ai, indicators, fullscreen], logo-center deck + merged top.
   result.aiStageSummary === 0 && result.sniperToolbar === 0 && !result.targetsToggleText.includes('أهداف') && !result.targetsToggleText.includes('مخفية') &&
-  result.quickToolIds.join(',') === 'indicators,fullscreen' && result.aiChip === 1 &&
+  result.quickToolIds.join(',') === 'indicators,fullscreen,layouts' && result.aiChip === 1 &&
   result.aiChipAfterVol === 1 &&
   result.deckCenterLogo === 1 && result.deckMergedBtn === 1 && result.drawingToggle === 1;
 if (!ok) process.exit(1);

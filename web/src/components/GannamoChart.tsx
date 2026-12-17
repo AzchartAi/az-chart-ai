@@ -11,6 +11,7 @@ import { computeSmc, type SmcConfig } from '@/lib/smc';
 import { computeDelta, computeVolumeProfile, detectSweeps, type OrderFlowConfig } from '@/lib/orderFlow';
 import { autoAnchorPivots, buildFanRays, buildFanSeries, computeMacd, normalizeManualPivot, resolvePivot, sq9Levels, type GannConfig, type ManualPivot, type Sq9Pivot } from '@/lib/gannTools';
 import { detectConfluenceAlerts } from '@/lib/confluence';
+import { detectDivergences } from '@/lib/divergence';
 import { SQ9_ANGLES, solarDegreeMarks } from '@/utils/gannGeometry';
 import { mergeLiveBar, useBinanceLive } from '@/lib/useBinanceLive';
 import { detectElliottWaves, ELLIOTT_STRUCTURE_COLORS } from '@/lib/elliott';
@@ -200,6 +201,8 @@ interface Props {
   disableAstro?: boolean;
   /** Khulio: draw only nearest liquidity/Ironclad levels to declutter. */
   declutter?: boolean;
+  /** Divergence layer (owner): RSI pane + price/oscillator connector lines. */
+  showDivergence?: boolean;
   /** Open demo positions drawn as entry lines with live PnL tags (Exness-style). */
   demoPositions?: Array<{ id: string; side: 'buy' | 'sell'; lot: number; entry: number; sl: number; tp1: number; pnl: number; pnlAtSl: number; pnlAtTp: number; entryTs: number }>;
   onCloseDemoPosition?: (id: string) => void;
@@ -212,7 +215,7 @@ export default function GannamoChart({
   symbol, frame, mode, cfg, smcCfg, gannCfg, layers, manualPivot, pivotPicker,
   gannPicker, orderFlow, onReplayExit, onAddSq9Pivot, onAddFanPivot, autoAnchorKind, autoAnchorSeq,
   meta, daily, ephemeris, onToggleLayer, onToggleFlowTool, onToggleFan, onOpenSettings, onManualPivot, onStatus, onNetworkError, onPrice, onChartBars, retryKey = 0, drawingTool = null, drawingMagnet = true, drawingsHiddenToken = 0, drawingsClearToken = 0, drawingStyle, drawingErase = false, drawingsHidden = false, drawingCancelToken = 0, drawingRestyleToken = 0, drawingDeleteSelectedToken = 0, drawingHideSelectedToken = 0, onDrawingSelect, onDrawingPlaced, drawingsPanelOpen = false,
-  advanced, market, onAiUpdate, autoScan, schoolPlan = null, schoolTargetExtras = [], institutional = [], target, fitRequest = 0, laserToken = 0, simpleMode = false, disableAstro = false, declutter = false, demoPositions = [], onCloseDemoPosition, onSelectDemoPosition, onModifyDemoPosition, drawingLockToken = 0, drawingDuplicateToken = 0, focusHarmonic = null, t,
+  advanced, market, onAiUpdate, autoScan, schoolPlan = null, schoolTargetExtras = [], institutional = [], target, fitRequest = 0, laserToken = 0, simpleMode = false, disableAstro = false, declutter = false, showDivergence = false, demoPositions = [], onCloseDemoPosition, onSelectDemoPosition, onModifyDemoPosition, drawingLockToken = 0, drawingDuplicateToken = 0, focusHarmonic = null, t,
 }: Props) {
   const boxRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -648,6 +651,10 @@ export default function GannamoChart({
   const rsiSeries = useMemo(
     () => computeRsi(analysisDisplayBars, gannCfg.rsiPeriod),
     [analysisDisplayBars, gannCfg.rsiPeriod],
+  );
+  const divergences = useMemo(
+    () => (showDivergence ? detectDivergences(smc.swings, rsiSeries) : []),
+    [showDivergence, smc.swings, rsiSeries],
   );
 
   const profileRows = useMemo(
@@ -2484,6 +2491,46 @@ export default function GannamoChart({
       ctx.restore();
     }
 
+    // Divergence connector lines on price (owner layer, toggle-gated).
+    if (showDivergence && divergences.length) {
+      for (const d of divergences) {
+        const x1 = xOfA(d.i1); const x2 = xOfA(d.i2);
+        const y1 = yOf(d.p1); const y2 = yOf(d.p2);
+        if (x1 == null || x2 == null || y1 == null || y2 == null) continue;
+        const col = d.kind === 'bearish' ? 'rgba(251,113,133,.95)' : 'rgba(52,211,153,.95)';
+        ctx.save();
+        ctx.setLineDash([5, 4]); ctx.strokeStyle = col; ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(x1, y1);
+        ctx.lineTo(x2, y2);
+        ctx.lineTo(x2 + (x2 - x1) * 0.35, y2 + (y2 - y1) * 0.35);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        for (const [px, py] of [[x1, y1], [x2, y2]] as Array<[number, number]>) {
+          ctx.beginPath(); ctx.arc(px, py, 3, 0, Math.PI * 2); ctx.fillStyle = col; ctx.fill();
+        }
+        ctx.restore();
+        badges.push({
+          id: `divergence-${d.i1}-${d.i2}`,
+          text: d.kind === 'bearish' ? '▼ دايفرجنس هابط' : '▲ دايفرجنس صاعد',
+          color: d.kind === 'bearish' ? '#fb7185' : '#34d399',
+          y: (y1 + y2) / 2,
+          x: x2,
+          anchor: 'left',
+          priority: 11,
+          info: {
+            source: d.kind === 'bearish' ? 'Bearish divergence' : 'Bullish divergence',
+            price: d.p2,
+            time: bars[d.i2 + analysisOffset]?.t || '',
+            detail: `سعر ${fmt(d.p1, unit)} → ${fmt(d.p2, unit)} · RSI ${d.o1.toFixed(0)} → ${d.o2.toFixed(0)}`,
+            why: [d.kind === 'bearish'
+              ? 'السعر عمل قمة أعلى لكن مؤشر RSI عمل قمة أقل — الزخم بيضعف، احتمال انعكاس هابط.'
+              : 'السعر عمل قاع أقل لكن RSI عمل قاع أعلى — الزخم البيعي بيضعف، احتمال انعكاس صاعد.'],
+          },
+        });
+      }
+    }
+
     // Staged harmonic forecasts (XAB/XABC): formed legs solid-violet, projected
     // D zone + dashed path to TP1/SL with measured stage probability.
     if (layers.harmonic && liveForming.length) {
@@ -2883,10 +2930,12 @@ export default function GannamoChart({
     // Indicator panes stacked at the canvas bottom: RSI (if on) above MACD
     // (if on). Each pane: max(64, 17% h). Points sampled by stride over the
     // visible range so fit-all stays readable instead of truncating to 200.
-    const indPanes: Array<'rsi' | 'macd'> = [
-      ...(gannCfg.showRsi && rsiSeries.length ? ['rsi' as const] : []),
+    const indPanes: Array<'rsi' | 'macd' | 'divergence'> = [
+      ...(gannCfg.showRsi && !showDivergence && rsiSeries.length ? ['rsi' as const] : []),
+      ...(showDivergence && rsiSeries.length ? ['divergence' as const] : []),
       ...(gannCfg.showMacd && macd.histogram.length ? ['macd' as const] : []),
     ];
+    root?.setAttribute('data-divergences', String(showDivergence ? divergences.length : 0));
     const indPaneH = Math.max(64, Math.round(h * 0.17));
     let indTop = h - indPaneH * indPanes.length;
     root?.setAttribute('data-indicator-panes', indPanes.join(','));
@@ -2902,7 +2951,7 @@ export default function GannamoChart({
       ctx.lineTo(w, top + 0.5);
       ctx.stroke();
       let start = Math.max(0, from);
-      if (pane === 'rsi') {
+      if (pane === 'rsi' || pane === 'divergence') {
         let end = Math.min(to, bars.length - 1, rsiSeries.length - 1);
         if (end < start) { end = rsiSeries.length - 1; start = Math.max(0, end - 499); }
         const stride = Math.max(1, Math.ceil(Math.max(1, end - start + 1) / 500));
@@ -2928,7 +2977,25 @@ export default function GannamoChart({
         ctx.fillStyle = 'rgba(216,180,254,.75)';
         ctx.font = '10px sans-serif';
         ctx.textAlign = 'left';
-        ctx.fillText(`RSI ${gannCfg.rsiPeriod}`, 8, top + 12);
+        ctx.fillText(pane === 'divergence' ? `Divergence · RSI ${gannCfg.rsiPeriod}` : `RSI ${gannCfg.rsiPeriod}`, 8, top + 12);
+        if (pane === 'divergence') {
+          for (const d of divergences) {
+            const dx1 = xOf(d.i1); const dx2 = xOf(d.i2);
+            if (dx1 == null || dx2 == null) continue;
+            ctx.setLineDash([4, 3]);
+            ctx.strokeStyle = d.kind === 'bearish' ? 'rgba(251,113,133,.95)' : 'rgba(52,211,153,.95)';
+            ctx.lineWidth = 1.6;
+            ctx.beginPath();
+            ctx.moveTo(dx1, yForRsi(d.o1));
+            ctx.lineTo(dx2, yForRsi(d.o2));
+            ctx.stroke();
+            ctx.setLineDash([]);
+            for (const [px, py] of [[dx1, yForRsi(d.o1)], [dx2, yForRsi(d.o2)]] as Array<[number, number]>) {
+              ctx.beginPath(); ctx.arc(px, py, 2.5, 0, Math.PI * 2);
+              ctx.fillStyle = d.kind === 'bearish' ? '#fb7185' : '#34d399'; ctx.fill();
+            }
+          }
+        }
       } else {
         let end = Math.min(to, bars.length - 1, macd.histogram.length - 1);
         if (end < start) { end = macd.histogram.length - 1; start = Math.max(0, end - 499); }
@@ -3795,14 +3862,14 @@ export default function GannamoChart({
     root?.setAttribute('data-unicorn-count', String(institutionalCounts.unicorn));
 
     ctx.restore();
-  }, [bars, frame, mode, cfg, smcCfg, gannCfg, layers, ephemeris, aspectLines, smc, pivot, fanRays, renderSq9Pivots, unit, visibleRange, macd, gannCfg.showMacd, inspector, orderFlow, profiles, deltaData, sweeps, replayIndex, flowAlert, displayBars, analysisDisplayBars, elliott, harmonics, liquidityData, mergedSetups, advanced, market, autoScan, schoolPlan, schoolTargetExtras, institutionalCounts, target, laserToken, simpleMode, ladder, ladderAnchors, levelFocus, showPastHits, demoPositions, drawLiquidity, rsiSeries, liveForming, userDrawings, drawingsHidden, selectedDrawingId, focusHarmonic]);
+  }, [bars, frame, mode, cfg, smcCfg, gannCfg, layers, ephemeris, aspectLines, smc, pivot, fanRays, renderSq9Pivots, unit, visibleRange, macd, gannCfg.showMacd, inspector, orderFlow, profiles, deltaData, sweeps, replayIndex, flowAlert, displayBars, analysisDisplayBars, elliott, harmonics, liquidityData, mergedSetups, advanced, market, autoScan, schoolPlan, schoolTargetExtras, institutionalCounts, target, laserToken, simpleMode, ladder, ladderAnchors, levelFocus, showPastHits, demoPositions, drawLiquidity, rsiSeries, liveForming, userDrawings, drawingsHidden, selectedDrawingId, focusHarmonic, showDivergence, divergences]);
 
   drawRef.current = draw;
   useEffect(() => { if (ready) requestAnimationFrame(draw); }, [ready]);
   // Drawer/settings prop changes (gannCfg pivots, layers, smcCfg, ...) must
   // repaint even when bars are static — no cleanBars change and no live tick
   // would otherwise trigger a redraw (SQ9 auto-anchor pivots never stamped).
-  useEffect(() => { if (ready) requestAnimationFrame(() => drawRef.current()); }, [ready, gannCfg, layers, smcCfg, advanced, orderFlow, cfg, inspector, analysisBars]);
+  useEffect(() => { if (ready) requestAnimationFrame(() => drawRef.current()); }, [ready, gannCfg, layers, smcCfg, advanced, orderFlow, cfg, inspector, analysisBars, showDivergence, showPastHits]);
 
   // --- Exness-style drawing hit-tests (tap on the drawing itself) ---
   // Candle step in seconds, derived from the actual bars so invented future
@@ -4329,6 +4396,8 @@ export default function GannamoChart({
     return formatChartTime(parsed) || inspector.badge.time;
   })() : '';
 
+  const indPaneCount = (gannCfg.showRsi && !showDivergence ? 1 : 0) + (showDivergence ? 1 : 0) + (gannCfg.showMacd ? 1 : 0);
+
   return (
     <div
       className="relative h-full w-full overflow-hidden bg-ink"
@@ -4820,9 +4889,7 @@ export default function GannamoChart({
       <div
         className="pointer-events-auto absolute right-[76px] z-30 flex flex-col gap-1"
         style={{
-          bottom: gannCfg.showMacd || gannCfg.showRsi
-            ? (gannCfg.showMacd && gannCfg.showRsi ? 'calc(max(128px, 34%) + 36px)' : 'calc(max(64px, 17%) + 36px)')
-            : '36px',
+          bottom: indPaneCount > 0 ? `calc(max(${indPaneCount * 64}px, ${indPaneCount * 17}%) + 36px)` : '36px',
         }}
         data-chart-toolbar="true"
       >

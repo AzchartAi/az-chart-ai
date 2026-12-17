@@ -193,6 +193,7 @@
   "tool.delta": "Net Delta & Big Players",
   "tool.sweep": "Liquidity Sweep",
   "tool.replay": "Replay Mode",
+  "tool.divergence": "Divergence",
   "flow.section": "Liquidity & Order Flow",
   "flow.settings": "Order Flow Settings",
   "flow.hint": "Configure volume profile, delta and liquidity sweeps",

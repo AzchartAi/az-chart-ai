@@ -193,6 +193,7 @@
   "tool.delta": "الدلتا واللاعبون الكبار",
   "tool.sweep": "سحب السيولة",
   "tool.replay": "وضع الإعادة",
+  "tool.divergence": "Divergence (تباعد)",
   "flow.section": "السيولة وتدفق الأوامر (Order Flow)",
   "flow.settings": "إعدادات تدفق الأوامر",
   "flow.hint": "اضبط ملف الحجم والدلتا وكشف السويب",

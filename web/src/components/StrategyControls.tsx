@@ -17,7 +17,7 @@ interface Props {
 // sheet (quick-tools row above the chart; replay button beside the price).
 const GANN: ControlId[] = ['gplLines', 'fan', 'gann', 'solarTiming'];
 const SMC: ControlId[] = ['structure', 'orderBlocks', 'fvg', 'equal', 'strength'];
-const FLOW: ControlId[] = ['profile', 'delta', 'sweep', 'liquidity', 'manipulation'];
+const FLOW: ControlId[] = ['profile', 'delta', 'sweep', 'divergence', 'liquidity', 'manipulation'];
 const ELLIOTT: ControlId[] = ['elliott', 'aiComplete'];
 const HARMONICS: ControlId[] = ['harmonic'];
 const QUANT: ControlId[] = ['ai'];
