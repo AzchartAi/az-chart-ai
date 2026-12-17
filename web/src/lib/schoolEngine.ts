@@ -219,8 +219,8 @@ const PATTERN_NAMES: Record<SchoolId, string[]> = {
   smc: ['BOS break', 'CHoCH reversal', 'FVG fill', 'Order block'],
   elliott: ['Impulse 1-2-3-4-5', 'Corrective A-B-C', 'Wave 3 extension'],
   harmonics: ['Gartley PRZ', 'Butterfly PRZ', 'Bat PRZ', 'Crab PRZ', 'Cypher PRZ'],
-  priceAction: ['Double top', 'Double bottom', 'Support rebound', 'Resistance rejection'],
-  quant: ['Trend-cloud cross', 'Momentum filter', 'Volatility band', 'Trailing stop'],
+  priceAction: ['Double top', 'Double bottom', 'Support rebound', 'Resistance rejection', 'Engulfing', 'Pin bar', 'Head & Shoulders', 'Triangle'],
+  quant: ['Trend-cloud cross', 'Momentum filter', 'Volatility band', 'RSI reversal'],
   volume: ['POC reclaim', 'High-volume node', 'Volume spike'],
   omni: ['7-school confluence', 'Smart-money + Gann', 'Harmonic + Elliott', 'Volume confirmation'],
 };
@@ -256,7 +256,7 @@ function detectCandidates(school: SchoolId, bars: BarLite[]): Candidate[] {
   const piv = swings(bars);
   // Evenly sampled across the WHOLE history (first candle -> last candle),
   // never just the oldest setups, so stats represent the full backtest range.
-  const max = 120;
+  const max = 300;
 
   const push = (index: number, direction: Direction, patternIndex: number) => {
     const names = PATTERN_NAMES[school];
@@ -279,11 +279,81 @@ function detectCandidates(school: SchoolId, bars: BarLite[]): Candidate[] {
       // never the move after it (which would be future knowledge).
       const move = Math.abs(anchor.price - previous.price) / Math.max(anchor.price, 1);
       if (move < 0.0008) continue;
-      pushPivot(anchor.index, anchor.type === 'low' ? 'long' : 'short', i % PATTERN_NAMES[school].length);
+      // Gann labels follow the anchor itself (extreme type / move size) —
+      // no rotational naming. Harmonics/Elliott keep their stride sampling.
+      const gannIdx = school === 'gann'
+        ? (move > 0.025 ? 2 : anchor.type === 'low' ? 0 : 1)
+        : i % PATTERN_NAMES[school].length;
+      pushPivot(anchor.index, anchor.type === 'low' ? 'long' : 'short', gannIdx);
     }
   }
 
-  if (school === 'smc' || school === 'priceAction' || school === 'volume') {
+  if (school === 'priceAction') {
+    const highs = piv.filter((p) => p.type === 'high');
+    const lows = piv.filter((p) => p.type === 'low');
+    // Double top / double bottom: two equal extremes (within 0.35%).
+    for (let i = 1; i < highs.length; i++) {
+      const a = highs[i - 1]; const b = highs[i];
+      if (b.index > a.index + 3 && Math.abs(b.price - a.price) <= a.price * 0.0035) pushPivot(b.index, 'short', 0);
+    }
+    for (let i = 1; i < lows.length; i++) {
+      const a = lows[i - 1]; const b = lows[i];
+      if (b.index > a.index + 3 && Math.abs(b.price - a.price) <= a.price * 0.0035) pushPivot(b.index, 'long', 1);
+    }
+    // Head & shoulders / inverse: middle extreme beyond equal shoulders.
+    for (let i = 2; i < highs.length; i++) {
+      const h1 = highs[i - 2]; const h2 = highs[i - 1]; const h3 = highs[i];
+      if (h2.price > h1.price && h2.price > h3.price && Math.abs(h1.price - h3.price) <= h2.price * 0.015) pushPivot(h3.index, 'short', 6);
+    }
+    for (let i = 2; i < lows.length; i++) {
+      const l1 = lows[i - 2]; const l2 = lows[i - 1]; const l3 = lows[i];
+      if (l2.price < l1.price && l2.price < l3.price && Math.abs(l1.price - l3.price) <= l2.price * 0.015) pushPivot(l3.index, 'long', 6);
+    }
+    // Support rebound / resistance rejection at causal displacement pivots.
+    for (let i = 1; i < piv.length; i++) {
+      const previous = piv[i - 1];
+      const current = piv[i];
+      const displacement = Math.abs(current.price - previous.price) / Math.max(current.price, 1);
+      if (displacement < 0.0015) continue;
+      pushPivot(current.index, current.type === 'low' ? 'long' : 'short', current.type === 'low' ? 2 : 3);
+    }
+    // Triangle breakout: converging last two highs/lows, close beyond.
+    let lastTriIdx = -999;
+    for (let j = 30; j < bars.length - 1; j++) {
+      if (j - lastTriIdx < 20) continue;
+      const hs = highs.filter((p) => p.index + CONFIRM_BARS <= j).slice(-2);
+      const ls = lows.filter((p) => p.index + CONFIRM_BARS <= j).slice(-2);
+      if (hs.length < 2 || ls.length < 2) continue;
+      const h1 = hs[0]; const h2 = hs[1]; const l1 = ls[0]; const l2 = ls[1];
+      const contracting = h2.price < h1.price && l2.price > l1.price && (h2.price - l2.price) < (h1.price - l1.price) * 0.8;
+      if (!contracting) continue;
+      if (bars[j].c > h2.price) { push(j + 1, 'long', 7); lastTriIdx = j; }
+      else if (bars[j].c < l2.price) { push(j + 1, 'short', 7); lastTriIdx = j; }
+    }
+    // Candlestick patterns: engulfing + pin bars (confirmed next bar).
+    // BarLite carries no open; previous close is the standard open proxy
+    // (same convention as khulio's SMC input construction).
+    for (let i = 2; i < bars.length - 1; i++) {
+      const b = bars[i]; const p = bars[i - 1]; const pp = bars[i - 2];
+      if (!b || !p || !pp) continue;
+      const open = p.c;
+      const prevOpen = pp.c;
+      const bullEng = b.c > open && b.c >= prevOpen && open <= p.c && p.c < prevOpen;
+      const bearEng = b.c < open && b.c <= prevOpen && open >= p.c && p.c > prevOpen;
+      if (bullEng) push(i + 1, 'long', 4);
+      else if (bearEng) push(i + 1, 'short', 4);
+      const body = Math.abs(b.c - open);
+      const range = b.h - b.l;
+      if (body > 0 && range > 0) {
+        const lowerWick = Math.min(open, b.c) - b.l;
+        const upperWick = b.h - Math.max(open, b.c);
+        if (lowerWick > body * 2 && upperWick < body * 0.8) push(i + 1, 'long', 5);
+        else if (upperWick > body * 2 && lowerWick < body * 0.8) push(i + 1, 'short', 5);
+      }
+    }
+  }
+
+  if (school === 'smc' || school === 'volume') {
     for (let i = 1; i < piv.length; i++) {
       const previous = piv[i - 1];
       const current = piv[i];
@@ -294,9 +364,6 @@ function detectCandidates(school: SchoolId, bars: BarLite[]): Candidate[] {
       let pattern = 0;
       if (school === 'smc') {
         pattern = displacement > 0.01 ? 2 : (previous.type === current.type ? 0 : 1);
-      } else if (school === 'priceAction') {
-        const similar = displacement < 0.015;
-        pattern = similar ? (current.type === 'high' ? 0 : 1) : (current.type === 'low' ? 2 : 3);
       } else {
         const volume = finite(bars[current.index]?.v, 0);
         const avg = bars.slice(Math.max(0, current.index - 20), current.index + 1)
@@ -311,11 +378,43 @@ function detectCandidates(school: SchoolId, bars: BarLite[]): Candidate[] {
   if (school === 'quant') {
     const fast = ema(bars, 9);
     const slow = ema(bars, 21);
+    // RSI(14) with Wilder-style smoothing (band + reversal triggers).
+    const rsi: number[] = new Array(bars.length).fill(50);
+    let gain = 0; let loss = 0;
+    for (let i = 1; i < bars.length; i++) {
+      const d = bars[i].c - bars[i - 1].c;
+      gain += ((d > 0 ? d : 0) - gain) / 14;
+      loss += ((d < 0 ? -d : 0) - loss) / 14;
+      rsi[i] = loss <= 0 ? 100 : 100 - 100 / (1 + gain / loss);
+    }
+    // Bollinger(20, 2) bands for the volatility-band trigger.
+    const upBand: number[] = new Array(bars.length).fill(NaN);
+    const dnBand: number[] = new Array(bars.length).fill(NaN);
+    for (let i = 19; i < bars.length; i++) {
+      let s = 0;
+      for (let k = i - 19; k <= i; k++) s += bars[k].c;
+      const m = s / 20;
+      let v = 0;
+      for (let k = i - 19; k <= i; k++) v += (bars[k].c - m) ** 2;
+      const sd = Math.sqrt(v / 20);
+      upBand[i] = m + 2 * sd;
+      dnBand[i] = m - 2 * sd;
+    }
+    let lastBandIdx = -999;
     for (let i = 25; i < bars.length - 1; i++) {
       const crossedUp = fast[i - 1] <= slow[i - 1] && fast[i] > slow[i];
       const crossedDown = fast[i - 1] >= slow[i - 1] && fast[i] < slow[i];
-      if (!crossedUp && !crossedDown) continue;
-      push(i, crossedUp ? 'long' : 'short', found.length % PATTERN_NAMES.quant.length);
+      if (crossedUp || crossedDown) { push(i, crossedUp ? 'long' : 'short', 0); continue; }
+      if (i - lastBandIdx > 20 && Number.isFinite(upBand[i])) {
+        if (bars[i].c < dnBand[i] && rsi[i] < 35) { push(i, 'long', 2); lastBandIdx = i; continue; }
+        if (bars[i].c > upBand[i] && rsi[i] > 65) { push(i, 'short', 2); lastBandIdx = i; continue; }
+      }
+      if (rsi[i - 1] < 30 && rsi[i] >= 30) { push(i, 'long', 3); continue; }
+      if (rsi[i - 1] > 70 && rsi[i] <= 70) { push(i, 'short', 3); continue; }
+      const mom = bars[i].c - bars[i - 10].c;
+      const momPrev = bars[i - 1].c - bars[i - 11].c;
+      if (momPrev <= 0 && mom > 0 && fast[i] > slow[i]) push(i, 'long', 1);
+      else if (momPrev >= 0 && mom < 0 && fast[i] < slow[i]) push(i, 'short', 1);
     }
   }
 

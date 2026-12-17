@@ -12,6 +12,7 @@ import { computeDelta, computeVolumeProfile, detectSweeps, type OrderFlowConfig 
 import { autoAnchorPivots, buildFanRays, buildFanSeries, computeMacd, normalizeManualPivot, resolvePivot, sq9Levels, type GannConfig, type ManualPivot, type Sq9Pivot } from '@/lib/gannTools';
 import { detectConfluenceAlerts } from '@/lib/confluence';
 import { detectDivergences } from '@/lib/divergence';
+import { fetchAggTradesWindow, aggregateFootprint, footprintPoc, type FootprintCandles, type AggTradeLike } from '@/lib/footprint';
 import { SQ9_ANGLES, solarDegreeMarks } from '@/utils/gannGeometry';
 import { mergeLiveBar, useBinanceLive } from '@/lib/useBinanceLive';
 import { detectElliottWaves, ELLIOTT_STRUCTURE_COLORS } from '@/lib/elliott';
@@ -203,6 +204,10 @@ interface Props {
   declutter?: boolean;
   /** Divergence layer (owner): RSI pane + price/oscillator connector lines. */
   showDivergence?: boolean;
+  /** Cumulative delta (CVD) pane — VOL school sub-layer. */
+  showCvd?: boolean;
+  /** Footprint clusters from aggTrades for the visible window. */
+  showFootprint?: boolean;
   /** Open demo positions drawn as entry lines with live PnL tags (Exness-style). */
   demoPositions?: Array<{ id: string; side: 'buy' | 'sell'; lot: number; entry: number; sl: number; tp1: number; pnl: number; pnlAtSl: number; pnlAtTp: number; entryTs: number }>;
   onCloseDemoPosition?: (id: string) => void;
@@ -215,7 +220,7 @@ export default function GannamoChart({
   symbol, frame, mode, cfg, smcCfg, gannCfg, layers, manualPivot, pivotPicker,
   gannPicker, orderFlow, onReplayExit, onAddSq9Pivot, onAddFanPivot, autoAnchorKind, autoAnchorSeq,
   meta, daily, ephemeris, onToggleLayer, onToggleFlowTool, onToggleFan, onOpenSettings, onManualPivot, onStatus, onNetworkError, onPrice, onChartBars, retryKey = 0, drawingTool = null, drawingMagnet = true, drawingsHiddenToken = 0, drawingsClearToken = 0, drawingStyle, drawingErase = false, drawingsHidden = false, drawingCancelToken = 0, drawingRestyleToken = 0, drawingDeleteSelectedToken = 0, drawingHideSelectedToken = 0, onDrawingSelect, onDrawingPlaced, drawingsPanelOpen = false,
-  advanced, market, onAiUpdate, autoScan, schoolPlan = null, schoolTargetExtras = [], institutional = [], target, fitRequest = 0, laserToken = 0, simpleMode = false, disableAstro = false, declutter = false, showDivergence = false, demoPositions = [], onCloseDemoPosition, onSelectDemoPosition, onModifyDemoPosition, drawingLockToken = 0, drawingDuplicateToken = 0, focusHarmonic = null, t,
+  advanced, market, onAiUpdate, autoScan, schoolPlan = null, schoolTargetExtras = [], institutional = [], target, fitRequest = 0, laserToken = 0, simpleMode = false, disableAstro = false, declutter = false, showDivergence = false, showCvd = false, showFootprint = false, demoPositions = [], onCloseDemoPosition, onSelectDemoPosition, onModifyDemoPosition, drawingLockToken = 0, drawingDuplicateToken = 0, focusHarmonic = null, t,
 }: Props) {
   const boxRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -549,7 +554,9 @@ export default function GannamoChart({
     const flush = () => {
       analysisKeyRef.current = key;
       analysisLastRef.current = performance.now();
-      setAnalysisBars(cleanBars.length > ANALYSIS_CAP ? cleanBars.slice(-ANALYSIS_CAP) : cleanBars);
+      const visSpan = visibleRef.current ? Math.max(0, visibleRef.current.to - visibleRef.current.from) : 0;
+      const capNow = Math.min(12000, Math.max(ANALYSIS_CAP, Math.round(visSpan * 1.5)));
+      setAnalysisBars(cleanBars.length > capNow ? cleanBars.slice(-capNow) : cleanBars);
     };
     const becameComplete = historyComplete && !prevCompleteRef.current;
     prevCompleteRef.current = historyComplete;
@@ -656,6 +663,84 @@ export default function GannamoChart({
     () => (showDivergence ? detectDivergences(smc.swings, rsiSeries) : []),
     [showDivergence, smc.swings, rsiSeries],
   );
+  // Footprint: aggTrades for the VISIBLE window ("all" on screen). Cache is
+  // kept per symbol:frame; only missing time-gaps are fetched (sequential
+  // pagination — parallel slices trip the REST rate limit in practice).
+  const footprintCacheRef = useRef<FootprintCandles>(new Map());
+  const footprintRowSizeRef = useRef(1);
+  const footprintOwnerRef = useRef('');
+  const footprintFetchedRef = useRef<Set<number>>(new Set());
+  const footprintRangesRef = useRef<Array<[number, number]>>([]);
+  const [footprintVersion, setFootprintVersion] = useState(0);
+  useEffect(() => {
+    if (!showFootprint || !ready || !bars.length) return;
+    const stepMs = (frameSeconds[frame] || 86400) * 1000;
+    const vis = visibleRef.current;
+    const toIdx = Math.min(bars.length - 1, Math.ceil(vis?.to ?? bars.length - 1));
+    const rawFrom = Math.floor(vis?.from ?? bars.length - 200);
+    const fromIdx = Math.max(0, Math.min(rawFrom, Math.max(0, toIdx - 149)));
+    if (toIdx < fromIdx) return;
+    const startMs = bars[fromIdx].ts * 1000;
+    const endMs = bars[toIdx].ts * 1000 + stepMs - 1;
+    const owner = `${symbol}:${frame}`;
+    if (footprintOwnerRef.current !== owner) {
+      footprintOwnerRef.current = owner;
+      footprintCacheRef.current = new Map();
+      footprintFetchedRef.current = new Set();
+      footprintRangesRef.current = [];
+      const winRanges = bars.slice(fromIdx, toIdx + 1).map((b) => b.h - b.l).filter((v) => Number.isFinite(v) && v > 0).sort((a, b) => a - b);
+      const medRange = winRanges.length ? winRanges[Math.floor(winRanges.length / 2)] : 0;
+      footprintRowSizeRef.current = Math.max(unit, medRange / 30, 1e-7);
+    }
+    const rowSize = footprintRowSizeRef.current;
+    const binSym = meta[symbol]?.symbol || `${symbol.toUpperCase()}USDT`;
+    canvasRef.current?.parentElement?.setAttribute('data-footprint-window', `${fromIdx}-${toIdx}/${bars.length} vis:${vis?.from ?? '?'}-${vis?.to ?? '?'}`);
+    // Missing gaps inside the visible window (newest first for instant feedback).
+    const gaps: Array<[number, number]> = [];
+    let cursor = startMs;
+    const sortedRanges = [...footprintRangesRef.current].sort((a, b) => a[0] - b[0]);
+    for (const [gs, ge] of sortedRanges) {
+      if (ge < cursor) continue;
+      if (gs > cursor) gaps.push([cursor, Math.min(gs - 1, endMs)]);
+      cursor = Math.max(cursor, ge + 1);
+      if (cursor > endMs) break;
+    }
+    if (cursor <= endMs) gaps.push([cursor, endMs]);
+    if (!gaps.length) return;
+    gaps.sort((a, b) => b[1] - a[1]);
+    let cancelled = false;
+    const runGaps = async () => {
+      for (const [gs, ge] of gaps) {
+        if (cancelled) return;
+        const tmp: FootprintCandles = new Map();
+        await fetchAggTradesWindow(binSym, gs, ge, {
+          maxTrades: 900_000,
+          slices: 8,
+          onChunk: (chunk: AggTradeLike[]) => {
+            if (cancelled) return;
+            aggregateFootprint(chunk, stepMs, rowSize, tmp);
+            for (const [cts, rows] of tmp) footprintCacheRef.current.set(cts, rows);
+            setFootprintVersion((v) => v + 1);
+          },
+        }).catch(() => undefined);
+        if (cancelled) return;
+        footprintRangesRef.current = [...footprintRangesRef.current, [gs, ge] as [number, number]].sort((a, b) => a[0] - b[0]);
+      }
+    };
+    void runGaps();
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [showFootprint, ready, symbol, frame, bars.length, visibleRange, unit]);
+
+  const cvdSeries = useMemo(() => {
+    if (!showCvd) return [];
+    let acc = 0;
+    return analysisDisplayBars.map((b) => {
+      const v = Number.isFinite(b.v) ? b.v : 0;
+      acc += b.c >= b.o ? v : -v;
+      return acc;
+    });
+  }, [showCvd, analysisDisplayBars]);
 
   const profileRows = useMemo(
     () => [{ key: 'Y', profile: profiles.prev }, { key: 'T', profile: profiles.today }]
@@ -663,7 +748,7 @@ export default function GannamoChart({
     [profiles],
   );
   const liveHarmonics = useMemo(
-    () => detectHarmonics(analysisDisplayBars, smc.swings, { ...advanced.harmonic, enabled: advanced.harmonic.enabled || layers.harmonic, fullHistory: historyComplete || !!advanced.harmonic.fullHistory, maxPatterns: historyComplete ? 2000 : Math.max(advanced.harmonic.maxPatterns || 0, 50) }),
+    () => detectHarmonics(analysisDisplayBars, smc.swings, { ...advanced.harmonic, enabled: advanced.harmonic.enabled || layers.harmonic, fullHistory: historyComplete || !!advanced.harmonic.fullHistory, maxPatterns: historyComplete ? 2000 : Math.max(advanced.harmonic.maxPatterns || 0, 200) }),
     [analysisDisplayBars, smc.swings, advanced.harmonic, layers.harmonic, historyComplete],
   );
   // Archived drawings (seed + this device) merge under live detections by
@@ -723,7 +808,7 @@ export default function GannamoChart({
       if (ov && ov.n >= 30) return ov.hitRate;
       return forecastStats?.overall?.D?.hitRate ?? null;
     };
-    return forming.slice(0, 3).map((f) => ({ ...f, prob: probFor(f.name, f.stage) }));
+    return forming.slice(0, 6).map((f) => ({ ...f, prob: probFor(f.name, f.stage) }));
   }, [analysisDisplayBars, smc.swings, advanced.harmonic, layers.harmonic, forecastStats]);
   const elliott = useMemo(() => detectElliottWaves(analysisDisplayBars, smc.swings, { ...advanced.elliott, enabled: advanced.elliott.enabled || layers.elliott, maxSequences: 200 }, {
     macd,
@@ -1790,9 +1875,30 @@ export default function GannamoChart({
         const x = xOf(signal.index);
         const y = yOf(signal.type === 'bull' ? bar.l : bar.h);
         if (x == null || y == null || !inView(x)) continue;
-        ctx.fillStyle = signal.type === 'bull' ? '#FACC15' : '#fb7185';
+        const sweepCol = signal.type === 'bull' ? '#FACC15' : '#fb7185';
+        ctx.fillStyle = sweepCol;
         ctx.fillText(signal.type === 'bull' ? '▲' : '▼', x, signal.type === 'bull' ? y + 12 : y - 12);
+        // Wick line + price label so sweeps read clearly (owner VOL clarity).
+        ctx.strokeStyle = sweepCol;
+        ctx.lineWidth = 1.4;
+        ctx.setLineDash([3, 3]);
+        ctx.beginPath();
+        ctx.moveTo(x, y);
+        ctx.lineTo(x, signal.type === 'bull' ? y + 26 : y - 26);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.font = '9px Tahoma, Arial';
+        ctx.textAlign = 'left';
+        ctx.fillText(`Sweep $${fmt(signal.type === 'bull' ? bar.l : bar.h, unit)}`, x + 6, signal.type === 'bull' ? y + 24 : y - 16);
+        ctx.font = 'bold 12px Tahoma, Arial';
+        ctx.textAlign = 'center';
         drawnSweeps++;
+      }
+      if (drawnSweeps === 0) {
+        ctx.font = '10px Tahoma, Arial';
+        ctx.textAlign = 'left';
+        ctx.fillStyle = 'rgba(148,163,184,.9)';
+        ctx.fillText(arUI ? 'سحب السيولة: لا أحداث في النطاق الحالي — حرّك الشارت' : 'Sweep: no events in current view — pan the chart', 8, 20);
       }
       ctx.restore();
     }
@@ -2531,6 +2637,60 @@ export default function GannamoChart({
       }
     }
 
+    // Footprint clusters: bid x ask rows per visible candle (aggTrades).
+    if (showFootprint && footprintCacheRef.current.size) {
+      canvas.parentElement?.setAttribute('data-footprint-candles', String(footprintCacheRef.current.size));
+      const fpStep = (frameSeconds[frame] || 86400) * 1000;
+      void fpStep;
+      const fpRowSize = footprintRowSizeRef.current || Math.max(unit, 1e-7);
+      const visFrom = visibleRef.current?.from ?? 0;
+      const visTo = visibleRef.current?.to ?? bars.length - 1;
+      const fxA = xOf(Math.max(0, Math.floor(visFrom)));
+      const fxB = xOf(Math.min(bars.length - 1, Math.floor(visFrom) + 1));
+      const barPx = fxA != null && fxB != null && fxB > fxA ? fxB - fxA : 7;
+      ctx.save();
+      for (let i = Math.max(0, Math.floor(visFrom)); i <= Math.min(bars.length - 1, Math.ceil(visTo)) && barPx >= 1.2; i++) {
+        const rows = footprintCacheRef.current.get(bars[i].ts * 1000);
+        if (!rows || !rows.size) continue;
+        const x = xOf(i);
+        if (x == null || !inView(x)) continue;
+        const wHalf = Math.max(2, barPx * 0.42);
+        let maxVol = 0;
+        for (const r of rows.values()) maxVol = Math.max(maxVol, r.bid + r.ask);
+        if (maxVol <= 0) continue;
+        const poc = footprintPoc(rows);
+        for (const [level, r] of rows) {
+          const yTop = yOf(level + fpRowSize);
+          const yBot = yOf(level);
+          if (yTop == null || yBot == null) continue;
+          const rh = Math.max(1, yBot - yTop);
+          const bw = (r.bid / maxVol) * wHalf;
+          const aw = (r.ask / maxVol) * wHalf;
+          ctx.fillStyle = 'rgba(251,113,133,.75)';
+          ctx.fillRect(x - wHalf, yTop, bw, rh);
+          ctx.fillStyle = 'rgba(52,211,153,.75)';
+          ctx.fillRect(x, yTop, aw, rh);
+          const imb = r.ask > 0 && r.ask >= r.bid * 3 ? 1 : r.bid > 0 && r.bid >= r.ask * 3 ? -1 : 0;
+          if (imb !== 0) {
+            ctx.strokeStyle = imb > 0 ? 'rgba(52,211,153,.95)' : 'rgba(251,113,133,.95)';
+            ctx.lineWidth = 1;
+            ctx.strokeRect(x - wHalf, yTop, wHalf * 2, rh);
+          }
+          if (poc === level) {
+            ctx.strokeStyle = 'rgba(245,192,66,.95)';
+            ctx.lineWidth = 1.4;
+            ctx.beginPath();
+            ctx.moveTo(x - wHalf - 1, yTop);
+            ctx.lineTo(x + wHalf + 1, yTop);
+            ctx.stroke();
+          }
+        }
+      }
+      ctx.restore();
+    } else if (showFootprint) {
+      canvas.parentElement?.setAttribute('data-footprint-candles', '0');
+    }
+
     // Staged harmonic forecasts (XAB/XABC): formed legs solid-violet, projected
     // D zone + dashed path to TP1/SL with measured stage probability.
     if (layers.harmonic && liveForming.length) {
@@ -2622,6 +2782,59 @@ export default function GannamoChart({
         }
       }
       ctx.restore();
+    }
+
+    // Premium/Discount zones from the last dealing range (SMC standard).
+    if (layers.structure && smc.swings.length >= 2) {
+      const lastH = [...smc.swings].reverse().find((s) => s.type === 'high');
+      const lastL = [...smc.swings].reverse().find((s) => s.type === 'low');
+      if (lastH && lastL && lastH.price > lastL.price) {
+        const eq = (lastH.price + lastL.price) / 2;
+        const yH = yOf(lastH.price); const yL = yOf(lastL.price); const yE = yOf(eq);
+        if (yH != null && yL != null && yE != null) {
+          ctx.save();
+          ctx.fillStyle = 'rgba(251,113,133,.05)';
+          ctx.fillRect(0, Math.min(yH, yE), w - axisWidth, Math.max(1, Math.abs(yE - yH)));
+          ctx.fillStyle = 'rgba(52,211,153,.05)';
+          ctx.fillRect(0, Math.min(yE, yL), w - axisWidth, Math.max(1, Math.abs(yL - yE)));
+          ctx.setLineDash([2, 4]);
+          ctx.strokeStyle = 'rgba(226,232,240,.45)';
+          ctx.lineWidth = 1;
+          ctx.beginPath(); ctx.moveTo(0, yE); ctx.lineTo(w - axisWidth, yE); ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.font = '9px Tahoma, Arial'; ctx.textAlign = 'left';
+          ctx.fillStyle = 'rgba(251,113,133,.85)'; ctx.fillText('Premium', 8, Math.min(yH, yE) + 11);
+          ctx.fillStyle = 'rgba(52,211,153,.85)'; ctx.fillText('Discount', 8, Math.max(yE, yL) - 4);
+          ctx.fillStyle = 'rgba(226,232,240,.75)'; ctx.fillText('EQ 50%', 8, yE - 4);
+          ctx.restore();
+        }
+      }
+    }
+
+    // Auto trendlines from the last two confirmed swings (Price Action layer).
+    if (layers.strength && smc.swings.length >= 4) {
+      const trendFrom = (pair: Array<{ index: number; price: number }>) => {
+        if (pair.length < 2) return;
+        const [a, b] = pair;
+        const x1 = xOfA(a.index); const x2 = xOfA(b.index);
+        if (x1 == null || x2 == null || x2 <= x1) return;
+        const slope = (b.price - a.price) / Math.max(1, b.index - a.index);
+        const idxRightA = b.index + Math.max(20, (to - (b.index + analysisOffset)) * 0.6);
+        const y2 = yOf(b.price + slope * (idxRightA - b.index));
+        const y1 = yOf(a.price);
+        if (y1 == null || y2 == null) return;
+        ctx.save();
+        ctx.setLineDash([6, 4]);
+        ctx.strokeStyle = 'rgba(245,192,66,.75)';
+        ctx.lineWidth = 1.3;
+        ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(w - axisWidth, y2); ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
+      };
+      const hs = smc.swings.filter((s) => s.type === 'high').slice(-2);
+      const ls = smc.swings.filter((s) => s.type === 'low').slice(-2);
+      if (hs.length === 2) trendFrom(hs);
+      if (ls.length === 2) trendFrom(ls);
     }
 
     if (layers.liquidity) {
@@ -2737,11 +2950,13 @@ export default function GannamoChart({
       ctx.font = 'bold 13px Tahoma, Arial';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
+      let drawnManipulations = 0;
       for (const event of liquidityData.manipulations) {
         if (event.index < from || event.index > to || event.index >= bars.length) continue;
         const x = xOf(event.index);
         const y = yOf(event.price);
         if (x == null || y == null || !inView(x)) continue;
+        drawnManipulations++;
         const fake = event.type === 'MANIPULATION';
         const color = fake ? '#fb7185' : '#34d399';
         ctx.fillStyle = color;
@@ -2761,6 +2976,13 @@ export default function GannamoChart({
             detail: event.detail,
           },
         });
+      }
+      if (drawnManipulations === 0) {
+        ctx.save();
+        ctx.font = '10px Tahoma, Arial'; ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+        ctx.fillStyle = 'rgba(148,163,184,.9)';
+        ctx.fillText(arUI ? 'التلاعب: لا أحداث في النطاق الحالي — حرّك الشارت' : 'Manipulation: no events in current view — pan the chart', 8, 36);
+        ctx.restore();
       }
       ctx.restore();
     }
@@ -2930,9 +3152,10 @@ export default function GannamoChart({
     // Indicator panes stacked at the canvas bottom: RSI (if on) above MACD
     // (if on). Each pane: max(64, 17% h). Points sampled by stride over the
     // visible range so fit-all stays readable instead of truncating to 200.
-    const indPanes: Array<'rsi' | 'macd' | 'divergence'> = [
+    const indPanes: Array<'rsi' | 'macd' | 'divergence' | 'cvd'> = [
       ...(gannCfg.showRsi && !showDivergence && rsiSeries.length ? ['rsi' as const] : []),
       ...(showDivergence && rsiSeries.length ? ['divergence' as const] : []),
+      ...(showCvd && cvdSeries.length ? ['cvd' as const] : []),
       ...(gannCfg.showMacd && macd.histogram.length ? ['macd' as const] : []),
     ];
     root?.setAttribute('data-divergences', String(showDivergence ? divergences.length : 0));
@@ -2951,7 +3174,32 @@ export default function GannamoChart({
       ctx.lineTo(w, top + 0.5);
       ctx.stroke();
       let start = Math.max(0, from);
-      if (pane === 'rsi' || pane === 'divergence') {
+      if (pane === 'cvd') {
+        let end = Math.min(to, bars.length - 1, cvdSeries.length - 1);
+        let start = Math.max(0, from);
+        if (end < start) { end = cvdSeries.length - 1; start = Math.max(0, end - 499); }
+        const stride = Math.max(1, Math.ceil(Math.max(1, end - start + 1) / 500));
+        let mn = Infinity; let mx = -Infinity;
+        for (let i = start; i <= end; i += stride) { const v = cvdSeries[i]; if (Number.isFinite(v)) { mn = Math.min(mn, v); mx = Math.max(mx, v); } }
+        if (!Number.isFinite(mn) || !Number.isFinite(mx) || mx <= mn) { mn = -1; mx = 1; }
+        const yForCvd = (v: number) => top + indPaneH - 6 - ((Math.max(mn, Math.min(mx, v)) - mn) / (mx - mn)) * (indPaneH - 12);
+        ctx.beginPath();
+        let started = false;
+        for (let i = start; i <= end; i += stride) {
+          const x = xOf(i);
+          const value = cvdSeries[i];
+          if (x == null || !inView(x) || !Number.isFinite(value)) { started = false; continue; }
+          const y = yForCvd(value);
+          if (!started) { ctx.moveTo(x, y); started = true; } else ctx.lineTo(x, y);
+        }
+        ctx.strokeStyle = 'rgba(245,197,66,.95)';
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+        ctx.fillStyle = 'rgba(253,230,138,.85)';
+        ctx.font = '10px sans-serif';
+        ctx.textAlign = 'left';
+        ctx.fillText(arUI ? 'الدلتا التراكمية CVD' : 'Cumulative Delta (CVD)', 8, top + 12);
+      } else if (pane === 'rsi' || pane === 'divergence') {
         let end = Math.min(to, bars.length - 1, rsiSeries.length - 1);
         if (end < start) { end = rsiSeries.length - 1; start = Math.max(0, end - 499); }
         const stride = Math.max(1, Math.ceil(Math.max(1, end - start + 1) / 500));
@@ -3862,14 +4110,14 @@ export default function GannamoChart({
     root?.setAttribute('data-unicorn-count', String(institutionalCounts.unicorn));
 
     ctx.restore();
-  }, [bars, frame, mode, cfg, smcCfg, gannCfg, layers, ephemeris, aspectLines, smc, pivot, fanRays, renderSq9Pivots, unit, visibleRange, macd, gannCfg.showMacd, inspector, orderFlow, profiles, deltaData, sweeps, replayIndex, flowAlert, displayBars, analysisDisplayBars, elliott, harmonics, liquidityData, mergedSetups, advanced, market, autoScan, schoolPlan, schoolTargetExtras, institutionalCounts, target, laserToken, simpleMode, ladder, ladderAnchors, levelFocus, showPastHits, demoPositions, drawLiquidity, rsiSeries, liveForming, userDrawings, drawingsHidden, selectedDrawingId, focusHarmonic, showDivergence, divergences]);
+  }, [bars, frame, mode, cfg, smcCfg, gannCfg, layers, ephemeris, aspectLines, smc, pivot, fanRays, renderSq9Pivots, unit, visibleRange, macd, gannCfg.showMacd, inspector, orderFlow, profiles, deltaData, sweeps, replayIndex, flowAlert, displayBars, analysisDisplayBars, elliott, harmonics, liquidityData, mergedSetups, advanced, market, autoScan, schoolPlan, schoolTargetExtras, institutionalCounts, target, laserToken, simpleMode, ladder, ladderAnchors, levelFocus, showPastHits, demoPositions, drawLiquidity, rsiSeries, liveForming, userDrawings, drawingsHidden, selectedDrawingId, focusHarmonic, showDivergence, divergences, showCvd, showFootprint]);
 
   drawRef.current = draw;
   useEffect(() => { if (ready) requestAnimationFrame(draw); }, [ready]);
   // Drawer/settings prop changes (gannCfg pivots, layers, smcCfg, ...) must
   // repaint even when bars are static — no cleanBars change and no live tick
   // would otherwise trigger a redraw (SQ9 auto-anchor pivots never stamped).
-  useEffect(() => { if (ready) requestAnimationFrame(() => drawRef.current()); }, [ready, gannCfg, layers, smcCfg, advanced, orderFlow, cfg, inspector, analysisBars, showDivergence, showPastHits]);
+  useEffect(() => { if (ready) requestAnimationFrame(() => drawRef.current()); }, [ready, gannCfg, layers, smcCfg, advanced, orderFlow, cfg, inspector, analysisBars, showDivergence, showPastHits, showCvd, showFootprint, footprintVersion]);
 
   // --- Exness-style drawing hit-tests (tap on the drawing itself) ---
   // Candle step in seconds, derived from the actual bars so invented future
@@ -4396,7 +4644,7 @@ export default function GannamoChart({
     return formatChartTime(parsed) || inspector.badge.time;
   })() : '';
 
-  const indPaneCount = (gannCfg.showRsi && !showDivergence ? 1 : 0) + (showDivergence ? 1 : 0) + (gannCfg.showMacd ? 1 : 0);
+  const indPaneCount = (gannCfg.showRsi && !showDivergence ? 1 : 0) + (showDivergence ? 1 : 0) + (showCvd ? 1 : 0) + (gannCfg.showMacd ? 1 : 0);
 
   return (
     <div

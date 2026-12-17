@@ -188,6 +188,8 @@ export default function Page() {
   const [layers, setLayers] = useState<StrategyLayers>(ALL_LAYERS);
   const [selectedSchools, setSelectedSchools] = useState<SchoolId[]>(['omni']);
   const [showDivergence, setShowDivergence] = useState(false);
+  const [showCvd, setShowCvd] = useState(false);
+  const [showFootprint, setShowFootprint] = useState(false);
   // Saved layouts (owner: Restore-my-charts equivalent — named view snapshots).
   const [savedLayouts, setSavedLayouts] = useState<Array<{ id: string; name: string; symbol: string; frame: string; schools: SchoolId[]; gannCfg: unknown }>>(() => {
     try {
@@ -231,7 +233,7 @@ export default function Page() {
     });
   }, []);
   const [activeTab, setActiveTab] = useState<Tab>('chart');
-  const [dockTab, setDockTab] = useState<'strategies' | 'analysis' | 'lists' | 'none'>('none');
+  const [dockTab, setDockTab] = useState<'strategies' | 'merged' | 'analysis' | 'lists' | 'none'>('none');
   const dockRef = useRef<HTMLDivElement | null>(null);
   const [focus, setFocus] = useState<{ modal: SettingsModal; section: string; seq: number } | null>(null);
   const [, setInsight] = useState('—');
@@ -1014,6 +1016,8 @@ export default function Page() {
     if (school === 'volume') return [
       row('profile', t('tool.profile'), '📊', orderFlow.profile.enabled, () => toggleControl('profile'), gear('profile')),
       row('delta', t('tool.delta'), '⚖️', orderFlow.delta.enabled, () => toggleControl('delta'), gear('delta')),
+      row('cvd', lang === 'en' ? 'Cumulative Delta' : 'الدلتا التراكمية', 'Σ', showCvd, () => setShowCvd((v) => !v)),
+      row('footprint', lang === 'en' ? 'Footprint clusters' : 'بصمة التداول (Footprint)', '▤', showFootprint, () => setShowFootprint((v) => !v)),
       row('sweep', t('tool.sweep'), '⚡', orderFlow.sweep.enabled, () => toggleControl('sweep'), gear('sweep')),
       // Replay is NOT here: sole entry is the top-bar button beside the timeframe.
       row('liquidity', t('tool.liquidity'), '💧', layers.liquidity, () => toggleControl('liquidity'), gear('liquidity')),
@@ -1719,7 +1723,7 @@ export default function Page() {
                     target={chartTarget}
                     fitRequest={fitRequest}
                     laserToken={laserToken}
-                    simpleMode={!proMode} declutter showDivergence={showDivergence}
+                    simpleMode={!proMode} declutter={!selectedSchools.includes('volume') && !selectedSchools.includes('smc')} showDivergence={showDivergence} showCvd={showCvd} showFootprint={showFootprint}
                     disableAstro={juliusVip}
                     onManualPivot={handleManualPivot} onStatus={setStatus} onPrice={setLastPrice} onChartBars={handleChartBars}
                     drawingTool={drawingTool} drawingMagnet={drawingMagnet}
@@ -2045,9 +2049,12 @@ export default function Page() {
                    onAutoDraw={runAi}
                     t={t}
                  />
-                  {/* Merged trades ONCE, below the strategy buttons (owner:
-                      no duplicate card above/below the selected school). */}
-                  <div data-combined-trades="true" className="mt-2">
+                </div>
+
+                {/* Merged trades live ONLY behind the deck merged button (owner:
+                    strategies sheet = school buttons only, no combined card). */}
+                <div className={dockTab === 'merged' ? 'block' : 'hidden md:block'}>
+<div data-combined-trades="true" className="mt-2">
                     <TradePlanPanel
                       plans={schoolAudit.members.length ? schoolAudit.members : schoolAudit.plans}
                       fused={schoolAudit.result}
@@ -2366,7 +2373,7 @@ export default function Page() {
                     ['lists', '★', t('nav.watchlists'), 198],
                   ] as const).map(([id, icon, label, angle]) => {
                     const rad = (angle * Math.PI) / 180;
-                    const active = id === 'trade' ? dockTab === 'none' : id === 'merged' ? dockTab === 'strategies' : id === dockTab;
+                    const active = id === 'trade' ? dockTab === 'none' : id === 'merged' ? dockTab === 'merged' : id === dockTab;
                     return (
                       <button
                         key={id}
@@ -2377,7 +2384,8 @@ export default function Page() {
                         title={label}
                         onClick={() => {
                           if (id === 'merged') {
-                            navigate('strategies');
+                            if (dockTab === 'merged') setDockTab('none');
+                            else setDockTab('merged');
                             window.setTimeout(() => {
                               document.querySelector('[data-combined-trades="true"]')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
                             }, 80);
