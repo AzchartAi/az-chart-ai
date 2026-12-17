@@ -38,7 +38,14 @@ const PLANET_GLYPHS: Record<string, string> = {
 const intraday = (f: string) => !['1D', '1W'].includes(f);
 const chartTime = (b: Bar, _f: string) => b.ts as UTCTimestamp;
 const decimals = (u: number) => (u >= 1 ? 2 : u >= 0.1 ? 3 : u >= 0.01 ? 4 : 5);
-const fmt = (n: number | null | undefined, u = 1) => n == null || !Number.isFinite(n) ? '—' : Number(n).toLocaleString('en-US', { minimumFractionDigits: decimals(u), maximumFractionDigits: decimals(u) });
+const fmt = (n: number | null | undefined, u = 1) => n == null || !Number.isFinite(n) ? '\u2014' : Number(n).toLocaleString('en-US', { minimumFractionDigits: decimals(u), maximumFractionDigits: decimals(u) });
+// Price-axis only: round ticks drop the trailing zeros (54,000 not 54,000.00)
+// while real prices keep their unit precision (61,093.44).
+const fmtAxis = (n: number, u = 1) => {
+  if (!Number.isFinite(n)) return '\u2014';
+  const d = decimals(u);
+  return Number(n).toLocaleString('en-US', { minimumFractionDigits: Number.isInteger(n) ? 0 : d, maximumFractionDigits: d });
+};
 
 const frameSeconds: Record<string, number> = {
   '1m': 60, '5m': 300, '15m': 900, '30m': 1800,
@@ -374,6 +381,11 @@ export default function GannamoChart({
   // Throttled snapshot feeding the heavy detectors (see snapshot effect below).
   const [analysisBars, setAnalysisBars] = useState<Bar[]>([]);
   const [status, setStatus] = useState(t('chart.loading'));
+  // Status is a transient diagnostic: shown while loading/backfilling, hidden
+  // once the chart is ready, kept forever on errors (owner: it hung over the
+  // time axis). Drawing mode forces it back because it hosts the cancel "✕".
+  const [statusVisible, setStatusVisible] = useState(true);
+  const statusStickyRef = useRef(false);
   const [ready, setReady] = useState(false);
   const [visibleRange, setVisibleRange] = useState<{ from: number; to: number } | null>(null);
   // olderLoads as a ref (not state): backfill batches bump it constantly and a
@@ -640,6 +652,13 @@ export default function GannamoChart({
   useEffect(() => {
     setCountdown(countdownText(frame));
   }, [frame, tick]);
+
+  useEffect(() => {
+    setStatusVisible(true);
+    if (statusStickyRef.current) return;
+    const id = window.setTimeout(() => setStatusVisible(false), 2600);
+    return () => window.clearTimeout(id);
+  }, [status]);
 
   // Permanent harmonic seed archive for this symbol/frame (survives updates).
   useEffect(() => {
@@ -1378,6 +1397,8 @@ export default function GannamoChart({
     setHistoryComplete(false);
     pendingTimeViewRef.current = null;
     if (!Object.keys(daily).length) return;
+    statusStickyRef.current = false;
+    setStatusVisible(true);
     loadBars(symbol, frame, daily).then(({ bars: next, source, error }) => {
       if (cancelled) return;
       // Reuse a recently completed backfill for this symbol:frame instead of
@@ -1394,6 +1415,7 @@ export default function GannamoChart({
       }
       setBars(initialBars);
       const text = error ? `${source} · ${error}` : `${initialBars.length} · ${source}`;
+      statusStickyRef.current = Boolean(error);
       setStatus(text);
       onStatus?.(text);
       onNetworkError?.(error || '');
@@ -1492,6 +1514,7 @@ export default function GannamoChart({
       }
     }).catch(() => {
       if (cancelled) return;
+      statusStickyRef.current = true;
       setStatus(t('chart.noData'));
       onNetworkError?.(t('chart.noData'));
     });
@@ -1514,7 +1537,7 @@ export default function GannamoChart({
         // Normal (not Magnet): crosshair + price/time labels sit exactly under
         // the finger everywhere — near candles and in empty space alike (owner).
         crosshair: { mode: (LWC as any).CrosshairMode?.Normal ?? 0, vertLine: { color: '#4a5a8a', labelBackgroundColor: '#202a4a' }, horzLine: { color: '#4a5a8a', labelBackgroundColor: '#202a4a' } },
-        localization: { locale: 'ar-EG', priceFormatter: (p: number) => fmt(p, unit), timeFormatter: (time: unknown) => formatChartTime(time) },
+        localization: { locale: 'ar-EG', priceFormatter: (p: number) => fmtAxis(p, unit), timeFormatter: (time: unknown) => formatChartTime(time) },
       });
       const candle = chart.addSeries(LWC.CandlestickSeries, {
         upColor: '#26a69a', downColor: '#ef5350', borderVisible: false,
@@ -5522,7 +5545,7 @@ export default function GannamoChart({
         </div>
         );
       })()}
-      <div data-chart-status-line="true" className="pointer-events-none absolute bottom-7 left-2 z-20 max-w-[calc(100%-130px)] truncate rounded-md border border-line bg-[rgba(11,15,26,.55)] px-2 py-0.5 text-[9px] text-slate-400" translate="no" dir="ltr">
+      {(statusVisible || drawingTool) && <div data-chart-status-line="true" className="pointer-events-none absolute bottom-7 left-2 z-20 max-w-[calc(100%-130px)] truncate rounded-md border border-line bg-[rgba(11,15,26,.55)] px-2 py-0.5 text-[9px] text-slate-400" translate="no" dir="ltr">
         {status}
         {drawingTool && (
           <button
@@ -5535,7 +5558,7 @@ export default function GannamoChart({
             ✕
           </button>
         )}
-      </div>
+      </div>}
       {(() => {
         // Continue the chart's date row through the price-scale corner so the
         // axis reaches the right edge (owner request, image 2).
