@@ -700,6 +700,12 @@ export default function GannamoChart({
       focusFitKeyRef.current = key;
     } catch { /* retry on next data change */ }
   }, [focusHarmonic, harmonics, bars.length, analysisDisplayBars.length, symbol, frame, historyComplete]);
+  // Future space tied to the Sniper layer (owner): ON expands the right
+  // margin so projected D zones + future targets have room to draw.
+  useEffect(() => {
+    const chart = chartRef.current; if (!chart) return;
+    try { chart.timeScale().applyOptions({ rightOffset: showPastHits ? 160 : 25 }); } catch { /* noop */ }
+  }, [showPastHits, ready]);
   const liveForming = useMemo<Array<FormingHarmonicPattern & { prob: number | null }>>(() => {
     if (!layers.harmonic) return [];
     const forming = detectFormingHarmonics(analysisDisplayBars, smc.swings, { ...advanced.harmonic, enabled: true });
@@ -1428,7 +1434,7 @@ export default function GannamoChart({
           // Restoring a time range clamps its right edge to the last bar;
           // re-apply the future offset so the empty area after the last
           // candle (where drawings can be placed) survives the backfill.
-          chart.timeScale().applyOptions({ rightOffset: 25 });
+          chart.timeScale().applyOptions({ rightOffset: showPastHits ? 160 : 25 });
           const visible = chart.timeScale().getVisibleLogicalRange();
           if (visible) {
             visibleRef.current = { from: visible.from, to: visible.to };
@@ -2328,7 +2334,7 @@ export default function GannamoChart({
         const coords = points.map((point) => ({ x: xOfA(point.index), y: yOf(point.price) }));
         const visible = coords.filter((point) => point.x != null && point.y != null && inView(point.x as number));
         const pathPts = coords.filter((point) => point.x != null && point.y != null);
-        if (!isFocus && drawnHarmonics >= 24) continue;
+        if (!isFocus && drawnHarmonics >= 300) continue;
         let drewThis = false;
         if (isFocus || visible.length >= 2) {
           drawnHarmonics += 1;
@@ -2342,13 +2348,51 @@ export default function GannamoChart({
             else ctx.lineTo(point.x as number, point.y as number);
           });
           if (pathPts.length >= 3) ctx.closePath();
-          ctx.fillStyle = isFocus ? 'rgba(245,192,66,.13)' : 'rgba(34,211,238,.06)';
+          const dirRgb = pattern.direction === 'bear' ? '251,113,133' : '52,211,153';
+          const scoreNorm = Math.min(1, Math.max(0, pattern.score / 100));
+          ctx.fillStyle = isFocus ? 'rgba(245,192,66,.13)' : `rgba(${dirRgb},${(0.05 + 0.11 * scoreNorm).toFixed(3)})`;
           ctx.fill();
-          ctx.strokeStyle = isFocus ? '#F5C042' : '#22d3ee';
-          ctx.lineWidth = isFocus ? 2.2 : 1.2;
-          ctx.setLineDash([4, 4]);
-          ctx.stroke();
+          // Legs: formed legs solid; final C->D dashed while D is pending.
+          for (let li = 0; li < pathPts.length - 1; li++) {
+            ctx.beginPath();
+            ctx.moveTo(pathPts[li].x as number, pathPts[li].y as number);
+            ctx.lineTo(pathPts[li + 1].x as number, pathPts[li + 1].y as number);
+            ctx.strokeStyle = isFocus ? '#F5C042' : `rgba(${dirRgb},.92)`;
+            ctx.lineWidth = isFocus ? 2.2 : 1.4;
+            ctx.setLineDash(li === 3 && !pattern.completed ? [5, 4] : []);
+            ctx.stroke();
+          }
           ctx.setLineDash([]);
+          // Point markers + reversal-zone box at D (competitor-style labels).
+          {
+            const VL = ['X', 'A', 'B', 'C', 'D'];
+            const dC = coords[4];
+            for (let pi = 0; pi < coords.length; pi++) {
+              const c = coords[pi];
+              if (c.x == null || c.y == null || !inView(c.x)) continue;
+              ctx.beginPath();
+              ctx.arc(c.x as number, c.y as number, 2.6, 0, Math.PI * 2);
+              ctx.fillStyle = isFocus ? '#F5C042' : `rgba(${dirRgb},.95)`;
+              ctx.fill();
+              ctx.fillStyle = isFocus ? '#FDE68A' : `rgba(${dirRgb},1)`;
+              ctx.font = 'bold 8px Tahoma';
+              ctx.fillText(VL[pi], (c.x as number) + 4, (c.y as number) - 5);
+            }
+            const zTop = yOf(pattern.prz.high); const zBot = yOf(pattern.prz.low);
+            if (dC.x != null && zTop != null && zBot != null && inView(dC.x)) {
+              ctx.save();
+              ctx.setLineDash([4, 3]);
+              ctx.strokeStyle = `rgba(${dirRgb},.85)`; ctx.lineWidth = 1;
+              ctx.strokeRect((dC.x as number) - 30, Math.min(zTop, zBot), 60, Math.max(3, Math.abs(zBot - zTop)));
+              ctx.setLineDash([]);
+              if (isFocus || pattern.score >= 65) {
+                ctx.fillStyle = `rgba(${dirRgb},1)`; ctx.font = 'bold 7px Tahoma'; ctx.textAlign = 'center';
+                ctx.fillText('REVERSAL ZONE', dC.x as number, Math.min(zTop, zBot) - 3);
+                ctx.textAlign = 'left';
+              }
+              ctx.restore();
+            }
+          }
           if (isFocus) {
             // Focused pattern (khulio list tap): PRZ band at D + vertex labels
             // + dashed TP1/TP2/SL rays so the full plan reads off the chart.
@@ -2406,7 +2450,7 @@ export default function GannamoChart({
         ctx.font = '9px Tahoma, Arial';
         ctx.fillStyle = 'rgba(125,211,252,.95)';
         coords.slice(0, 4).forEach((point, index) => {
-          if (point.x == null || point.y == null || !inView(point.x)) return;
+          if (!drewThis || point.x == null || point.y == null || !inView(point.x)) return;
           ctx.fillText(ratios[index % ratios.length], point.x + 5, point.y - 5);
         });
         const dX = xOfA(pattern.points.D.index);
@@ -2418,7 +2462,9 @@ export default function GannamoChart({
           const weakPattern = pattern.tier === 'C' || pattern.score < 50;
           badges.push({
             id: `harmonic-${pattern.id}`,
-            text: `${pattern.direction === 'bull' ? '▲' : '▼'} ${pattern.name} مطابقة ${Math.round(pattern.score)}% (${pattern.passCount}/${pattern.checkCount} · ${pattern.tier})${winPct != null ? ` · نجاح ${Math.round(winPct)}%` : ''}${weakPattern ? ' · ضعيف' : ''} · PRZ $${fmt(mid, unit)}`,
+            text: isFocus
+              ? `${pattern.direction === 'bull' ? '▲' : '▼'} ${pattern.name} مطابقة ${Math.round(pattern.score)}% (${pattern.passCount}/${pattern.checkCount} · ${pattern.tier})${winPct != null ? ` · نجاح ${Math.round(winPct)}%` : ''}${weakPattern ? ' · ضعيف' : ''} · PRZ $${fmt(mid, unit)}`
+              : `${pattern.direction === 'bull' ? '▲' : '▼'} ${pattern.name} ${Math.round(pattern.score)}%`,
             color: weakPattern ? '#94a3b8' : pattern.direction === 'bull' ? '#34d399' : '#fb7185',
             y: dY,
             x: dX,
@@ -2459,18 +2505,38 @@ export default function GannamoChart({
         ctx.setLineDash([6, 4]);
         ctx.stroke();
         ctx.setLineDash([]);
-        const futureX = Math.min(w - axisWidth - 6, (lastPt.x as number) + 56);
+        const showFuture = showPastHits;
+        const lastIdxA = pts[pts.length - 1].index;
+        const prevIdxA = pts.length > 1 ? pts[pts.length - 2].index : lastIdxA - 10;
+        const projIdxA = lastIdxA + Math.max(10, lastIdxA - prevIdxA);
+        let futureX = Math.min(w - axisWidth - 6, (lastPt.x as number) + 56);
+        try {
+          const lx = (ts as any).logicalToCoordinate?.(projIdxA + analysisOffset) ?? null;
+          if (lx != null && Number.isFinite(lx)) futureX = Math.min(w - axisWidth - 6, lx as number);
+        } catch { /* keep pixel fallback */ }
         const dY = yOf(f.projectedD);
         const zoneTop = yOf(f.prz.high);
         const zoneBot = yOf(f.prz.low);
         const tpY = yOf(f.tp1);
         const slY = yOf(f.sl);
-        if (zoneTop != null && zoneBot != null) {
+        if (showFuture && zoneTop != null && zoneBot != null) {
+          const zoneH = Math.max(3, Math.abs(zoneBot - zoneTop));
           ctx.fillStyle = f.direction === 'bull' ? 'rgba(52,211,153,.12)' : 'rgba(251,113,133,.12)';
-          ctx.fillRect(futureX - 14, Math.min(zoneTop, zoneBot), Math.max(8, w - axisWidth - futureX + 14), Math.max(2, Math.abs(zoneBot - zoneTop)));
+          ctx.fillRect(futureX - 30, Math.min(zoneTop, zoneBot), 60, zoneH);
+          ctx.save();
+          ctx.setLineDash([4, 3]);
+          ctx.strokeStyle = f.direction === 'bull' ? 'rgba(52,211,153,.9)' : 'rgba(251,113,133,.9)';
+          ctx.lineWidth = 1;
+          ctx.strokeRect(futureX - 30, Math.min(zoneTop, zoneBot), 60, zoneH);
+          ctx.setLineDash([]);
+          ctx.fillStyle = f.direction === 'bull' ? '#34d399' : '#fb7185';
+          ctx.font = 'bold 7px Tahoma'; ctx.textAlign = 'center';
+          ctx.fillText('REVERSAL ZONE', futureX, Math.min(zoneTop, zoneBot) - 3);
+          ctx.textAlign = 'left';
+          ctx.restore();
         }
         ctx.beginPath();
-        if (dY != null) {
+        if (showFuture && dY != null) {
           ctx.moveTo(lastPt.x as number, lastPt.y as number);
           ctx.lineTo(futureX, dY);
           if (tpY != null) ctx.lineTo(w - axisWidth - 4, tpY);
@@ -2480,9 +2546,9 @@ export default function GannamoChart({
         ctx.setLineDash([5, 4]);
         ctx.stroke();
         ctx.setLineDash([]);
-        if (slY != null && slY >= 0 && slY <= h) {
+        if (showFuture && slY != null && slY >= 0 && slY <= h) {
           ctx.beginPath();
-          ctx.moveTo(futureX - 14, slY);
+          ctx.moveTo(futureX - 30, slY);
           ctx.lineTo(w - axisWidth, slY);
           ctx.strokeStyle = 'rgba(251,113,133,.75)';
           ctx.lineWidth = 1;
@@ -2490,7 +2556,7 @@ export default function GannamoChart({
           ctx.stroke();
           ctx.setLineDash([]);
         }
-        if (dY != null) {
+        if (showFuture && dY != null) {
           badges.push({
             id: `forming-${f.id}`,
             text: `${f.direction === 'bull' ? '▲' : '▼'} ${f.name} ${f.stage} توقع${f.prob != null ? ` ${Math.round(f.prob)}%` : ''} · هدف $${fmt(f.tp1, unit)}`,
