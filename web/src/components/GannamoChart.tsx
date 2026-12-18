@@ -1628,17 +1628,12 @@ export default function GannamoChart({
       // ~10fps (visibleRef still tracks the latest range immediately).
       let lastPanMs = 0;
       let panTimer: number | null = null;
-      let offsetTimer: number | null = null;
       const panFlush = (r: any) => {
         drawRef.current();
         if (!disposed && r) {
           setVisibleRange({ from: r.from, to: r.to });
           olderLoadCheckRef.current?.(r);
         }
-        // Once the gesture settles, re-fit the future margin to the new zoom
-        // (never during it, so pinch/pan are never fought).
-        if (offsetTimer) window.clearTimeout(offsetTimer);
-        offsetTimer = window.setTimeout(() => { offsetTimer = null; applyRightOffset(true); drawRef.current(); }, 350);
       };
       chart.timeScale().subscribeVisibleLogicalRangeChange((r: any) => {
         if (disposed || !r) return;
@@ -1748,18 +1743,31 @@ export default function GannamoChart({
       const savedTime = pendingTimeViewRef.current;
       if (savedTime) {
         pendingTimeViewRef.current = null;
+        // Never yank the view back from under the user: if the visible time
+        // range moved since the view was captured (a pan/pinch happened), the
+        // user's position wins over the backfill restore.
+        let drifted = false;
         try {
-          chart.timeScale().setVisibleRange(savedTime);
-          // Restoring a time range clamps its right edge to the last bar;
-          // re-apply the future offset so the empty area after the last
-          // candle (where drawings can be placed) survives the backfill.
-          applyRightOffset(true);
-          const visible = chart.timeScale().getVisibleLogicalRange();
-          if (visible) {
-            visibleRef.current = { from: visible.from, to: visible.to };
-            setVisibleRange({ from: visible.from, to: visible.to });
+          const current = chart.timeScale().getVisibleRange();
+          if (current) {
+            drifted = Math.abs(Number(current.from) - Number(savedTime.from)) > 60
+              || Math.abs(Number(current.to) - Number(savedTime.to)) > 60;
           }
-        } catch { /* keep the current view */ }
+        } catch { /* keep */ }
+        if (!drifted) {
+          try {
+            chart.timeScale().setVisibleRange(savedTime);
+            // Restoring a time range clamps its right edge to the last bar;
+            // re-apply the future offset so the empty area after the last
+            // candle (where drawings can be placed) survives the backfill.
+            applyRightOffset(true);
+            const visible = chart.timeScale().getVisibleLogicalRange();
+            if (visible) {
+              visibleRef.current = { from: visible.from, to: visible.to };
+              setVisibleRange({ from: visible.from, to: visible.to });
+            }
+          } catch { /* keep the current view */ }
+        }
       } else if (freshView) {
         const lastIdx = Math.max(0, displayBars.length - 1);
         chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, lastIdx - 139), to: lastIdx });
