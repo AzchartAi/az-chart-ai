@@ -907,8 +907,7 @@ export default function Page() {
           </div>
         </section>
 
-        <section className="obsidian-section obsidian-schools has-bg-art">
-          <img className="section-bg-art section-bg-art-candles" data-candles-bg="true" src={`${BASE}/brand/inspiration/insp-03.jpg`} alt="" aria-hidden="true" loading="lazy" />
+        <section className="obsidian-section obsidian-schools">
           <div className="obsidian-section-head" data-reveal="true">
             <span className="obsidian-kicker">07</span>
             <h2>{t('schools.title')}</h2>
@@ -966,8 +965,7 @@ export default function Page() {
           </div>
         </section>
 
-        <section className="obsidian-section has-bg-art" id="features">
-          <img className="section-bg-art section-bg-art-eye" data-eye-bg="true" src={`${BASE}/brand/inspiration/insp-02.jpg`} alt="" aria-hidden="true" loading="lazy" />
+        <section className="obsidian-section" id="features">
           <div className="obsidian-section-head" data-reveal="true">
             <span className="obsidian-kicker">✦</span>
             <h2>{t('features.title')}</h2>

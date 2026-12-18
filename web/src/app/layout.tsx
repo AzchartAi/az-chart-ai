@@ -24,6 +24,16 @@ export const metadata: Metadata = {
   description: 'أول منصة عربية تجمع قوانين جميع مدارس التحليل والكمّ والهارمونيك والفلك بالذكاء الاصطناعي.',
   keywords: ['AZ Chart.ai', 'Gann', 'Elliott', 'Harmonics', 'SMC', 'Order Flow', 'تحليل فني', 'أسواق'],
   manifest: `${basePath}/manifest.webmanifest`,
+  // Declared explicitly: without these, browsers/Google fall back to a cached
+  // legacy /favicon.ico (owner saw the old dot logo in search results).
+  icons: {
+    icon: [
+      { url: `${basePath}/icons/icon-192.png`, sizes: '192x192', type: 'image/png' },
+      { url: `${basePath}/icons/icon-512.png`, sizes: '512x512', type: 'image/png' },
+    ],
+    shortcut: [{ url: `${basePath}/icons/icon-192.png` }],
+    apple: [{ url: `${basePath}/icons/icon-192.png` }],
+  },
   robots: { index: true, follow: true },
   alternates: { canonical: `${basePath}/` },
   openGraph: {

@@ -229,6 +229,9 @@ const formatChartTime = (time: unknown): string => {
  *  out). Intraday ticks show time only; day/month/year boundaries show the
  *  date — the library picks the type by spacing, so labels never crowd. */
 const AR_MONTHS = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
+// Last tick type the library asked us to format (Year/Month/Day/Time). The
+// future ruler mirrors it so both halves of the axis read the same (owner).
+let lastAxisTickType = 2;
 const formatTickMark = (time: unknown, tickType: number): string | null => {
   let seconds = NaN;
   if (typeof time === 'number') seconds = time;
@@ -242,6 +245,7 @@ const formatTickMark = (time: unknown, tickType: number): string | null => {
   if (!Number.isFinite(seconds)) return null;
   const date = new Date(Math.floor(seconds) * 1000);
   if (Number.isNaN(date.getTime())) return null;
+  lastAxisTickType = tickType;
   const iso = date.toISOString();
   if (tickType === 0) return iso.slice(0, 4); // Year
   if (tickType === 1) return AR_MONTHS[date.getUTCMonth()] ?? iso.slice(5, 7); // Month name (Arabic); the Year tick separates years
@@ -445,6 +449,8 @@ export default function GannamoChart({
     brush: Array<{ index: number; price: number; time: number }>; lastX: number; lastY: number;
   } | null>(null);
   const [selectedDrawingId, setSelectedDrawingId] = useState<string | null>(null);
+  const drawingToolRef = useRef<string | null>(null);
+  drawingToolRef.current = drawingTool;
   const selectedDrawingRef = useRef<string | null>(null);
   const drawingStyleRef = useRef<{ color: string; width: number; dash?: boolean } | undefined>(drawingStyle);
   drawingStyleRef.current = drawingStyle;
@@ -540,17 +546,19 @@ export default function GannamoChart({
   useEffect(() => { if (drawingsClearToken) { setUserDrawings([]); pendingRef.current = null; previewRef.current = null; selectDrawing(null); persistDrawings([]); } }, [drawingsClearToken]);
   useEffect(() => {
     if (!drawingUndoToken) return;
-    // A drawing in progress takes the undo first: drop its last point instead
-    // of touching saved drawings (owner: undo went by the first press).
+    // A drawing in progress takes the undo first: each press takes back one
+    // recorded point, press after press (owner), and an armed tool never
+    // reaches into saved drawings.
     const pend = pendingRef.current;
     if (pend?.points.length) {
       const points = pend.points.slice(0, -1);
       pendingRef.current = points.length ? { ...pend, points } : null;
       if (!points.length) previewRef.current = null;
-      onStatus?.('↩ تم التراجع عن آخر نقطة');
+      onStatus?.(`↩ تم التراجع عن آخر نقطة (بقي ${points.length})`);
       requestAnimationFrame(() => drawRef.current());
       return;
     }
+    if (drawingToolRef.current) { onStatus?.('لا نقاط للتراجع عنها'); return; }
     if (!userDrawingsRef.current.length && !drawingHistoryRef.current.length) { onStatus?.('لا توجد رسومات للتراجع عنها'); return; }
     setUserDrawings((prev) => {
       const snapshot = drawingHistoryRef.current.pop();
@@ -4623,24 +4631,19 @@ export default function GannamoChart({
           ctx.fillStyle = gold ? 'rgba(245,197,66,.8)' : 'rgba(100,116,139,.9)';
           ctx.fillText(label, x, h - 8);
         };
-        // Finest unit whose STEP still fits ~40px, like TradingView: days
-        // (stepped when dense), then Arabic months, then years. A fixed unit
-        // left the future empty when the next boundary was off-screen.
-        const dayPx = pxPerSec * 86400;
-        const monthPx = dayPx * 30.4;
-        const stepDays = Math.max(1, Math.ceil(40 / Math.max(0.01, dayPx)));
-        const stepMonths = Math.max(1, Math.ceil(40 / Math.max(0.01, monthPx)));
-        if (stepDays <= 14) {
-          const cursor = new Date(Date.UTC(startDate.getUTCFullYear(), startDate.getUTCMonth(), startDate.getUTCDate()) + 86400000);
-          for (let guard = 0; guard < 200; guard++) {
-            const t = Math.floor(cursor.getTime() / 1000);
+        // Mirror the tick type the library is drawing right now, so the
+        // historical and future halves of the axis read identically (owner).
+        const stepDays = Math.max(1, Math.ceil(40 / Math.max(0.01, pxPerSec * 86400)));
+        const stepMonths = Math.max(1, Math.ceil(40 / Math.max(0.01, pxPerSec * 86400 * 30.4)));
+        if (lastAxisTickType === 0) {
+          let cy = startDate.getUTCFullYear() + 1;
+          for (let guard = 0; guard < 40; guard++) {
+            const t = Date.UTC(cy, 0, 1) / 1000;
             if (lastX + (t - lastTs) * pxPerSec > endX) break;
-            const jan1 = cursor.getUTCMonth() === 0 && cursor.getUTCDate() === 1;
-            const label = jan1 ? String(cursor.getUTCFullYear()) : `${String(cursor.getUTCMonth() + 1).padStart(2, '0')}-${String(cursor.getUTCDate()).padStart(2, '0')}`;
-            drawTick(t, label, jan1);
-            cursor.setUTCDate(cursor.getUTCDate() + stepDays);
+            drawTick(t, String(cy), true);
+            cy += 1;
           }
-        } else if (stepMonths <= 12) {
+        } else if (lastAxisTickType === 1) {
           let cy = startDate.getUTCFullYear();
           let cm = startDate.getUTCMonth() + 1;
           if (cm > 11) { cm = 0; cy += 1; }
@@ -4651,13 +4654,27 @@ export default function GannamoChart({
             cm += stepMonths;
             while (cm > 11) { cm -= 12; cy += 1; }
           }
-        } else {
-          let cy = startDate.getUTCFullYear() + 1;
-          for (let guard = 0; guard < 40; guard++) {
-            const t = Date.UTC(cy, 0, 1) / 1000;
+        } else if (lastAxisTickType === 2) {
+          const cursor = new Date(Date.UTC(startDate.getUTCFullYear(), startDate.getUTCMonth(), startDate.getUTCDate()) + 86400000);
+          for (let guard = 0; guard < 200; guard++) {
+            const t = Math.floor(cursor.getTime() / 1000);
             if (lastX + (t - lastTs) * pxPerSec > endX) break;
-            drawTick(t, String(cy), true);
-            cy += 1;
+            const jan1 = cursor.getUTCMonth() === 0 && cursor.getUTCDate() === 1;
+            const label = jan1 ? String(cursor.getUTCFullYear()) : `${String(cursor.getUTCMonth() + 1).padStart(2, '0')}-${String(cursor.getUTCDate()).padStart(2, '0')}`;
+            drawTick(t, label, jan1);
+            cursor.setUTCDate(cursor.getUTCDate() + stepDays);
+          }
+        } else {
+          const stepMin = [1, 2, 5, 10, 15, 30, 60, 120, 240, 480].find((m) => m * 60 * pxPerSec >= 44) || 480;
+          const first = Math.floor(lastTs / (stepMin * 60) + 1) * stepMin * 60;
+          for (let guard = 0; guard < 200; guard++) {
+            const t = first + guard * stepMin * 60;
+            if (lastX + (t - lastTs) * pxPerSec > endX) break;
+            const dt = new Date(t * 1000);
+            const midnight = dt.getUTCHours() === 0 && dt.getUTCMinutes() === 0;
+            drawTick(t, midnight
+              ? `${String(dt.getUTCMonth() + 1).padStart(2, '0')}-${String(dt.getUTCDate()).padStart(2, '0')}`
+              : `${String(dt.getUTCHours()).padStart(2, '0')}:${String(dt.getUTCMinutes()).padStart(2, '0')}`, midnight);
           }
         }
         ctx.restore();
