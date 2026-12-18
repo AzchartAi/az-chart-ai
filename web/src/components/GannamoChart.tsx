@@ -435,6 +435,7 @@ export default function GannamoChart({
   const longPressTimerRef = useRef<number | null>(null);
   const suppressInspectorClickUntilRef = useRef(0);
   const pressStartRef = useRef<{ x: number; y: number } | null>(null);
+  const moveDragRef = useRef<{ id: string; index: number; lastMs: number } | null>(null);
   const dragStateRef = useRef<{
     tool: string; startX: number; startY: number; startPt: { index: number; price: number; time: number } | null;
     moved: boolean; temp: boolean; basePoints: Array<{ index: number; price: number; time: number }>;
@@ -459,6 +460,15 @@ export default function GannamoChart({
   const legacyDrawingStoreKey = `az-drawings-v1:${symbol}:${frame}`;
   const persistDrawings = (next: UserDrawing[]) => {
     try { window.localStorage.setItem(drawingStoreKey, JSON.stringify(next)); } catch { /* quota */ }
+  };
+  // Snapshot history for the undo button: it restores the state before the
+  // last change (a moved point, restyle, delete...) instead of only dropping
+  // the newest drawing (owner: move it, then put it back).
+  const drawingHistoryRef = useRef<UserDrawing[][]>([]);
+  const pushDrawingHistory = () => {
+    const hist = drawingHistoryRef.current;
+    hist.push(userDrawingsRef.current.map((d) => ({ ...d, points: d.points.map((pt) => ({ ...pt })) })));
+    if (hist.length > 24) hist.shift();
   };
   const [showPastHits, setShowPastHits] = useState(true);
   // Single targets switch: past achieved + future targets together (owner).
@@ -504,15 +514,15 @@ export default function GannamoChart({
   useEffect(() => { if (drawingsClearToken) { setUserDrawings([]); pendingRef.current = null; previewRef.current = null; selectDrawing(null); persistDrawings([]); } }, [drawingsClearToken]);
   useEffect(() => {
     if (!drawingUndoToken) return;
-    if (!userDrawingsRef.current.length) { onStatus?.('لا توجد رسومات للتراجع عنها'); return; }
+    if (!userDrawingsRef.current.length && !drawingHistoryRef.current.length) { onStatus?.('لا توجد رسومات للتراجع عنها'); return; }
     setUserDrawings((prev) => {
-      if (!prev.length) return prev;
-      const next = prev.slice(0, -1);
+      const snapshot = drawingHistoryRef.current.pop();
+      const next = snapshot ?? prev.slice(0, -1);
       persistDrawings(next);
       return next;
     });
     selectDrawing(null);
-    onStatus?.('↩ تم التراجع عن آخر رسمة');
+    onStatus?.('↩ تم التراجع');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [drawingUndoToken]);
   // Switching/cancelling: line tools drop their half point; a manual
@@ -525,6 +535,7 @@ export default function GannamoChart({
     const minSave = pend.tool === 'harmonic' ? 3 : pend.tool === 'elliott' ? 2 : 0;
     if (minSave > 0 && pend.points.length >= minSave) {
       const style = drawingStyleRef.current;
+      pushDrawingHistory();
       setUserDrawings((prev) => {
         const next = [...prev, { id: `u${Date.now()}-${prev.length}`, tool: pend.tool, points: pend.points, color: style?.color, width: style?.width, dash: style?.dash === true }];
         persistDrawings(next);
@@ -544,6 +555,7 @@ export default function GannamoChart({
     const id = selectedDrawingRef.current;
     const st = drawingStyleRef.current;
     if (!id || !st) return;
+    pushDrawingHistory();
     setUserDrawings((prev) => {
       const next = prev.map((d) => (d.id === id ? { ...d, color: st.color, width: st.width, dash: st.dash === true } : d));
       persistDrawings(next);
@@ -554,6 +566,7 @@ export default function GannamoChart({
     if (!drawingLockToken) return;
     const id = selectedDrawingRef.current;
     if (!id) return;
+    pushDrawingHistory();
     setUserDrawings((prev) => {
       const next = prev.map((d) => (d.id === id ? { ...d, locked: !d.locked } : d));
       persistDrawings(next);
@@ -572,6 +585,7 @@ export default function GannamoChart({
       id: `u${Date.now()}-${Math.floor(Math.random() * 1e6)}`,
       points: src.points.map((p) => ({ index: p.index + 8, price: p.price, time: p.time > 0 ? p.time + stepSec * 8 : p.time })),
     };
+    pushDrawingHistory();
     setUserDrawings((prev) => {
       const next = [...prev, copy];
       persistDrawings(next);
@@ -584,6 +598,7 @@ export default function GannamoChart({
     if (!drawingDeleteSelectedToken) return;
     const id = selectedDrawingRef.current;
     if (!id) return;
+    pushDrawingHistory();
     setUserDrawings((prev) => {
       const next = prev.filter((d) => d.id !== id);
       persistDrawings(next);
@@ -595,6 +610,7 @@ export default function GannamoChart({
     if (!drawingHideSelectedToken) return;
     const id = selectedDrawingRef.current;
     if (!id) return;
+    pushDrawingHistory();
     setUserDrawings((prev) => {
       const next = prev.map((d) => (d.id === id ? { ...d, hidden: true } : d));
       persistDrawings(next);
@@ -604,6 +620,7 @@ export default function GannamoChart({
   }, [drawingHideSelectedToken]);
   useEffect(() => {
     if (drawingsHiddenToken) {
+      pushDrawingHistory();
       setUserDrawings((prev) => {
         const next = prev.map((d) => ({ ...d, hidden: true }));
         persistDrawings(next);
@@ -4754,6 +4771,7 @@ export default function GannamoChart({
           if (anchorIdx >= 0) {
             const moved = pointFromChartParam(param);
             if (moved) {
+              pushDrawingHistory();
               setUserDrawings((prev) => {
                 const next = prev.map((d) => d.id === selId
                   ? { ...d, points: d.points.map((p, i) => (i === anchorIdx ? moved : p)) }
@@ -4867,6 +4885,22 @@ export default function GannamoChart({
     pressStartRef.current = { x: e.clientX, y: e.clientY };
     const tool = drawingTool;
     if (!tool && !drawingErase) {
+      // Press an anchor of the selected drawing and drag it: the point follows
+      // the finger (owner), and ↩ in the drawing actions restores it.
+      const selId = selectedDrawingRef.current;
+      const sel = selId ? userDrawingsRef.current.find((dr) => dr.id === selId) : null;
+      if (sel && !sel.locked) {
+        let anchorIdx = -1;
+        sel.points.forEach((p, i) => {
+          const xy = chartXYOfDrawingPoint(p);
+          if (xy && Math.hypot(pp.x - xy.x, pp.y - xy.y) <= 24) anchorIdx = i;
+        });
+        if (anchorIdx >= 0) {
+          moveDragRef.current = { id: sel.id, index: anchorIdx, lastMs: 0 };
+          e.stopPropagation();
+          return;
+        }
+      }
       if (longPressTimerRef.current) window.clearTimeout(longPressTimerRef.current);
       const locked = pp;
       longPressTimerRef.current = window.setTimeout(() => {
@@ -4894,6 +4928,23 @@ export default function GannamoChart({
     const drag = dragStateRef.current;
     const pp = panePointFromClient(e.clientX, e.clientY);
     if (!pp) return;
+    const mv = moveDragRef.current;
+    if (mv) {
+      const now = performance.now();
+      if (now - mv.lastMs >= 90) {
+        const firstMove = mv.lastMs === 0;
+        mv.lastMs = now;
+        const pt = pointFromClient(e.clientX, e.clientY);
+        if (pt) {
+          if (firstMove) pushDrawingHistory();
+          e.stopPropagation();
+          setUserDrawings((prev) => prev.map((dr) => dr.id === mv.id
+            ? { ...dr, points: dr.points.map((p, i) => (i === mv.index ? pt : p)) }
+            : dr));
+        }
+      }
+      return;
+    }
     if (drag) {
       if (Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY) > 6) drag.moved = true;
       if (!drag.moved) return;
@@ -4939,6 +4990,14 @@ export default function GannamoChart({
     dragStateRef.current = null;
     pressStartRef.current = null;
     setPressHandle(null);
+    const mv = moveDragRef.current;
+    moveDragRef.current = null;
+    if (mv) {
+      persistDrawings(userDrawingsRef.current);
+      suppressClickUntilRef.current = Date.now() + 300;
+      suppressInspectorClickUntilRef.current = Date.now() + 300;
+      return;
+    }
     if (!drag) return;
     if (!commit || !drag.moved) {
       if (drag.tool === 'brush') pendingRef.current = null;

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { Fragment, useState, type ReactNode } from 'react';
 import { demoMoney, demoOrderPnl, type DemoAccountApi, type DemoSignalInput } from '@/lib/useDemoAccount';
 
 interface Props {
@@ -19,6 +19,43 @@ export default function DemoManagePanel({ demo, symbol, livePrice, lang, signal 
   const [pendingPrice, setPendingPrice] = useState('');
   const [pendingSide, setPendingSide] = useState<'buy' | 'sell'>('buy');
   const { account, openOrders, pendingOrders, closedOrders, floating, equity, perf, lot, setLot, mult, setMult, sizeMode, setSizeMode, notice } = demo;
+  // Tap any order row to expand its full record (times, prices, result) like a
+  // desktop trading terminal (owner).
+  const [detailId, setDetailId] = useState<string | null>(null);
+  const toggleDetail = (id: string) => setDetailId((cur) => (cur === id ? null : id));
+  const fmtWhen = (ms?: number) => (ms ? new Date(ms).toISOString().slice(0, 16).replace('T', ' ') : '—');
+  const holdTime = (from?: number, to?: number) => {
+    if (!from) return '—';
+    const mins = Math.max(0, Math.round(((to || Date.now()) - from) / 60000));
+    const h = Math.floor(mins / 60); const m = mins % 60;
+    return h > 0 ? `${h}س ${m}د` : `${m}د`;
+  };
+  const orderDetail = (order: DemoAccountApi['account']['orders'][number], live?: number) => {
+    const money = (v: number) => <b className={v >= 0 ? 'text-emerald-300' : 'text-rose-300'}>{demoMoney(v)}</b>;
+    const cell = (label: string, value: ReactNode) => (
+      <span key={label} className="flex items-center justify-between gap-2 border-b border-line/40 pb-0.5 last:border-0">
+        <span className="text-slate-500">{label}</span>
+        <span className="text-slate-200" translate="no">{value}</span>
+      </span>
+    );
+    const px = (v?: number) => (Number.isFinite(v) ? Number(v).toLocaleString('en-US', { maximumFractionDigits: 2 }) : '—');
+    return (
+      <div data-demo-detail={order.id} className="mt-1 space-y-0.5 rounded-lg border border-gold/25 bg-black/30 px-2 py-1.5 text-[8px]">
+        {cell(ar ? 'الرمز' : 'Symbol', `${order.symbol.toUpperCase()} · ${order.side.toUpperCase()}`)}
+        {cell(ar ? 'الحجم' : 'Size', order.sizeMode === 'mult' ? `×${order.sizeValue}` : `${order.lot} lot`)}
+        {cell(ar ? 'الدخول' : 'Entry', px(order.entry))}
+        {cell(ar ? 'وقف الخسارة' : 'SL', px(order.sl))}
+        {cell(ar ? 'الهدف' : 'TP', px(order.tp1))}
+        {cell(ar ? 'دخلت' : 'Opened', fmtWhen(order.openedAt))}
+        {order.status === 'closed' && cell(ar ? 'خرجت' : 'Closed', fmtWhen(order.closedAt))}
+        {order.status === 'closed' && cell(ar ? 'سعر الخروج' : 'Exit', px(order.closePrice))}
+        {cell(ar ? 'المدة' : 'Duration', holdTime(order.openedAt, order.closedAt))}
+        {order.status === 'closed'
+          ? cell(ar ? 'النتيجة' : 'Result', <span className="flex items-center gap-1"><span className="text-gold">{order.closeReason || 'Manual'}</span>{money(order.pnl || 0)}</span>)
+          : cell(ar ? 'ربح عائم' : 'Floating', money(live || 0))}
+      </div>
+    );
+  };
 
   const tabs = [
     ['open', ar ? 'مفتوحة' : 'Open', openOrders.length],
@@ -189,45 +226,54 @@ export default function DemoManagePanel({ demo, symbol, livePrice, lang, signal 
           : openOrders.map((order) => {
             const pnl = livePrice > 0 ? demoOrderPnl(order, livePrice) : 0;
             return (
-              <div key={order.id} className="flex items-center justify-between gap-2 rounded-lg border border-line bg-ink/50 px-2 py-1.5 text-[9px]">
-                <span translate="no">
-                  <b className={order.side === 'buy' ? 'text-emerald-300' : 'text-rose-300'}>{order.side.toUpperCase()}</b>{' '}
-                  {order.symbol.toUpperCase()} · {order.sizeMode === 'mult' ? `×${order.sizeValue}` : `${order.lot} lot`} · @{order.entry.toLocaleString('en-US', { maximumFractionDigits: 2 })}
-                </span>
-                <span className="flex items-center gap-1.5">
-                  <b className={pnl >= 0 ? 'text-emerald-300' : 'text-rose-300'} translate="no">{demoMoney(pnl)}</b>
-                  <button type="button" data-demo-close={order.id} onClick={() => demo.closeOrder(order.id)} className="rounded border border-line px-1.5 py-0.5 font-bold text-slate-200">
-                    {ar ? 'إغلاق' : 'Close'}
-                  </button>
-                </span>
-              </div>
+              <Fragment key={order.id}>
+                <div data-demo-row={order.id} onClick={(e) => { if ((e.target as HTMLElement).closest('button')) return; toggleDetail(order.id); }} className="flex cursor-pointer items-center justify-between gap-2 rounded-lg border border-line bg-ink/50 px-2 py-1.5 text-[9px]">
+                  <span translate="no">
+                    <b className={order.side === 'buy' ? 'text-emerald-300' : 'text-rose-300'}>{order.side.toUpperCase()}</b>{' '}
+                    {order.symbol.toUpperCase()} · {order.sizeMode === 'mult' ? `×${order.sizeValue}` : `${order.lot} lot`} · @{order.entry.toLocaleString('en-US', { maximumFractionDigits: 2 })}
+                  </span>
+                  <span className="flex items-center gap-1.5">
+                    <b className={pnl >= 0 ? 'text-emerald-300' : 'text-rose-300'} translate="no">{demoMoney(pnl)}</b>
+                    <button type="button" data-demo-close={order.id} onClick={() => demo.closeOrder(order.id)} className="rounded border border-line px-1.5 py-0.5 font-bold text-slate-200">
+                      {ar ? 'إغلاق' : 'Close'}
+                    </button>
+                  </span>
+                </div>
+                {detailId === order.id && orderDetail(order, pnl)}
+              </Fragment>
             );
           }))}
         {tab === 'pending' && (pendingOrders.length === 0
           ? <p className="text-[10px] text-slate-500">{ar ? 'لا أوامر معلقة. علّق أمرًا من زر الإشارة.' : 'No pending orders.'}</p>
           : pendingOrders.map((order) => (
-            <div key={order.id} className="flex items-center justify-between gap-2 rounded-lg border border-line bg-ink/50 px-2 py-1.5 text-[9px]">
-              <span translate="no">
-                <b className={order.side === 'buy' ? 'text-emerald-300' : 'text-rose-300'}>{order.side.toUpperCase()}</b>{' '}
-                {order.symbol.toUpperCase()} · {order.sizeMode === 'mult' ? `×${order.sizeValue}` : `${order.lot} lot`} · @{order.entry.toLocaleString('en-US', { maximumFractionDigits: 2 })}
-              </span>
-              <button type="button" data-demo-cancel={order.id} onClick={() => demo.cancelOrder(order.id)} className="rounded border border-line px-1.5 py-0.5 font-bold text-slate-200">✕</button>
-            </div>
+            <Fragment key={order.id}>
+              <div data-demo-row={order.id} onClick={(e) => { if ((e.target as HTMLElement).closest('button')) return; toggleDetail(order.id); }} className="flex cursor-pointer items-center justify-between gap-2 rounded-lg border border-line bg-ink/50 px-2 py-1.5 text-[9px]">
+                <span translate="no">
+                  <b className={order.side === 'buy' ? 'text-emerald-300' : 'text-rose-300'}>{order.side.toUpperCase()}</b>{' '}
+                  {order.symbol.toUpperCase()} · {order.sizeMode === 'mult' ? `×${order.sizeValue}` : `${order.lot} lot`} · @{order.entry.toLocaleString('en-US', { maximumFractionDigits: 2 })}
+                </span>
+                <button type="button" data-demo-cancel={order.id} onClick={() => demo.cancelOrder(order.id)} className="rounded border border-line px-1.5 py-0.5 font-bold text-slate-200">✕</button>
+              </div>
+              {detailId === order.id && orderDetail(order)}
+            </Fragment>
           )))}
         {tab === 'closed' && (closedOrders.length === 0
           ? <p className="text-[10px] text-slate-500">{ar ? 'لا صفقات مغلقة بعد.' : 'No closed trades yet.'}</p>
           : closedOrders.map((order) => (
-            <div key={order.id} className="flex items-center justify-between gap-2 rounded-lg border border-line bg-ink/50 px-2 py-1.5 text-[9px]">
-              <span translate="no">
-                <b className={order.side === 'buy' ? 'text-emerald-300' : 'text-rose-300'}>{order.side.toUpperCase()}</b>{' '}
-                {order.symbol.toUpperCase()} · {order.sizeMode === 'mult' ? `×${order.sizeValue}` : `${order.lot} lot`} · @{order.entry.toLocaleString('en-US', { maximumFractionDigits: 2 })}
-                {' '}→ {order.closePrice?.toLocaleString('en-US', { maximumFractionDigits: 2 })}
-              </span>
-              <span className="flex items-center gap-1.5">
-                <span className="rounded border border-line px-1 text-[8px] text-gold" translate="no">{order.closeReason || 'Manual'}</span>
-                <b className={(order.pnl || 0) >= 0 ? 'text-emerald-300' : 'text-rose-300'} translate="no">{demoMoney(order.pnl || 0)}</b>
-              </span>
-            </div>
+            <Fragment key={order.id}>
+              <div data-demo-row={order.id} onClick={() => toggleDetail(order.id)} className="flex cursor-pointer items-center justify-between gap-2 rounded-lg border border-line bg-ink/50 px-2 py-1.5 text-[9px]">
+                <span translate="no">
+                  <b className={order.side === 'buy' ? 'text-emerald-300' : 'text-rose-300'}>{order.side.toUpperCase()}</b>{' '}
+                  {order.symbol.toUpperCase()} · {order.sizeMode === 'mult' ? `×${order.sizeValue}` : `${order.lot} lot`} · @{order.entry.toLocaleString('en-US', { maximumFractionDigits: 2 })}
+                  {' '}→ {order.closePrice?.toLocaleString('en-US', { maximumFractionDigits: 2 })}
+                </span>
+                <span className="flex items-center gap-1.5">
+                  <span className="rounded border border-line px-1 text-[8px] text-gold" translate="no">{order.closeReason || 'Manual'}</span>
+                  <b className={(order.pnl || 0) >= 0 ? 'text-emerald-300' : 'text-rose-300'} translate="no">{demoMoney(order.pnl || 0)}</b>
+                </span>
+              </div>
+              {detailId === order.id && orderDetail(order)}
+            </Fragment>
           )))}
         {tab === 'perf' && (
           <div className="grid grid-cols-3 gap-1.5 text-center">

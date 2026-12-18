@@ -1926,6 +1926,16 @@ export default function Page() {
                       </button>
                       <button
                         type="button"
+                        data-drawing-undo-selected="true"
+                        aria-label={lang === 'en' ? 'Undo last drawing change' : 'تراجع عن آخر تعديل للرسمة'}
+                        title={lang === 'en' ? 'Undo' : 'تراجع'}
+                        onClick={() => setDrawingUndoToken((v) => v + 1)}
+                        className="flex h-9 w-9 items-center justify-center rounded-lg border border-gold/60 bg-[rgba(11,15,26,.85)] text-[15px] text-gold"
+                      >
+                        <span aria-hidden="true">↩</span>
+                      </button>
+                      <button
+                        type="button"
                         data-drawing-lock-selected="true"
                         aria-pressed={selectedDrawingLocked}
                         aria-label={lang === 'en' ? 'Lock/unlock selected drawing' : 'قفل/فك قفل الرسمة المحددة'}
