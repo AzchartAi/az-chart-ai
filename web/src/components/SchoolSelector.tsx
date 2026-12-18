@@ -14,6 +14,8 @@ interface Props {
   onToggleFuture?: (school: SchoolId) => void;
   /** Optional chip rendered after the last school (left of VOL in RTL). */
   aiButton?: ReactNode;
+  /** Khulio mode: render only these schools (no master/all). */
+  only?: SchoolId[];
   t: (key: string) => string;
 }
 
@@ -22,7 +24,7 @@ interface Props {
  * Tap a school once to show it, again to hide it. The AI FUSION button shows
  * every school at once, or clears them all when something is already shown.
  */
-export default function SchoolSelector({ active, onToggle, onToggleAll, onLongPress, futureVis, onToggleFuture, aiButton, t }: Props) {
+export default function SchoolSelector({ active, onToggle, onToggleAll, onLongPress, futureVis, onToggleFuture, aiButton, only, t }: Props) {
   const longTimerRef = useRef<number | null>(null);
   const longFiredRef = useRef(false);
   const startLongPress = (id: SchoolId) => {
@@ -49,7 +51,7 @@ export default function SchoolSelector({ active, onToggle, onToggleAll, onLongPr
       data-schools-all={allShown ? 'true' : 'false'}
       data-schools-partial={partial ? 'true' : 'false'}
     >
-      {SCHOOLS.filter((school) => school.id !== 'omni').map((school, schoolIndex) => {
+      {SCHOOLS.filter((school) => school.id !== 'omni' && (!only || only.includes(school.id))).map((school, schoolIndex) => {
         const selected = active.includes(school.id);
         return (
           <span key={school.id} className="relative inline-flex shrink-0">

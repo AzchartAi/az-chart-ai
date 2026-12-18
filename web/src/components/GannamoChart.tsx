@@ -431,6 +431,10 @@ export default function GannamoChart({
   // Exness-style drawing interaction: rubber-band preview follows the finger,
   // tap-to-select, tap-near-anchor moves that anchor, erase-one mode.
   const previewRef = useRef<{ x: number; y: number } | null>(null);
+  // Live crosshair point + whether our future-time label was drawn last frame
+  // (so it is erased when the finger leaves).
+  const crosshairRef = useRef<{ x: number; y: number } | null>(null);
+  const crosshairLabelRef = useRef(false);
   // Big-press handle + drag-to-draw state (owner touch mechanics): a long
   // press shows a large gold ring offset above the finger at the exact
   // price/time intersection and opens the inspector; armed tools complete
@@ -1683,13 +1687,22 @@ export default function GannamoChart({
         lastCrosshairDraw = now;
         
         const pt = param?.point;
-        if (pt && Number.isFinite(pt.x) && Number.isFinite(pt.y) && (pendingRef.current?.points.length || 0) >= 1) {
-          previewRef.current = { x: pt.x, y: pt.y };
-          drawRef.current();
-        } else if (previewRef.current) {
-          previewRef.current = null;
-          drawRef.current();
-        }
+        const hasPt = pt && Number.isFinite(pt.x) && Number.isFinite(pt.y);
+        crosshairRef.current = hasPt ? { x: pt.x, y: pt.y } : null;
+        // Redraw only when it matters: a pending drawing follows the finger,
+        // and the future half of the axis gets our own time label (the library
+        // stops labelling past the last candle).
+        let showFutureLabel = false;
+        try {
+          const lastBar = barsRef.current[barsRef.current.length - 1];
+          const lastX = lastBar && hasPt ? chart.timeScale().timeToCoordinate(lastBar.ts as never) : null;
+          showFutureLabel = hasPt && lastX != null && pt.x > (lastX as number) + 2;
+        } catch { showFutureLabel = false; }
+        const wasShown = crosshairLabelRef.current;
+        crosshairLabelRef.current = showFutureLabel;
+        if (hasPt && (pendingRef.current?.points.length || 0) >= 1) previewRef.current = { x: pt.x, y: pt.y };
+        else previewRef.current = null;
+        if (showFutureLabel || wasShown || pendingRef.current?.points.length) drawRef.current();
       });
       chart.subscribeClick((param: any) => {
         if (replayRef.current.enabled && Number.isFinite(param?.logical)) {
@@ -4679,6 +4692,45 @@ export default function GannamoChart({
         }
         ctx.restore();
       }
+    }
+
+    // Future-half crosshair time label: the library only labels positions
+    // that map to a candle, so past the last bar nothing shows. Draw the same
+    // boxed label ourselves, with date + time, across the whole future space.
+    const cross = crosshairRef.current;
+    const lastBar = displayBars[displayBars.length - 1];
+    if (cross && lastBar) {
+      try {
+        const lastIdx = displayBars.length - 1;
+        const lastX = xOf(lastIdx);
+        if (lastX != null && cross.x > lastX + 2) {
+          const logical = ts.coordinateToLogical(cross.x);
+          if (logical != null && logical > lastIdx) {
+            const stepSec = Math.max(1, frameSeconds[frame] || 14400);
+            const tSec = Number(lastBar.ts) + (logical - lastIdx) * stepSec;
+            const dt = new Date(tSec * 1000);
+            if (!Number.isNaN(dt.getTime())) {
+              const pad = (v: number) => String(v).padStart(2, '0');
+              const label = intraday(frame)
+                ? `${pad(dt.getUTCMonth() + 1)}-${pad(dt.getUTCDate())} ${pad(dt.getUTCHours())}:${pad(dt.getUTCMinutes())}`
+                : `${dt.getUTCFullYear()}-${pad(dt.getUTCMonth() + 1)}-${pad(dt.getUTCDate())}`;
+              ctx.save();
+              ctx.font = 'bold 11px Tahoma, Arial';
+              const tw = ctx.measureText(label).width + 12;
+              const th = 18;
+              const bx = Math.max(0, Math.min(w - axisWidth - tw, cross.x - tw / 2));
+              const by = h - th;
+              ctx.fillStyle = '#202a4a';
+              ctx.fillRect(bx, by, tw, th);
+              ctx.fillStyle = '#e8ecff';
+              ctx.textAlign = 'center';
+              ctx.textBaseline = 'middle';
+              ctx.fillText(label, bx + tw / 2, by + th / 2 + 0.5);
+              ctx.restore();
+            }
+          }
+        }
+      } catch { /* noop */ }
     }
 
     ctx.restore();

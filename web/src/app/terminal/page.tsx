@@ -9,6 +9,7 @@ import AiAnalysisDrawer from '@/components/AiAnalysisDrawer';
 import AuthModal from '@/components/AuthModal';
 import OrderFlowSettingsDrawer from '@/components/OrderFlowSettingsDrawer';
 import SchoolSelector from '@/components/SchoolSelector';
+import KhulioInfoDock from '@/components/KhulioInfoDock';
 import WheelPicker from '@/components/WheelPicker';
 import TradePlanPanel from '@/components/TradePlanPanel';
 import DemoManagePanel from '@/components/DemoManagePanel';
@@ -255,6 +256,18 @@ export default function Page() {
   const [laserToken, setLaserToken] = useState(0);
   const [proMode, setProMode] = useState(true);
   const [juliusVip, setJuliusVip] = useState(false);
+  // Khulio mode: the full terminal restricted to HRM + SMC with astro off.
+  // /khulio/ redirects here with ?mode=khulio (owner: Khulio IS the terminal).
+  const [khulioMode, setKhulioMode] = useState(false);
+  const [khulioFocus, setKhulioFocus] = useState<string | null>(null);
+  useEffect(() => {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('mode') !== 'khulio') return;
+      setKhulioMode(true);
+      setJuliusVip(true);
+    } catch { /* noop */ }
+  }, []);
   const [settingsFromHub, setSettingsFromHub] = useState(false);
   const [alertsEnabled, setAlertsEnabled] = useState(false);
   const [islamicMode, setIslamicMode] = useState(false);
@@ -1423,6 +1436,18 @@ export default function Page() {
       : (lang === 'en' ? 'All schools shown' : 'تم إظهار كل المدارس'));
     setActiveTab('chart');
   }, [selectedSchools, applySchoolUnion, lang]);
+
+  useEffect(() => {
+    if (!khulioMode) return;
+    const allowed = new Set(['harmonics', 'smc']);
+    const next = selectedSchools.filter((id) => allowed.has(id));
+    const target = next.length ? next : (['harmonics', 'smc'] as typeof selectedSchools);
+    if (target.join(',') === selectedSchools.join(',')) return;
+    setSelectedSchools(target);
+    applySchoolUnion(target);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [khulioMode, selectedSchools]);
+
   const onJumpSchoolSetup = useCallback((setup: SchoolSetup) => {
     const price = setup.entry > 0 ? setup.entry : (livePrice || currentMeta?.last || 1);
     targetSeqRef.current += 1;
@@ -1699,6 +1724,7 @@ export default function Page() {
               <div className="mobile-top-frame">
               <SchoolSelector
                 active={selectedSchools}
+                only={khulioMode ? ['harmonics', 'smc'] : undefined}
                 onToggle={(id, rect) => { applySchool(id); if (rect) setAtomAnchor({ left: rect.left, right: rect.right, top: rect.bottom + 8 }); setAtomSchool((prev) => (prev === id ? null : id)); }}
                 onToggleAll={applyAllSchools}
                 onLongPress={openFamilySettings}
@@ -1721,6 +1747,9 @@ export default function Page() {
                 )}
                 t={t}
              />
+              {khulioMode && (
+                <KhulioInfoDock bars={deferredChartBars} price={livePrice} focus={khulioFocus} onFocus={setKhulioFocus} />
+              )}
               {/* Second row: only small indicators + fullscreen side by side.
                   The AI analyzer button moved to the chart's LEFT side, away from
                   the schools row (owner layout request). */}
@@ -1779,6 +1808,7 @@ export default function Page() {
                     onModifyDemoPosition={demo.modifyOrder}
                     institutional={institutionalHits}
                     target={chartTarget}
+                    focusHarmonic={khulioMode ? khulioFocus : undefined}
                     fitRequest={fitRequest}
                     laserToken={laserToken}
                     simpleMode={!proMode} declutter={!selectedSchools.includes('volume') && !selectedSchools.includes('smc')} showDivergence={showDivergence} showCvd={showCvd} showFootprint={showFootprint} indLayers={indLayers}
