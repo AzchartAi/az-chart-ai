@@ -16,6 +16,7 @@ interface Props {
   aiButton?: ReactNode;
   /** Khulio mode: render only these schools (no master/all). */
   only?: SchoolId[];
+  lang?: 'ar' | 'en';
   t: (key: string) => string;
 }
 
@@ -24,7 +25,9 @@ interface Props {
  * Tap a school once to show it, again to hide it. The AI FUSION button shows
  * every school at once, or clears them all when something is already shown.
  */
-export default function SchoolSelector({ active, onToggle, onToggleAll, onLongPress, futureVis, onToggleFuture, aiButton, only, t }: Props) {
+const AR_SHORT: Record<string, string> = { gann: 'جان', smc: 'سيولة', elliott: 'إليوت', harmonics: 'هارمونيك', priceAction: 'برايس', quant: 'كوانت', volume: 'حجم', omni: 'الكل' };
+
+export default function SchoolSelector({ active, onToggle, onToggleAll, onLongPress, futureVis, onToggleFuture, aiButton, only, lang = 'ar', t }: Props) {
   const longTimerRef = useRef<number | null>(null);
   const longFiredRef = useRef(false);
   const startLongPress = (id: SchoolId) => {
@@ -76,7 +79,7 @@ export default function SchoolSelector({ active, onToggle, onToggleAll, onLongPr
             title={`${t(school.descKey)} — ${onLongPress ? (t('tool.settings') || 'Settings') : ''}`} data-long-press-settings="true"
           >
             <span className="ml-1" translate="no">{school.icon}</span>
-            <span translate="no">{school.short}</span>
+            <span translate="no" className="whitespace-nowrap">{lang === 'ar' ? (AR_SHORT[school.id] || school.short) : school.short}</span>
           </button>
           {onToggleFuture && (
             <button

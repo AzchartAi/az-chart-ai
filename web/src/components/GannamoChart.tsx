@@ -445,7 +445,15 @@ export default function GannamoChart({
   const longPressTimerRef = useRef<number | null>(null);
   const suppressInspectorClickUntilRef = useRef(0);
   const pressStartRef = useRef<{ x: number; y: number } | null>(null);
-  const moveDragRef = useRef<{ id: string; index: number; lastMs: number } | null>(null);
+  const moveDragRef = useRef<{ id: string; index: number } | null>(null);
+  // Anchor drag preview: the moved point is drawn from this ref on the canvas,
+  // without a React state update per pointer move (owner: the chart shook).
+  const movePreviewRef = useRef<{ id: string; index: number; point: { index: number; price: number; time: number } } | null>(null);
+  const drawRafRef = useRef(0);
+  const scheduleDraw = () => {
+    if (drawRafRef.current) return;
+    drawRafRef.current = window.requestAnimationFrame(() => { drawRafRef.current = 0; drawRef.current(); });
+  };
   // Redraw/state throttle for pointer moves: a full chart repaint at 60Hz
   // shakes on mobile (owner). 50ms keeps the preview smooth without jank.
   const lastMoveDrawRef = useRef(0);
@@ -1702,6 +1710,8 @@ export default function GannamoChart({
         try {
           const lastBar = barsRef.current[barsRef.current.length - 1];
           const lastX = lastBar && hasPt ? chart.timeScale().timeToCoordinate(lastBar.ts as never) : null;
+          // Any position past the last candle may need our label; the draw
+          // decides the exact placement to avoid stacking on the library's.
           showFutureLabel = hasPt && lastX != null && pt.x > (lastX as number) + 2;
         } catch { showFutureLabel = false; }
         const wasShown = crosshairLabelRef.current;
@@ -4261,7 +4271,11 @@ export default function GannamoChart({
       };
       const drawUser = (d: UserDrawing) => {
         if (d.hidden || drawingsHidden || !d.points.length) return;
-        const pts = d.points.map((pt) => ({ pt, x: xOfDrawingPoint(pt), y: yOf2(pt.price) })).filter((q) => q.x != null && q.y != null) as Array<{ pt: (typeof d.points)[number]; x: number; y: number }>;
+        const mvPreview = movePreviewRef.current;
+        const pts = d.points.map((pt, i) => {
+          const shown = mvPreview && mvPreview.id === d.id && mvPreview.index === i ? mvPreview.point : pt;
+          return { pt: shown, x: xOfDrawingPoint(shown), y: yOf2(shown.price) };
+        }).filter((q) => q.x != null && q.y != null) as Array<{ pt: (typeof d.points)[number]; x: number; y: number }>;
         if (!pts.length) return;
         const selected = d.id === selectedDrawingId;
         const baseColor = d.color || drawingStyleRef.current?.color || '#F5C042';
@@ -4718,21 +4732,35 @@ export default function GannamoChart({
             const dt = new Date(tSec * 1000);
             if (!Number.isNaN(dt.getTime())) {
               const pad = (v: number) => String(v).padStart(2, '0');
-              const label = intraday(frame)
-                ? `${pad(dt.getUTCMonth() + 1)}-${pad(dt.getUTCDate())} ${pad(dt.getUTCHours())}:${pad(dt.getUTCMinutes())}`
-                : `${dt.getUTCFullYear()}-${pad(dt.getUTCMonth() + 1)}-${pad(dt.getUTCDate())}`;
+              const lastDt = new Date(Number(lastBar.ts) * 1000);
+              const sameDay = dt.getUTCFullYear() === lastDt.getUTCFullYear()
+                && dt.getUTCMonth() === lastDt.getUTCMonth()
+                && dt.getUTCDate() === lastDt.getUTCDate();
+              const hm = `${pad(dt.getUTCHours())}:${pad(dt.getUTCMinutes())}`;
+              const md = `${pad(dt.getUTCMonth() + 1)}-${pad(dt.getUTCDate())}`;
+              // Richest label first; it degrades only when the future gap is
+              // too narrow to fit it after the library's own last label.
+              const candidates = intraday(frame)
+                ? [`${md} ${hm}`, sameDay ? hm : md, hm]
+                : [`${dt.getUTCFullYear()}-${pad(dt.getUTCMonth() + 1)}`, md];
               ctx.save();
               ctx.font = 'bold 11px Tahoma, Arial';
-              const tw = ctx.measureText(label).width + 12;
               const th = 18;
-              const bx = Math.max(0, Math.min(w - axisWidth - tw, cross.x - tw / 2));
+              // Never stack on the library's own last label: start after it.
+              const minBx = lastX + 50;
               const by = h - th;
-              ctx.fillStyle = '#202a4a';
-              ctx.fillRect(bx, by, tw, th);
-              ctx.fillStyle = '#e8ecff';
-              ctx.textAlign = 'center';
-              ctx.textBaseline = 'middle';
-              ctx.fillText(label, bx + tw / 2, by + th / 2 + 0.5);
+              for (const label of candidates) {
+                const tw = ctx.measureText(label).width + 12;
+                if (w - tw - 2 < minBx) continue;
+                const bx = Math.max(minBx, Math.min(w - tw - 2, cross.x - tw / 2));
+                ctx.fillStyle = '#202a4a';
+                ctx.fillRect(bx, by, tw, th);
+                ctx.fillStyle = '#e8ecff';
+                ctx.textAlign = 'center';
+                ctx.textBaseline = 'middle';
+                ctx.fillText(label, bx + tw / 2, by + th / 2 + 0.5);
+                break;
+              }
               ctx.restore();
             }
           }
@@ -5081,7 +5109,7 @@ export default function GannamoChart({
           if (xy && Math.hypot(pp.x - xy.x, pp.y - xy.y) <= 30) anchorIdx = i;
         });
         if (anchorIdx >= 0) {
-          moveDragRef.current = { id: sel.id, index: anchorIdx, lastMs: 0 };
+          moveDragRef.current = { id: sel.id, index: anchorIdx };
           // Keep every following move on this element: without the capture
           // the browser can hand the gesture to the chart and pan it instead
           // of moving the anchor (owner: the screen moved with the finger).
@@ -5091,6 +5119,8 @@ export default function GannamoChart({
           return;
         }
       }
+      // Editing a selected drawing: the touch belongs to the tool, not the chart.
+      if (selectedDrawingRef.current) return;
       if (longPressTimerRef.current) window.clearTimeout(longPressTimerRef.current);
       const locked = pp;
       longPressTimerRef.current = window.setTimeout(() => {
@@ -5120,18 +5150,13 @@ export default function GannamoChart({
     if (!pp) return;
     const mv = moveDragRef.current;
     if (mv) {
-      const now = performance.now();
-      if (now - mv.lastMs >= 90) {
-        const firstMove = mv.lastMs === 0;
-        mv.lastMs = now;
-        const pt = pointFromClient(e.clientX, e.clientY);
-        if (pt) {
-          if (firstMove) pushDrawingHistory();
-          e.stopPropagation();
-          setUserDrawings((prev) => prev.map((dr) => dr.id === mv.id
-            ? { ...dr, points: dr.points.map((p, i) => (i === mv.index ? pt : p)) }
-            : dr));
-        }
+      // Preview on the canvas only; React state is committed once on release.
+      e.stopPropagation();
+      e.preventDefault();
+      const pt = pointFromClient(e.clientX, e.clientY);
+      if (pt) {
+        movePreviewRef.current = { id: mv.id, index: mv.index, point: pt };
+        scheduleDraw();
       }
       return;
     }
@@ -5188,7 +5213,21 @@ export default function GannamoChart({
     const mv = moveDragRef.current;
     moveDragRef.current = null;
     if (mv) {
-      persistDrawings(userDrawingsRef.current);
+      const preview = movePreviewRef.current;
+      movePreviewRef.current = null;
+      if (commit && preview && preview.id === mv.id) {
+        pushDrawingHistory();
+        setUserDrawings((prev) => {
+          const next = prev.map((dr) => dr.id === mv.id
+            ? { ...dr, points: dr.points.map((p, i) => (i === mv.index ? preview.point : p)) }
+            : dr);
+          persistDrawings(next);
+          return next;
+        });
+        onStatus?.('✓ تم نقل نقطة الرسمة');
+      } else {
+        scheduleDraw();
+      }
       suppressClickUntilRef.current = Date.now() + 300;
       suppressInspectorClickUntilRef.current = Date.now() + 300;
       return;

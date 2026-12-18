@@ -22,6 +22,19 @@ export default function DemoManagePanel({ demo, symbol, livePrice, lang, signal 
   // Tap any order row to expand its full record (times, prices, result) like a
   // desktop trading terminal (owner).
   const [detailId, setDetailId] = useState<string | null>(null);
+  // Compact by default on phones: the sheet was covering half the chart
+  // (owner). The choice is remembered across sessions.
+  const [collapsed, setCollapsed] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    const raw = window.localStorage.getItem('az-demo-manage-collapsed');
+    if (raw != null) return raw === '1';
+    return window.innerWidth < 768;
+  });
+  const toggleCollapsed = () => setCollapsed((v) => {
+    const next = !v;
+    try { window.localStorage.setItem('az-demo-manage-collapsed', next ? '1' : '0'); } catch { /* optional */ }
+    return next;
+  });
   const toggleDetail = (id: string) => setDetailId((cur) => (cur === id ? null : id));
   const fmtWhen = (ms?: number) => (ms ? new Date(ms).toISOString().slice(0, 16).replace('T', ' ') : '—');
   const holdTime = (from?: number, to?: number) => {
@@ -71,10 +84,24 @@ export default function DemoManagePanel({ demo, symbol, livePrice, lang, signal 
           <strong className="text-[11px] text-gold" translate="no">Demo • AZ-Standard</strong>
           <div className="text-[8px] text-slate-500" translate="no">AZ-DEMO-001 · {ar ? 'تجريبي تعليمي' : 'Educational demo'}</div>
         </div>
-        <span className="rounded border border-line px-1.5 py-0.5 text-[9px] text-slate-400" translate="no">
-          {ar ? 'الرصيد' : 'Balance'} <b className="text-slate-100">{demoMoney(account.balance)}</b>
+        <span className="flex items-center gap-1">
+          <span className="rounded border border-line px-1.5 py-0.5 text-[9px] text-slate-400" translate="no">
+            {ar ? 'الرصيد' : 'Balance'} <b className="text-slate-100">{demoMoney(account.balance)}</b>
+          </span>
+          <button
+            type="button"
+            data-demo-collapse="true"
+            aria-expanded={!collapsed}
+            aria-label={collapsed ? (ar ? 'فتح لوحة الديمو' : 'Expand demo panel') : (ar ? 'طي لوحة الديمو' : 'Collapse demo panel')}
+            onClick={toggleCollapsed}
+            className="grid h-8 w-8 place-items-center rounded-lg border border-gold/40 text-[12px] text-gold"
+          >
+            <span aria-hidden="true">{collapsed ? '▾' : '▴'}</span>
+          </button>
         </span>
       </div>
+
+      {!collapsed && (<>
 
       <div className="mt-1.5 flex flex-wrap items-center gap-x-3 text-[10px]">
         <span className="text-slate-400">{ar ? 'الرصيد المتاح' : 'Equity'} <b className="text-[13px] text-slate-100" translate="no">{demoMoney(equity)}</b></span>
@@ -103,10 +130,10 @@ export default function DemoManagePanel({ demo, symbol, livePrice, lang, signal 
       <div className="mt-2" data-demo-sizing="true">
         <div className="flex gap-1" role="group" aria-label={ar ? 'طريقة التحجيم' : 'Sizing mode'}>
           <button type="button" data-demo-size-mode="lot" aria-pressed={sizeMode === 'lot'} onClick={() => setSizeMode('lot')} className={`min-h-9 flex-1 rounded-lg border px-2 text-[10px] font-bold ${sizeMode === 'lot' ? 'border-gold bg-gold/15 text-gold' : 'border-line text-slate-400'}`}>
-            {ar ? 'لوت (Exness)' : 'Lot (Exness)'}
+            {ar ? 'حجم ثابت (لوت)' : 'Fixed lot'}
           </button>
           <button type="button" data-demo-size-mode="mult" aria-pressed={sizeMode === 'mult'} onClick={() => setSizeMode('mult')} className={`min-h-9 flex-1 rounded-lg border px-2 text-[10px] font-bold ${sizeMode === 'mult' ? 'border-gold bg-gold/15 text-gold' : 'border-line text-slate-400'}`}>
-            {ar ? 'مضاعف × (OKX)' : 'Multiplier × (OKX)'}
+            {ar ? 'مضاعف ×N' : 'Multiplier ×N'}
           </button>
         </div>
         {sizeMode === 'lot' ? (
@@ -292,6 +319,7 @@ export default function DemoManagePanel({ demo, symbol, livePrice, lang, signal 
           </div>
         )}
       </div>
+      </>)}
     </div>
   );
 }

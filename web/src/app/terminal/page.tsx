@@ -429,7 +429,7 @@ export default function Page() {
   // priceReady=false until the chart itself reports a price (lastPrice>0);
   // before that `livePrice` falls back to static meta/fixture prices, which
   // must never open/close trades (they closed fresh trades on refresh).
-  const demo = useDemoAccount(livePrice, lastPrice > 0);
+  const demo = useDemoAccount(livePrice, lastPrice > 0, symbol);
   const [demoManageOpen, setDemoManageOpen] = useState(false);
   const [drawingPanelOpen, setDrawingPanelOpen] = useState(false);
   const [drawingTool, setDrawingTool] = useState<DrawingToolId | null>(null);
@@ -547,7 +547,9 @@ export default function Page() {
     window.addEventListener('az:replay-state', onState);
     return () => window.removeEventListener('az:replay-state', onState);
   }, []);
-  const demoSpreadHalf = unit * 0.32;
+  // Demo spread as a realistic fraction of price (0.01% each side) instead of
+  // a wide unit multiple (owner: 64$ on BTC looked fake).
+  const demoSpreadHalf = livePrice > 0 ? livePrice * 0.0001 : unit * 0.05;
   const demoSellPrice = Math.max(0, livePrice - demoSpreadHalf);
   const demoBuyPrice = livePrice + demoSpreadHalf;
   const demoPositions = useMemo(
@@ -1727,7 +1729,8 @@ export default function Page() {
               <SchoolSelector
                 active={selectedSchools}
                 only={khulioMode ? ['harmonics', 'smc'] : undefined}
-                onToggle={(id, rect) => { applySchool(id); if (rect) setAtomAnchor({ left: rect.left, right: rect.right, top: rect.bottom + 8 }); setAtomSchool((prev) => (prev === id ? null : id)); }}
+                lang={lang === 'en' ? 'en' : 'ar'}
+                onToggle={(id, rect) => { applySchool(id); if (rect) { const quick = document.querySelector('[data-quick-tools="true"]')?.getBoundingClientRect(); setAtomAnchor({ left: rect.left, right: rect.right, top: Math.max(rect.bottom + 8, (quick?.bottom || 0) + 6) }); } setAtomSchool((prev) => (prev === id ? null : id)); }}
                 onToggleAll={applyAllSchools}
                 onLongPress={openFamilySettings}
                 futureVis={schoolTargetVis}
@@ -1873,7 +1876,16 @@ export default function Page() {
                             aria-pressed={on}
                             aria-label={label}
                             title={label}
-                            onClick={() => { setColorTool(null); setOpenDrawingGroup((prev) => (prev === g.id ? null : g.id)); }}
+                            onClick={() => {
+                              setColorTool(null);
+                              // A family with one tool is a direct switch, no menu.
+                              if (g.tools.length === 1) {
+                                setGroupLastTool((prev) => ({ ...prev, [g.id]: g.tools[0] }));
+                                pickDrawingTool(g.tools[0]);
+                                return;
+                              }
+                              setOpenDrawingGroup((prev) => (prev === g.id ? null : g.id));
+                            }}
                             className={`relative flex h-10 w-10 shrink-0 flex-col items-center justify-center rounded-lg border drawing-tool-3d text-[9px] font-bold leading-none ${on ? 'border-gold bg-gold/20 text-gold' : 'border-line bg-transparent text-slate-200 hover:border-gold/60'}`}
                           >
                             <span translate="no" style={{ color: DRAWING_TOOL_COLORS[last] }} className="flex items-center justify-center leading-none">{def?.icon}</span>
@@ -2386,11 +2398,18 @@ export default function Page() {
             <div className="text-center text-[10px] tracking-widest text-slate-500" translate="no">#{selectedDemo.id.slice(-6).toUpperCase()}</div>
             <div className="mt-1 flex items-center justify-between gap-2">
               <span className="text-[12px] font-black text-slate-100" translate="no">
-                {symbol.toUpperCase()} <span className="rounded bg-slate-700/60 px-1 text-[8px]">TP</span> <span className="rounded bg-slate-700/60 px-1 text-[8px]">SL</span>
+                {selectedDemo.symbol.toUpperCase()} <span className="rounded bg-slate-700/60 px-1 text-[8px]">TP</span> <span className="rounded bg-slate-700/60 px-1 text-[8px]">SL</span>
               </span>
-              <b className={(livePrice > 0 ? demoOrderPnl(selectedDemo, livePrice) : 0) >= 0 ? 'text-emerald-300' : 'text-rose-300'} translate="no">
-                {(livePrice > 0 ? demoOrderPnl(selectedDemo, livePrice) : 0) >= 0 ? '+' : ''}{(livePrice > 0 ? demoOrderPnl(selectedDemo, livePrice) : 0).toFixed(2)} USD
-              </b>
+              {(() => {
+                // Floating P/L is only honest at the live price of the SAME symbol.
+                const known = livePrice > 0 && selectedDemo.symbol === symbol;
+                const pnl = known ? demoOrderPnl(selectedDemo, livePrice) : 0;
+                return (
+                  <b className={!known ? 'text-slate-400' : pnl >= 0 ? 'text-emerald-300' : 'text-rose-300'} translate="no">
+                    {known ? `${pnl >= 0 ? '+' : ''}${pnl.toFixed(2)} USD` : '— (رمز آخر)'}
+                  </b>
+                );
+              })()}
             </div>
             <p className="mt-0.5 text-[10px]" translate="no">
               <span className={selectedDemo.side === 'buy' ? 'text-emerald-300' : 'text-rose-300'}>{selectedDemo.side === 'buy' ? 'Buy' : 'Sell'} {selectedDemo.sizeMode === 'mult' ? `×${selectedDemo.sizeValue}` : `${selectedDemo.lot} lot`}</span>

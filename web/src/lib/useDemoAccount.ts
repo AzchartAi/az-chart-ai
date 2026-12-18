@@ -118,7 +118,7 @@ function loadSizing(): DemoSizing {
   return { ...DEFAULT_SIZING };
 }
 
-export function useDemoAccount(livePrice: number, priceReady = true) {
+export function useDemoAccount(livePrice: number, priceReady = true, symbol = '') {
   const [account, setAccount] = useState<DemoAccountState>({ balance: 10000, orders: [] });
   const [loaded, setLoaded] = useState(false);
   const [sizing, setSizing] = useState<DemoSizing>({ ...DEFAULT_SIZING });
@@ -166,6 +166,9 @@ export function useDemoAccount(livePrice: number, priceReady = true) {
       let changed = false;
       let realized = 0;
       const orders = prev.orders.map((order) => {
+        // Only the displayed symbol has a trustworthy live price: touching an
+        // order of another symbol would close it at a price it never saw.
+        if (symbol && order.symbol !== symbol) return order;
         if (order.status === 'pending') {
           const fill = order.side === 'buy' ? livePrice <= order.entry : livePrice >= order.entry;
           if (fill) { changed = true; return { ...order, status: 'open' as const }; }
@@ -202,7 +205,7 @@ export function useDemoAccount(livePrice: number, priceReady = true) {
       if (!changed) return prev;
       return { balance: prev.balance + realized, orders };
     });
-  }, [livePrice, priceReady, account.orders.length]);
+  }, [livePrice, priceReady, symbol, account.orders.length]);
 
   const placeMarket = useCallback((side: 'buy' | 'sell', symbol: string) => {
     if (!priceReady) { flash('بانتظار تحميل السعر الحي أولاً…'); return; }
@@ -272,6 +275,11 @@ export function useDemoAccount(livePrice: number, priceReady = true) {
 
   const closeOrder = useCallback((id: string) => {
     if (!priceReady || !livePrice) return;
+    const current = accountRef.current.orders.find((o) => o.id === id);
+    if (current && symbol && current.symbol !== symbol) {
+      flash('بدّل الشارت إلى رمز الصفقة أولًا لإغلاقها بسعرها الصحيح');
+      return;
+    }
     setAccount((prev) => {
       const target = prev.orders.find((o) => o.id === id);
       if (!target || target.status !== 'open') return prev;
@@ -283,7 +291,7 @@ export function useDemoAccount(livePrice: number, priceReady = true) {
       flash(`تم إغلاق الصفقة · ${demoMoney(pnl)}`);
       return { balance: prev.balance + pnl, orders };
     });
-  }, [livePrice, flash, priceReady]);
+  }, [livePrice, flash, priceReady, symbol]);
 
   const cancelOrder = useCallback((id: string) => {
     setAccount((prev) => ({ ...prev, orders: prev.orders.filter((o) => o.id !== id) }));

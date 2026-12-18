@@ -1,5 +1,8 @@
 'use client';
 
+import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
+
 export interface AtomRow {
   key: string;
   label: string;
@@ -36,21 +39,27 @@ interface Props {
  * its own settings gear opening that tool's separate window.
  */
 export default function SchoolAtomPanel({ title, rows, onClose, closeLabel, anchor }: Props) {
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
   const vw = typeof window !== 'undefined' ? window.innerWidth : 390;
-  const width = Math.min(320, Math.max(220, vw - 16));
+  // Leave the price scale (right ~70px) untouched: the panel never covers the
+  // axis labels (owner: price scale disappeared under the panel).
+  const axisW = 70;
+  const width = Math.min(300, Math.max(220, vw - 130));
   const side: 'right' | 'left' = anchor && anchor.right > vw / 2 ? 'right' : 'left';
   let left = 8;
   if (anchor) {
     left = side === 'right' ? anchor.right - width : anchor.left;
-    left = Math.max(8, Math.min(left, vw - width - 8));
+    left = Math.max(8, Math.min(left, vw - width - axisW - 8));
   }
   const top = anchor ? anchor.top : 196;
-  return (
+  if (!mounted) return null;
+  return createPortal(
     <div
       data-school-atom-panel="true"
       data-atom-anchor-side={side}
       style={{ top, left, width }}
-      className="fixed z-40 max-h-[52dvh] overflow-y-auto rounded-2xl border border-gold/35 bg-[rgba(11,15,26,.5)] p-3 shadow-2xl"
+      className="fixed z-[85] max-h-[52dvh] overflow-y-auto rounded-2xl border border-gold/35 bg-[rgba(11,15,26,.82)] p-3 shadow-2xl backdrop-blur-md"
     >
       <div className="mb-2 flex items-center justify-between">
         <strong className="text-[12px] font-black text-gold">{title}</strong>
@@ -106,6 +115,7 @@ export default function SchoolAtomPanel({ title, rows, onClose, closeLabel, anch
           </div>
         ))}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
