@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { createPortal } from 'react-dom';
 import ar from '@/i18n/ar.json';
 import en from '@/i18n/en.json';
@@ -444,6 +444,44 @@ export default function Page() {
   const [selectedDrawingId, setSelectedDrawingId] = useState<string | null>(null);
   const [selectedDrawingTool, setSelectedDrawingTool] = useState<string | null>(null);
   const [confirmClearDrawings, setConfirmClearDrawings] = useState(false);
+  // Floating selected-drawing actions row: draggable by its ✥ handle, with
+  // its position persisted, so it can be moved off the chart (owner).
+  const [actionsPos, setActionsPos] = useState<{ left: number; top: number }>({ left: 8, top: 48 });
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem('az-drawing-actions-pos');
+      const parsed = raw ? JSON.parse(raw) : null;
+      if (parsed && Number.isFinite(parsed.left) && Number.isFinite(parsed.top)) setActionsPos({ left: parsed.left, top: parsed.top });
+    } catch { /* default */ }
+  }, []);
+  const actionsDragRef = useRef<{ dx: number; dy: number } | null>(null);
+  const onActionsDragStart = (e: ReactPointerEvent<HTMLButtonElement>) => {
+    const row = e.currentTarget.closest('[data-drawing-selected-actions="true"]') as HTMLElement | null;
+    if (!row) return;
+    const r = row.getBoundingClientRect();
+    actionsDragRef.current = { dx: e.clientX - r.left, dy: e.clientY - r.top };
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+  };
+  const onActionsDragMove = (e: ReactPointerEvent<HTMLButtonElement>) => {
+    const drag = actionsDragRef.current;
+    if (!drag) return;
+    const row = e.currentTarget.closest('[data-drawing-selected-actions="true"]') as HTMLElement | null;
+    const parent = row?.offsetParent as HTMLElement | null;
+    if (!parent) return;
+    const pr = parent.getBoundingClientRect();
+    setActionsPos({
+      left: Math.max(4, Math.min(pr.width - 56, e.clientX - pr.left - drag.dx)),
+      top: Math.max(4, Math.min(pr.height - 40, e.clientY - pr.top - drag.dy)),
+    });
+  };
+  const onActionsDragEnd = () => {
+    if (!actionsDragRef.current) return;
+    actionsDragRef.current = null;
+    setActionsPos((pos) => {
+      try { window.localStorage.setItem('az-drawing-actions-pos', JSON.stringify(pos)); } catch { /* quota */ }
+      return pos;
+    });
+  };
   useEffect(() => {
     try {
       const raw = window.localStorage.getItem('az-drawing-tool-colors-v1');
@@ -1581,7 +1619,8 @@ export default function Page() {
     // choice (persisted), defaulting to the house gold.
     setDrawingStyle({ color: toolColors[tool] || '#F5C042', width: 2, dash: false });
     setDrawingTool(tool);
-    setDrawingPanelOpen(false);
+    // Keep the panel open while drawing (owner: it vanished before finishing);
+    // it closes only by its toggle/✕ or after the drawing is saved.
     if (tool === 'gann-fan' || tool === 'gann-sq9') {
       // Pivot picker only; placing the pivot must not open the Gann cards.
       setDrawingTool(null);
@@ -1913,14 +1952,18 @@ export default function Page() {
                     </div>
                   )}
                   {selectedDrawingId && (
-                    <div data-drawing-selected-actions="true" className="absolute left-2 top-12 z-30 flex max-w-[calc(100%-56px)] flex-wrap gap-1">
+                    <div data-drawing-selected-actions="true" style={{ left: actionsPos.left, top: actionsPos.top }} className="absolute z-30 flex max-w-[calc(100%-56px)] flex-wrap gap-1">
                       <button
                         type="button"
                         data-drawing-move-selected="true"
                         aria-label={lang === 'en' ? 'Move drawing point: tap a point' : 'تحريك الرسمة: المس أي نقطة'}
-                        title={lang === 'en' ? 'Move: tap a point' : 'تحريك: المس أي نقطة'}
-                        onClick={() => setInsight(selectedDrawingLocked ? (lang === 'en' ? '🔒 Locked — unlock first' : '🔒 مقفلة — فك القفل أولًا') : (lang === 'en' ? '✥ Tap any point of the drawing to move it' : '✥ المس أي نقطة من الرسمة لنقلها'))}
-                        className="flex h-9 w-9 items-center justify-center rounded-lg border border-gold/60 bg-[rgba(11,15,26,.85)] text-[15px] text-gold"
+                        title={lang === 'en' ? 'Drag to move this bar · tap a drawing point to move it' : 'اسحب لنقل الشريط · والمس نقطة الرسمة لنقلها'}
+                        onPointerDown={onActionsDragStart}
+                        onPointerMove={onActionsDragMove}
+                        onPointerUp={onActionsDragEnd}
+                        onPointerCancel={onActionsDragEnd}
+                        onClick={() => setInsight(selectedDrawingLocked ? (lang === 'en' ? '🔒 Locked — unlock first' : '🔒 مقفلة — فك القفل أولًا') : (lang === 'en' ? '✥ Drag me to move the bar · tap any point of the drawing to move it' : '✥ اسحبني لنقل الشريط · والمس أي نقطة من الرسمة لنقلها'))}
+                        className="flex h-9 w-9 touch-none items-center justify-center rounded-lg border border-gold/60 bg-[rgba(11,15,26,.85)] text-[15px] text-gold"
                       >
                         <span aria-hidden="true">✥</span>
                       </button>

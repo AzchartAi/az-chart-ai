@@ -4705,18 +4705,26 @@ export default function GannamoChart({
       time = barTime(bars[0]) + index * barStepSeconds();
     }
     let snapped = price;
-    if (bar && drawingMagnet) {
-      // Touch-friendly snap (owner: magnet felt dead): nearest of the bar's
-      // high/low/open/close within 18px — up or down, whichever is closer.
-      const candidates = [bar.h, bar.l, bar.o, bar.c];
-      let bestDist = 18;
+    if (drawingMagnet) {
+      // Snap to the nearest OHLC tick (wick tip included) of the candles
+      // actually displayed around the touch. Euclidean distance, so the wick
+      // under the finger wins over a far candle (owner: magnet missed the near
+      // wick). The raw state array can be offset from the drawn series.
+      const ts = chartRef.current?.timeScale?.();
+      let bestDist = 22;
       let bestPrice = price;
-      for (const cand of candidates) {
-        if (cand == null || !Number.isFinite(cand)) continue;
-        const cy = candleRef.current.priceToCoordinate(cand);
-        if (cy == null) continue;
-        const dist = Math.abs(pt.y - cy);
-        if (dist < bestDist) { bestDist = dist; bestPrice = cand; }
+      for (let bi = Math.max(0, index - 1); bi <= Math.min(displayBars.length - 1, index + 1); bi++) {
+        const candBar = displayBars[bi];
+        if (!candBar) continue;
+        const bx = ts ? ts.timeToCoordinate(chartTime(candBar, frame)) : null;
+        for (const cand of [candBar.h, candBar.l, candBar.o, candBar.c]) {
+          if (cand == null || !Number.isFinite(cand)) continue;
+          const cy = candleRef.current.priceToCoordinate(cand);
+          if (cy == null) continue;
+          const dx = bx == null ? 0 : Math.abs(pt.x - bx);
+          const dist = Math.hypot(dx, pt.y - cy);
+          if (dist < bestDist) { bestDist = dist; bestPrice = cand; }
+        }
       }
       snapped = bestPrice;
     }
