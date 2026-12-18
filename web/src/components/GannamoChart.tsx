@@ -471,6 +471,29 @@ export default function GannamoChart({
     if (hist.length > 24) hist.shift();
   };
   const [showPastHits, setShowPastHits] = useState(true);
+  const showPastHitsRef = useRef(showPastHits);
+  showPastHitsRef.current = showPastHits;
+  // Right margin: ~3/4 candles + 1/4 future space (TradingView-like), derived
+  // from the plot width and bar spacing. A fixed bar count pushed the candles
+  // off the left edge on a phone (owner).
+  const rightOffsetKeyRef = useRef('');
+  const applyRightOffset = (force = false) => {
+    const chart = chartRef.current;
+    const box = boxRef.current;
+    if (!chart || !box) return;
+    try {
+      const ts = chart.timeScale();
+      const barSpacing = ts.options().barSpacing || 7;
+      const axisW = candleRef.current?.priceScale().width() || 68;
+      const plotW = Math.max(120, box.clientWidth - axisW);
+      const frac = showPastHitsRef.current ? 0.28 : 0.1;
+      const offset = Math.max(6, Math.min(60, Math.round((plotW * frac) / Math.max(1, barSpacing))));
+      const key = `${symbol}:${frame}:${Math.round(box.clientWidth)}:${showPastHitsRef.current}`;
+      if (!force && rightOffsetKeyRef.current === key) return;
+      rightOffsetKeyRef.current = key;
+      ts.applyOptions({ rightOffset: offset });
+    } catch { /* noop */ }
+  };
   // Single targets switch: past achieved + future targets together (owner).
   const showFutureTargets = showPastHits;
   useEffect(() => { requestAnimationFrame(() => drawRef.current()); }, [showPastHits]);
@@ -1048,7 +1071,7 @@ export default function GannamoChart({
   // margin so projected D zones + future targets have room to draw.
   useEffect(() => {
     const chart = chartRef.current; if (!chart) return;
-    try { chart.timeScale().applyOptions({ rightOffset: showPastHits ? 100 : 25 }); } catch { /* noop */ }
+    applyRightOffset();
   }, [showPastHits, ready]);
   const liveForming = useMemo<Array<FormingHarmonicPattern & { prob: number | null }>>(() => {
     if (!layers.harmonic) return [];
@@ -1605,12 +1628,17 @@ export default function GannamoChart({
       // ~10fps (visibleRef still tracks the latest range immediately).
       let lastPanMs = 0;
       let panTimer: number | null = null;
+      let offsetTimer: number | null = null;
       const panFlush = (r: any) => {
         drawRef.current();
         if (!disposed && r) {
           setVisibleRange({ from: r.from, to: r.to });
           olderLoadCheckRef.current?.(r);
         }
+        // Once the gesture settles, re-fit the future margin to the new zoom
+        // (never during it, so pinch/pan are never fought).
+        if (offsetTimer) window.clearTimeout(offsetTimer);
+        offsetTimer = window.setTimeout(() => { offsetTimer = null; applyRightOffset(true); drawRef.current(); }, 350);
       };
       chart.timeScale().subscribeVisibleLogicalRangeChange((r: any) => {
         if (disposed || !r) return;
@@ -1725,7 +1753,7 @@ export default function GannamoChart({
           // Restoring a time range clamps its right edge to the last bar;
           // re-apply the future offset so the empty area after the last
           // candle (where drawings can be placed) survives the backfill.
-          chart.timeScale().applyOptions({ rightOffset: showPastHits ? 100 : 25 });
+          applyRightOffset(true);
           const visible = chart.timeScale().getVisibleLogicalRange();
           if (visible) {
             visibleRef.current = { from: visible.from, to: visible.to };
@@ -1735,11 +1763,11 @@ export default function GannamoChart({
       } else if (freshView) {
         const lastIdx = Math.max(0, displayBars.length - 1);
         chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, lastIdx - 139), to: lastIdx });
-        // Keep ~25 bars of empty future space right of the last candle
-        // (modern-platform look) so drawings can be placed/extended there;
-        // applied AFTER the range is set, otherwise the range snaps the
+        // Keep a quarter of the plot as empty future space right of the last
+        // candle (modern-platform look) so drawings can be placed/extended
+        // there; applied AFTER the range is set, otherwise the range snaps the
         // last candle flush to the right edge and no future area exists.
-        chart.timeScale().applyOptions({ rightOffset: 25 });
+        applyRightOffset(true);
         const visible = chart.timeScale().getVisibleLogicalRange();
         if (visible) {
           visibleRef.current = { from: visible.from, to: visible.to };
@@ -1747,7 +1775,7 @@ export default function GannamoChart({
         }
       } else if (visibleRef.current) {
         chart.timeScale().setVisibleLogicalRange({ ...visibleRef.current });
-        chart.timeScale().applyOptions({ rightOffset: 25 });
+        applyRightOffset(true);
       }
     } catch { /* keep the current view */ }
     viewKeyRef.current = viewKey;
@@ -1886,6 +1914,7 @@ export default function GannamoChart({
     // Fold the pane height into the right price scale's bottom margin so the
     // candles live entirely above the panes instead of squeezed under them.
     const paneFrac = indPanes.length ? Math.min(0.82, panesH / Math.max(1, h - timeAxisH)) : 0;
+    applyRightOffset();
     const marginKey = `${indPanes.length}:${Math.round(paneFrac * 1000)}`;
     if (marginKeyRef.current !== marginKey) {
       marginKeyRef.current = marginKey;
@@ -4562,24 +4591,48 @@ export default function GannamoChart({
         const lastTs = Number(last.ts);
         const endX = w - axisWidth - 6;
         const startDate = new Date(lastTs * 1000);
-        let yy = startDate.getUTCFullYear();
-        let mm = startDate.getUTCMonth() + 1;
-        if (mm > 11) { mm = 0; yy += 1; }
         ctx.save();
         ctx.font = '9px Tahoma, Arial';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        for (let guard = 0; guard < 48; guard++) {
-          const tickTs = Date.UTC(yy, mm, 1) / 1000;
-          const x = lastX + (tickTs - lastTs) * pxPerSec;
-          if (x > endX) break;
-          if (x > lastX + 8) {
-            const jan = mm === 0;
-            ctx.fillStyle = jan ? 'rgba(245,197,66,.8)' : 'rgba(100,116,139,.9)';
-            ctx.fillText(jan ? String(yy) : AR_MONTHS[mm], x, h - 8);
+        const drawTick = (t: number, label: string, gold: boolean) => {
+          const x = lastX + (t - lastTs) * pxPerSec;
+          if (x < lastX + 8 || x > endX) return;
+          ctx.fillStyle = gold ? 'rgba(245,197,66,.8)' : 'rgba(100,116,139,.9)';
+          ctx.fillText(label, x, h - 8);
+        };
+        // Finest unit that fits the available space, like TradingView: days
+        // when zoomed in, then Arabic months, then the year alone.
+        const dayPx = pxPerSec * 86400;
+        const monthPx = dayPx * 30.4;
+        if (dayPx >= 34) {
+          const cursor = new Date(Date.UTC(startDate.getUTCFullYear(), startDate.getUTCMonth(), startDate.getUTCDate()) + 86400000);
+          for (let guard = 0; guard < 140; guard++) {
+            const t = Math.floor(cursor.getTime() / 1000);
+            if (lastX + (t - lastTs) * pxPerSec > endX) break;
+            const jan1 = cursor.getUTCMonth() === 0 && cursor.getUTCDate() === 1;
+            drawTick(t, jan1 ? String(cursor.getUTCFullYear()) : String(cursor.getUTCDate()), jan1);
+            cursor.setUTCDate(cursor.getUTCDate() + 1);
           }
-          mm += 1;
-          if (mm > 11) { mm = 0; yy += 1; }
+        } else if (monthPx >= 40) {
+          let cy = startDate.getUTCFullYear();
+          let cm = startDate.getUTCMonth() + 1;
+          if (cm > 11) { cm = 0; cy += 1; }
+          for (let guard = 0; guard < 60; guard++) {
+            const t = Date.UTC(cy, cm, 1) / 1000;
+            if (lastX + (t - lastTs) * pxPerSec > endX) break;
+            drawTick(t, cm === 0 ? String(cy) : AR_MONTHS[cm], cm === 0);
+            cm += 1;
+            if (cm > 11) { cm = 0; cy += 1; }
+          }
+        } else {
+          let cy = startDate.getUTCFullYear() + 1;
+          for (let guard = 0; guard < 40; guard++) {
+            const t = Date.UTC(cy, 0, 1) / 1000;
+            if (lastX + (t - lastTs) * pxPerSec > endX) break;
+            drawTick(t, String(cy), true);
+            cy += 1;
+          }
         }
         ctx.restore();
       }
