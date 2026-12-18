@@ -301,7 +301,8 @@ export default function KhulioPage() {
         </div>
 
         {panel === 'target' && (
-          <div className="mt-2 rounded-2xl border border-gold/40 bg-card/70 p-3" data-khulio-mobile-panel="target">
+          <div className="fixed inset-x-2 top-2 z-[70] max-h-[58dvh] overflow-y-auto rounded-2xl border border-gold/50 bg-[rgba(11,15,26,.8)] p-3 shadow-2xl backdrop-blur-md" data-khulio-mobile-panel="target">
+            <div className="mb-1 flex items-center justify-between"><strong className="text-[11px] text-gold">الهدف</strong><button type="button" data-khulio-float-close="true" onClick={() => setPanel(null)} aria-label="إغلاق" className="flex h-7 w-7 items-center justify-center rounded-lg border border-line text-slate-300">✕</button></div>
             {target ? (
               <>
                 <p className="text-[11px] leading-6 text-slate-200">
@@ -329,7 +330,8 @@ export default function KhulioPage() {
         )}
 
         {panel === 'smc' && (
-          <div className="mt-2 rounded-2xl border border-line bg-card/70 p-3" data-khulio-mobile-panel="smc">
+          <div className="fixed inset-x-2 top-2 z-[70] max-h-[58dvh] overflow-y-auto rounded-2xl border border-gold/50 bg-[rgba(11,15,26,.8)] p-3 shadow-2xl backdrop-blur-md" data-khulio-mobile-panel="smc">
+            <div className="mb-1 flex items-center justify-between"><strong className="text-[11px] text-gold">خلاصة SMC</strong><button type="button" data-khulio-float-close="true" onClick={() => setPanel(null)} aria-label="إغلاق" className="flex h-7 w-7 items-center justify-center rounded-lg border border-line text-slate-300">✕</button></div>
             {smcSummary ? (
               <dl className="grid grid-cols-2 gap-1.5 text-[10px] leading-5 text-slate-300">
                 <div className="rounded-lg border border-line bg-ink/50 px-2 py-1.5"><dt className="text-slate-500">انحياز البنية</dt><dd className="font-bold text-slate-100">{smcSummary.trend === 'up' ? 'صاعد' : 'هابط'} · {smcSummary.zone}</dd></div>
@@ -344,7 +346,8 @@ export default function KhulioPage() {
         )}
 
         {panel === 'liquidity' && (
-          <div className="mt-2 rounded-2xl border border-line bg-card/70 p-3" data-khulio-mobile-panel="liquidity">
+          <div className="fixed inset-x-2 top-2 z-[70] max-h-[58dvh] overflow-y-auto rounded-2xl border border-gold/50 bg-[rgba(11,15,26,.8)] p-3 shadow-2xl backdrop-blur-md" data-khulio-mobile-panel="liquidity">
+            <div className="mb-1 flex items-center justify-between"><strong className="text-[11px] text-gold">السيولة</strong><button type="button" data-khulio-float-close="true" onClick={() => setPanel(null)} aria-label="إغلاق" className="flex h-7 w-7 items-center justify-center rounded-lg border border-line text-slate-300">✕</button></div>
             {liquidity?.pools.length ? (
               <ul className="space-y-1 text-[10px] text-slate-300">
                 {[...liquidity.pools].sort((a, b) => Math.abs(a.price - price) - Math.abs(b.price - price)).slice(0, 6).map((p) => (
@@ -359,7 +362,8 @@ export default function KhulioPage() {
         )}
 
         {panel === 'harmonic' && (
-          <div className="mt-2 rounded-2xl border border-line bg-card/70 p-3" data-khulio-mobile-panel="harmonic">
+          <div className="fixed inset-x-2 top-2 z-[70] max-h-[58dvh] overflow-y-auto rounded-2xl border border-gold/50 bg-[rgba(11,15,26,.8)] p-3 shadow-2xl backdrop-blur-md" data-khulio-mobile-panel="harmonic">
+            <div className="mb-1 flex items-center justify-between"><strong className="text-[11px] text-gold">أنماط الهارمونيك</strong><button type="button" data-khulio-float-close="true" onClick={() => setPanel(null)} aria-label="إغلاق" className="flex h-7 w-7 items-center justify-center rounded-lg border border-line text-slate-300">✕</button></div>
             {chartPatterns.length ? (
               <ul className="space-y-1 text-[10px] text-slate-300">
                 {chartPatterns.slice(0, 6).map((p) => {
