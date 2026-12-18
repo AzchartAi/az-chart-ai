@@ -2941,10 +2941,10 @@ body { background: var(--obsidian); }
 .obsidian-root > main, .obsidian-root > footer { position: relative; z-index: 1; }
 
 /* ---------- Chart countdown + closed-sheet fill ---------- */
-.y-axis-countdown { position: absolute; bottom: 26px; right: 8px; z-index: 20; display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px; border-radius: 999px; border: 1px solid rgba(245,192,66,.4); background: rgba(8,10,16,.88); font-size: 9px; letter-spacing: .08em; color: #94A3B8; pointer-events: none; }
+.y-axis-countdown { position: absolute; top: 6px; right: 8px; z-index: 20; display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px; border-radius: 999px; border: 1px solid rgba(245,192,66,.4); background: rgba(8,10,16,.88); font-size: 9px; letter-spacing: .08em; color: #94A3B8; pointer-events: none; }
 .y-axis-countdown b { color: #FDE68A; font-size: 10px; }
 @media (max-width: 767px) {
-  .y-axis-countdown { right: 8px; bottom: 26px; }
+  .y-axis-countdown { right: 8px; top: 6px; }
   .sheet-closed [data-split-pane="top"] { height: calc(100dvh - var(--bottom-dock-height, 148px) - 44px) !important; }
   .sheet-closed [data-split-divider] { display: none !important; }
   #chart-canvas { flex: 1 1 auto; min-height: 0; }

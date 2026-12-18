@@ -349,6 +349,85 @@ export function classifyManualHarmonic(prices: number[]): ManualHarmonicRead | n
   };
 }
 
+export interface ManualHarmonicCandidate {
+  name: HarmonicName;
+  score: number;
+  next: 'C' | 'D' | null;
+  nextRange: { low: number; high: number } | null;
+}
+
+/**
+ * Progressive manual X-A-B(-C) funnel: keeps every canonical pattern whose
+ * already-drawn legs sit within `tolerance` (relative error) of its ratios and
+ * projects the next point's price band from the survivors. Approximate by
+ * design: manipulation routinely pushes ratios off the textbook number.
+ */
+export function projectManualHarmonic(
+  prices: number[],
+  tolerance = 0.1,
+): { next: 'C' | 'D' | null; zone: { low: number; high: number } | null; candidates: ManualHarmonicCandidate[] } | null {
+  const clean = (Array.isArray(prices) ? prices : []).filter((p) => Number.isFinite(p)).slice(0, 4);
+  if (clean.length < 3) return null;
+  const [x, a, b, c] = clean;
+  const ax = Math.abs(a - x);
+  const ab = Math.abs(b - a);
+  const bc = c != null ? Math.abs(c - b) : NaN;
+  const relErr = (ratio: number, values: number[]) => {
+    if (!Number.isFinite(ratio)) return 1;
+    return Math.min(...values.map((v) => Math.abs(ratio - v) / Math.max(Math.abs(v), 0.001)));
+  };
+  const scoreOf = (avgErr: number) => Math.max(1, Math.min(99, Math.round(100 - avgErr * 160)));
+  const candidates: ManualHarmonicCandidate[] = [];
+  for (const spec of PATTERNS) {
+    const errs: number[] = [];
+    let ok = true;
+    const xab = spec.checks.find((chk) => chk.key === 'XAB');
+    if (xab) {
+      // Pattern specs use the standard B retracement (AB/XA).
+      const e = relErr(ax > 0 ? ab / ax : NaN, xab.values);
+      errs.push(e);
+      if (e > tolerance) ok = false;
+    }
+    if (clean.length >= 4 && ok) {
+      const abc = spec.checks.find((chk) => chk.key === 'ABC');
+      if (abc) {
+        const e = relErr(ab > 0 ? bc / ab : NaN, abc.values);
+        errs.push(e);
+        if (e > tolerance) ok = false;
+      }
+    }
+    if (!ok || !errs.length) continue;
+    const avg = errs.reduce((sum, v) => sum + v, 0) / errs.length;
+    let next: 'C' | 'D' | null = null;
+    let nextRange: { low: number; high: number } | null = null;
+    if (clean.length === 3) {
+      const abc = spec.checks.find((chk) => chk.key === 'ABC' || chk.key === 'BC');
+      if (abc) {
+        next = 'C';
+        const projected = abc.values.map((r) => b - (b - a) * r);
+        nextRange = { low: Math.min(...projected), high: Math.max(...projected) };
+      }
+    } else {
+      const bcd = spec.checks.find((chk) => chk.key === 'BCD' || chk.key === 'CD');
+      const xad = spec.checks.find((chk) => chk.key === 'XAD' || chk.key === 'XD');
+      const projected: number[] = [];
+      if (bcd) for (const r of bcd.values) projected.push(c - (c - b) * r);
+      if (xad) for (const r of xad.values) projected.push(a - (a - x) * r);
+      if (projected.length) {
+        next = 'D';
+        nextRange = { low: Math.min(...projected), high: Math.max(...projected) };
+      }
+    }
+    candidates.push({ name: spec.name, score: scoreOf(avg), next, nextRange });
+  }
+  candidates.sort((p, q) => q.score - p.score);
+  const ranges = candidates.map((q) => q.nextRange).filter((z): z is { low: number; high: number } => Boolean(z));
+  const zone = ranges.length
+    ? { low: Math.min(...ranges.map((z) => z.low)), high: Math.max(...ranges.map((z) => z.high)) }
+    : null;
+  return { next: candidates.find((q) => q.next)?.next ?? null, zone, candidates: candidates.slice(0, 24) };
+}
+
 export function detectHarmonics(
   bars: Bar[],
   swings: Swing[],

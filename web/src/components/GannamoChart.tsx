@@ -17,7 +17,7 @@ import { SQ9_ANGLES, solarDegreeMarks } from '@/utils/gannGeometry';
 import { mergeLiveBar, useBinanceLive } from '@/lib/useBinanceLive';
 import { detectElliottWaves, ELLIOTT_STRUCTURE_COLORS } from '@/lib/elliott';
 import { buildLevelLadder, nearestAnchors, type LadderLevel } from '@/lib/levels';
-import { classifyManualHarmonic, detectFormingHarmonics, detectHarmonics, type FormingHarmonicPattern } from '@/lib/harmonics';
+import { classifyManualHarmonic, detectFormingHarmonics, detectHarmonics, projectManualHarmonic, type FormingHarmonicPattern } from '@/lib/harmonics';
 import { loadDeviceArchive, mergeWithArchive, persistDeviceArchive, type ArchivedHarmonic } from '@/lib/harmonicArchive';
 import { detectLiquidity } from '@/lib/liquidity';
 import { buildFusionSetups, mergeAiSetups, scoreConfluence, type AiSetup } from '@/lib/aiConfluence';
@@ -228,6 +228,7 @@ const formatChartTime = (time: unknown): string => {
 /** Time-axis tick labels by tick type (owner: dates overlapped when zoomed
  *  out). Intraday ticks show time only; day/month/year boundaries show the
  *  date — the library picks the type by spacing, so labels never crowd. */
+const AR_MONTHS = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
 const formatTickMark = (time: unknown, tickType: number): string | null => {
   let seconds = NaN;
   if (typeof time === 'number') seconds = time;
@@ -243,7 +244,7 @@ const formatTickMark = (time: unknown, tickType: number): string | null => {
   if (Number.isNaN(date.getTime())) return null;
   const iso = date.toISOString();
   if (tickType === 0) return iso.slice(0, 4); // Year
-  if (tickType === 1) return iso.slice(0, 7); // Month: YYYY-MM
+  if (tickType === 1) return AR_MONTHS[date.getUTCMonth()] ?? iso.slice(5, 7); // Month name (Arabic); the Year tick separates years
   if (tickType === 2) return iso.slice(5, 10); // Day of month: MM-DD
   if (tickType === 4) return iso.slice(11, 19); // Time with seconds
   return iso.slice(11, 16); // Time: HH:MM
@@ -4213,46 +4214,7 @@ export default function GannamoChart({
           ctx.beginPath();
           pts.forEach((q, qi) => { if (qi === 0) ctx.moveTo(q.x, q.y); else ctx.lineTo(q.x, q.y); });
           ctx.stroke();
-          const prices = d.points.map((p) => p.price);
-          const legRatio = (i: number, j: number, k: number) => {
-            const denom = Math.abs(prices[j] - prices[k]);
-            return denom > 0 ? Math.abs(prices[i] - prices[j]) / denom : NaN;
-          };
-          const legLabels: Array<[number, number, number]> = [];
-          if (prices.length >= 3) legLabels.push([0, 1, 2]); // AB retrace marker kept off X-A leg
-          if (prices.length >= 4) legLabels.push([1, 2, 3]);
-          if (prices.length >= 5) legLabels.push([2, 3, 4]);
-          ctx.font = 'bold 9px Tahoma';
-          legLabels.forEach(([i, j]) => {
-            const p1 = pts[i]; const p2 = pts[j];
-            const ratio = j === 2 ? legRatio(1, 2, 0) : j === 3 ? legRatio(2, 3, 1) : legRatio(3, 4, 2);
-            if (p1 && p2 && Number.isFinite(ratio)) {
-              ctx.fillStyle = '#FDE68A';
-              ctx.fillText(`${(ratio * 100).toFixed(0)}%`, (p1.x + p2.x) / 2 + 3, Math.min(p1.y, p2.y) - 5);
-            }
-          });
-          if (prices.length >= 4) {
-            const read = classifyManualHarmonic(prices);
-            if (read) {
-              const yHi = yOf2(read.prz.high); const yLo = yOf2(read.prz.low);
-              const cPt = pts[2]; const dPt = pts[4] || pts[3];
-              if (yHi != null && yLo != null && cPt && dPt) {
-                const x1 = Math.min(cPt.x, dPt.x); const x2 = Math.max(cPt.x, dPt.x) + 36;
-                ctx.save();
-                ctx.fillStyle = 'rgba(52,211,153,.14)';
-                ctx.fillRect(x1, Math.min(yHi, yLo), x2 - x1, Math.max(2, Math.abs(yLo - yHi)));
-                ctx.strokeStyle = 'rgba(52,211,153,.7)'; ctx.lineWidth = 1;
-                ctx.strokeRect(x1, Math.min(yHi, yLo), x2 - x1, Math.max(2, Math.abs(yLo - yHi)));
-                ctx.restore();
-                ctx.fillStyle = '#6ee7b7'; ctx.font = 'bold 9px Tahoma';
-                const przText = prices.length >= 5
-                  ? `PRZ · ${read.name} ${read.score}%`
-                  : `D ≈ $${fmt(read.projectedD, unit)}`;
-                ctx.fillText(przText, x1, Math.min(yHi, yLo) - 5);
-                ctx.strokeStyle = baseColor; ctx.lineWidth = d.width || 2;
-              }
-            }
-          }
+          drawHarmonicAids(pts, d.points.map((p) => p.price));
           pts.forEach((q, qi) => {
             dot(q);
             ctx.fillStyle = baseColor; ctx.font = 'bold 11px Tahoma';
@@ -4396,6 +4358,12 @@ export default function GannamoChart({
           ctx.fillStyle = '#FDE68A'; ctx.font = 'bold 9px Tahoma';
           ctx.fillText(`${dp >= 0 ? '+' : ''}$${fmt(Math.abs(dp), unit)}`, (pts[0].x + pts[1].x) / 2, Math.min(pts[0].y, pts[1].y) - 6);
           dot(pts[0]); dot(pts[1]);
+        } else if (d.tool === 'harmonic' && pts.length >= 2) {
+          ctx.beginPath();
+          pts.forEach((q, qi) => { if (qi === 0) ctx.moveTo(q.x, q.y); else ctx.lineTo(q.x, q.y); });
+          ctx.stroke();
+          drawHarmonicAids(pts, d.points.map((p) => p.price));
+          pts.forEach(dot);
         } else {
           ctx.beginPath();
           pts.forEach((q, qi) => { if (qi === 0) ctx.moveTo(q.x, q.y); else ctx.lineTo(q.x, q.y); });
@@ -4425,6 +4393,67 @@ export default function GannamoChart({
           ctx.restore();
         }
         ctx.restore();
+      };
+      // Manual harmonic aids shared by saved drawings and the live preview:
+      // Fibonacci leg ratios (B/C/D), PRZ classification once D exists, and a
+      // progressive X→A→B→C→D funnel projecting the next zone to the right.
+      const drawHarmonicAids = (hPts: Array<{ x: number; y: number }>, hPrices: number[]) => {
+        const leg = (i: number) => Math.abs(hPrices[i] - hPrices[i - 1]);
+        ctx.font = 'bold 9px Tahoma';
+        for (let i = 2; i < Math.min(hPrices.length, 5); i++) {
+          const den = leg(i - 1);
+          const ratio = den > 0 ? leg(i) / den : NaN;
+          if (!Number.isFinite(ratio)) continue;
+          const letter = i === 2 ? 'B' : i === 3 ? 'C' : 'D';
+          const p1 = hPts[i - 1]; const p2 = hPts[i];
+          if (!p1 || !p2) continue;
+          ctx.fillStyle = '#FDE68A';
+          ctx.fillText(`${letter} ${Number(ratio.toFixed(3))}`, (p1.x + p2.x) / 2 + 3, Math.min(p1.y, p2.y) - 5);
+        }
+        if (hPrices.length >= 4) {
+          const read = classifyManualHarmonic(hPrices);
+          const cPt = hPts[2]; const dPt = hPts[4] || hPts[3];
+          if (read && cPt && dPt) {
+            const yHi = yOf2(read.prz.high); const yLo = yOf2(read.prz.low);
+            if (yHi != null && yLo != null) {
+              const x1 = Math.min(cPt.x, dPt.x); const x2 = Math.max(cPt.x, dPt.x) + 36;
+              ctx.save();
+              ctx.fillStyle = 'rgba(52,211,153,.14)';
+              ctx.fillRect(x1, Math.min(yHi, yLo), x2 - x1, Math.max(2, Math.abs(yLo - yHi)));
+              ctx.strokeStyle = 'rgba(52,211,153,.7)'; ctx.lineWidth = 1;
+              ctx.strokeRect(x1, Math.min(yHi, yLo), x2 - x1, Math.max(2, Math.abs(yLo - yHi)));
+              ctx.restore();
+              ctx.fillStyle = '#6ee7b7'; ctx.font = 'bold 9px Tahoma';
+              const przText = hPrices.length >= 5
+                ? `PRZ · ${read.name} ${read.score}%`
+                : `D ≈ $${fmt(read.projectedD, unit)}`;
+              ctx.fillText(przText, x1, Math.min(yHi, yLo) - 5);
+            }
+          }
+        }
+        // Progressive funnel: with X-A-B (or X-A-B-C) placed, keep the models
+        // whose ratios still match within tolerance and draw the projected
+        // next zone across the future space, labelled with the top 3.
+        if (hPrices.length >= 3 && hPrices.length <= 4) {
+          const proj = projectManualHarmonic(hPrices);
+          const lastPt = hPts[hPrices.length - 1];
+          const yHi = proj?.zone ? yOf2(proj.zone.high) : null;
+          const yLo = proj?.zone ? yOf2(proj.zone.low) : null;
+          const x1 = (lastPt?.x ?? 0) + 24;
+          const x2 = w - axisWidth - 8;
+          if (proj?.zone && yHi != null && yLo != null && lastPt && x2 > x1 + 40) {
+            ctx.save();
+            ctx.fillStyle = 'rgba(96,165,250,.10)';
+            ctx.fillRect(x1, Math.min(yHi, yLo), x2 - x1, Math.max(2, Math.abs(yLo - yHi)));
+            ctx.strokeStyle = 'rgba(96,165,250,.45)'; ctx.setLineDash([4, 4]); ctx.lineWidth = 1;
+            ctx.strokeRect(x1, Math.min(yHi, yLo), x2 - x1, Math.max(2, Math.abs(yLo - yHi)));
+            ctx.setLineDash([]);
+            ctx.fillStyle = '#93c5fd'; ctx.font = 'bold 9px Tahoma';
+            const names = proj.candidates.filter((cand) => cand.next).slice(0, 3).map((cand) => cand.name).join(' · ');
+            ctx.fillText(`${proj.next} ≈ ${fmt(proj.zone.low, unit)}–${fmt(proj.zone.high, unit)}${names ? ` · ${names}` : ''}`, x1, Math.min(yHi, yLo) - 5);
+            ctx.restore();
+          }
+        }
       };
       userDrawings.forEach(drawUser);
       const pend = pendingRef.current;
@@ -4502,6 +4531,42 @@ export default function GannamoChart({
       }
     }
     root?.setAttribute('data-unicorn-count', String(institutionalCounts.unicorn));
+
+    // Continue the time axis into the future (right of the last candle):
+    // Arabic month names with the year tick separating years, as far as the
+    // right edge (owner: the axis must keep going into future space).
+    if (last) {
+      const lastX = xOf(bars.length - 1);
+      if (lastX != null && lastX < w - axisWidth - 8) {
+        let barSpacing = 7;
+        try { barSpacing = ts.options().barSpacing || 7; } catch { barSpacing = 7; }
+        const stepSec = Math.max(1, frameSeconds[frame] || 14400);
+        const pxPerSec = barSpacing / stepSec;
+        const lastTs = Number(last.ts);
+        const endX = w - axisWidth - 6;
+        const startDate = new Date(lastTs * 1000);
+        let yy = startDate.getUTCFullYear();
+        let mm = startDate.getUTCMonth() + 1;
+        if (mm > 11) { mm = 0; yy += 1; }
+        ctx.save();
+        ctx.font = '9px Tahoma, Arial';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        for (let guard = 0; guard < 48; guard++) {
+          const tickTs = Date.UTC(yy, mm, 1) / 1000;
+          const x = lastX + (tickTs - lastTs) * pxPerSec;
+          if (x > endX) break;
+          if (x > lastX + 8) {
+            const jan = mm === 0;
+            ctx.fillStyle = jan ? 'rgba(245,197,66,.8)' : 'rgba(100,116,139,.9)';
+            ctx.fillText(jan ? String(yy) : AR_MONTHS[mm], x, h - 8);
+          }
+          mm += 1;
+          if (mm > 11) { mm = 0; yy += 1; }
+        }
+        ctx.restore();
+      }
+    }
 
     ctx.restore();
   }, [bars, frame, mode, cfg, smcCfg, gannCfg, layers, ephemeris, aspectLines, smc, pivot, fanRays, renderSq9Pivots, unit, visibleRange, macd, gannCfg.showMacd, inspector, orderFlow, profiles, deltaData, sweeps, replayIndex, flowAlert, displayBars, analysisDisplayBars, elliott, harmonics, liquidityData, mergedSetups, advanced, market, autoScan, schoolPlan, schoolTargetExtras, institutionalCounts, target, laserToken, simpleMode, ladder, ladderAnchors, levelFocus, showPastHits, demoPositions, drawLiquidity, rsiSeries, liveForming, userDrawings, drawingsHidden, selectedDrawingId, focusHarmonic, drawingsPanelOpen, showDivergence, divergences, showCvd, showFootprint, indLayers, visiblePaneIds]);
