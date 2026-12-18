@@ -4691,7 +4691,26 @@ export default function GannamoChart({
     // a tap in the empty future area invents a timestamp after the last bar —
     // last bar time + steps past it x the candle step — exactly like modern
     // platforms, with the date shown under the point on the time axis.
-    const index = Math.round(logical);
+    let index = Math.round(logical);
+    // The touch belongs to the candle under the finger: logical rounding alone
+    // can land on the previous candle at a slot edge, which also sent the
+    // magnet to its wick (owner: the X stopped on the candle before). Pick the
+    // bar whose center is horizontally nearest the touch instead.
+    {
+      const ts = chartRef.current?.timeScale?.();
+      const xAt = (i: number) => {
+        const cand = displayBars[i];
+        return cand && ts ? ts.timeToCoordinate(chartTime(cand, frame)) : null;
+      };
+      const x0 = xAt(index);
+      if (x0 != null) {
+        for (const cand of [index - 1, index + 1]) {
+          if (cand < 0 || cand > displayBars.length - 1) continue;
+          const xc = xAt(cand);
+          if (xc != null && Math.abs(pt.x - xc) < Math.abs(pt.x - x0) - 0.5) index = cand;
+        }
+      }
+    }
     const price = candleRef.current.coordinateToPrice(pt.y);
     if (price == null) return null;
     const bar = bars[index];
