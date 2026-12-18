@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import ar from '@/i18n/ar.json';
 import GannamoChart from '@/components/GannamoChart';
+import DrawingToolsPanel, { DRAWING_TOOL_COLORS, type DrawingToolId } from '@/components/DrawingToolsPanel';
 import DemoTrading from '@/components/DemoTrading';
 import { DEFAULT_ADVANCED } from '@/components/AdvancedSettingsDrawer';
 import type { StrategyLayers } from '@/components/StrategyPills';
@@ -62,6 +63,21 @@ export default function KhulioPage() {
   const [fitToken, setFitToken] = useState(0);
   const [panel, setPanel] = useState<'target' | 'smc' | 'liquidity' | 'harmonic' | null>('target');
   const [focusHarmonic, setFocusHarmonic] = useState<string | null>(null);
+  // Drawing dock (same tools as the terminal): panel, magnet, style, undo and
+  // the per-drawing actions tokens.
+  const [drawOpen, setDrawOpen] = useState(false);
+  const [drawingTool, setDrawingTool] = useState<DrawingToolId | null>(null);
+  const [drawingMagnet, setDrawingMagnet] = useState(true);
+  const [drawingStyle, setDrawingStyle] = useState<{ color: string; width: number; dash?: boolean }>({ color: '#F5C042', width: 2, dash: false });
+  const [drawingUndoToken, setDrawingUndoToken] = useState(0);
+  const [drawingsClearToken, setDrawingsClearToken] = useState(0);
+  const [drawingsHiddenToken, setDrawingsHiddenToken] = useState(0);
+  const [drawingCancelToken, setDrawingCancelToken] = useState(0);
+  const [drawingRestyleToken, setDrawingRestyleToken] = useState(0);
+  const [drawingDeleteSelectedToken, setDrawingDeleteSelectedToken] = useState(0);
+  const [drawingHideSelectedToken, setDrawingHideSelectedToken] = useState(0);
+  const [drawingLockToken, setDrawingLockToken] = useState(0);
+  const [selectedDrawingId, setSelectedDrawingId] = useState<string | null>(null);
   const harmonicKey = (p: { name: string; direction: string; points: { D: { price: number } } }) =>
     `${p.name}|${p.direction}|${Math.round(p.points.D.price * 100) / 100}`;
   const focusPattern = (key: string) => {
@@ -422,14 +438,26 @@ export default function KhulioPage() {
         <section className="overflow-hidden rounded-2xl border border-line bg-panel" data-khulio-chart-wrap="true">
           <div className="flex items-center justify-between border-b border-line px-3 py-2">
             <strong className="text-[11px] text-slate-200" translate="no">{meta[symbol]?.code || symbol.toUpperCase()} · {frame}</strong>
-            <button
-              type="button"
-              onClick={() => setFitToken((n) => n + 1)}
-              className="min-h-8 rounded-lg border border-line px-2.5 text-[10px] font-bold text-slate-300"
-              data-khulio-fit="true"
-            >
-              ملاءمة الكل
-            </button>
+            <div className="flex items-center gap-1">
+              <button type="button" data-khulio-drawing-toggle="true" onClick={() => setDrawOpen(true)} aria-label="أدوات الرسم" className={`min-h-8 rounded-lg border px-2 text-[10px] font-bold ${drawingTool ? 'border-gold bg-gold/15 text-gold' : 'border-line text-slate-300'}`}>✏️</button>
+              <button type="button" data-khulio-drawing-undo="true" onClick={() => setDrawingUndoToken((v) => v + 1)} aria-label="تراجع" className="min-h-8 rounded-lg border border-line px-2 text-[10px] font-bold text-slate-300">↩</button>
+              {selectedDrawingId && (
+                <>
+                  <button type="button" data-khulio-drawing-color="true" aria-label="لون" onClick={() => { const palette = ['#F5C042', '#22D3EE', '#34D399', '#FB7185', '#A78BFA', '#E2E8F0']; const idx = Math.max(0, palette.indexOf(drawingStyle.color)); setDrawingStyle((p) => ({ ...p, color: palette[(idx + 1) % palette.length] })); setDrawingRestyleToken((v) => v + 1); }} className="min-h-8 rounded-lg border border-line px-2 text-[10px]">🎨</button>
+                  <button type="button" data-khulio-drawing-lock="true" aria-label="قفل" onClick={() => setDrawingLockToken((v) => v + 1)} className="min-h-8 rounded-lg border border-line px-2 text-[10px]">🔒</button>
+                  <button type="button" data-khulio-drawing-hide="true" aria-label="إخفاء" onClick={() => setDrawingHideSelectedToken((v) => v + 1)} className="min-h-8 rounded-lg border border-line px-2 text-[10px]">👁</button>
+                  <button type="button" data-khulio-drawing-delete="true" aria-label="حذف" onClick={() => setDrawingDeleteSelectedToken((v) => v + 1)} className="min-h-8 rounded-lg border border-rose-400/40 px-2 text-[10px] text-rose-300">🗑</button>
+                </>
+              )}
+              <button
+                type="button"
+                onClick={() => setFitToken((n) => n + 1)}
+                className="min-h-8 rounded-lg border border-line px-2.5 text-[10px] font-bold text-slate-300"
+                data-khulio-fit="true"
+              >
+                ملاءمة الكل
+              </button>
+            </div>
           </div>
           <div className="relative h-[54dvh] min-h-[340px] lg:h-[62dvh]" data-khulio-chart="true">
             <GannamoChart
@@ -443,6 +471,15 @@ export default function KhulioPage() {
               orderFlow={KHULIO_ORDER_FLOW}
               advanced={advanced} market={null}
               fitRequest={fitToken} disableAstro declutter focusHarmonic={focusHarmonic}
+              drawingTool={drawingTool} drawingMagnet={drawingMagnet} drawingStyle={drawingStyle}
+              drawingUndoToken={drawingUndoToken} drawingsClearToken={drawingsClearToken}
+              drawingsHiddenToken={drawingsHiddenToken} drawingCancelToken={drawingCancelToken}
+              drawingRestyleToken={drawingRestyleToken} drawingDeleteSelectedToken={drawingDeleteSelectedToken}
+              drawingHideSelectedToken={drawingHideSelectedToken} drawingLockToken={drawingLockToken}
+              onCancelDrawing={() => setDrawingTool(null)}
+              onDrawingSelect={(id) => setSelectedDrawingId(id)}
+              onDrawingPlaced={() => setDrawingTool(null)}
+              drawingsPanelOpen={drawOpen}
               onPrice={setLivePrice}
               onChartBars={(next) => setBarsLite((prev) => {
                 const a = prev[prev.length - 1]; const b = next[next.length - 1];
@@ -453,6 +490,18 @@ export default function KhulioPage() {
             />
           </div>
         </section>
+
+        <DrawingToolsPanel
+          open={drawOpen}
+          onClose={() => setDrawOpen(false)}
+          active={drawingTool}
+          onPick={(tool) => { setDrawingTool(tool); setDrawingStyle({ color: DRAWING_TOOL_COLORS[tool] || '#F5C042', width: 2, dash: false }); }}
+          magnet={drawingMagnet}
+          onToggleMagnet={() => setDrawingMagnet((v) => !v)}
+          onHideAll={() => setDrawingsHiddenToken((v) => v + 1)}
+          onClearAll={() => setDrawingsClearToken((v) => v + 1)}
+          lang="ar"
+        />
 
         <aside className="space-y-3">
           <div className="hidden space-y-3 lg:block" data-khulio-desktop-cards="true">

@@ -4622,14 +4622,14 @@ export default function GannamoChart({
         const endX = w - axisWidth - 6;
         const startDate = new Date(lastTs * 1000);
         ctx.save();
-        ctx.font = '9px Tahoma, Arial';
+        ctx.font = '11px Tahoma, Arial';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         const drawTick = (t: number, label: string, gold: boolean) => {
           const x = lastX + (t - lastTs) * pxPerSec;
           if (x < lastX + 8 || x > endX) return;
-          ctx.fillStyle = gold ? 'rgba(245,197,66,.8)' : 'rgba(100,116,139,.9)';
-          ctx.fillText(label, x, h - 8);
+          ctx.fillStyle = gold ? '#F5C542' : 'rgba(139,149,184,.95)';
+          ctx.fillText(label, x, h - 9);
         };
         // Mirror the tick type the library is drawing right now, so the
         // historical and future halves of the axis read identically (owner).
