@@ -436,6 +436,9 @@ export default function GannamoChart({
   const suppressInspectorClickUntilRef = useRef(0);
   const pressStartRef = useRef<{ x: number; y: number } | null>(null);
   const moveDragRef = useRef<{ id: string; index: number; lastMs: number } | null>(null);
+  // Redraw/state throttle for pointer moves: a full chart repaint at 60Hz
+  // shakes on mobile (owner). 50ms keeps the preview smooth without jank.
+  const lastMoveDrawRef = useRef(0);
   const dragStateRef = useRef<{
     tool: string; startX: number; startY: number; startPt: { index: number; price: number; time: number } | null;
     moved: boolean; temp: boolean; basePoints: Array<{ index: number; price: number; time: number }>;
@@ -537,6 +540,17 @@ export default function GannamoChart({
   useEffect(() => { if (drawingsClearToken) { setUserDrawings([]); pendingRef.current = null; previewRef.current = null; selectDrawing(null); persistDrawings([]); } }, [drawingsClearToken]);
   useEffect(() => {
     if (!drawingUndoToken) return;
+    // A drawing in progress takes the undo first: drop its last point instead
+    // of touching saved drawings (owner: undo went by the first press).
+    const pend = pendingRef.current;
+    if (pend?.points.length) {
+      const points = pend.points.slice(0, -1);
+      pendingRef.current = points.length ? { ...pend, points } : null;
+      if (!points.length) previewRef.current = null;
+      onStatus?.('↩ تم التراجع عن آخر نقطة');
+      requestAnimationFrame(() => drawRef.current());
+      return;
+    }
     if (!userDrawingsRef.current.length && !drawingHistoryRef.current.length) { onStatus?.('لا توجد رسومات للتراجع عنها'); return; }
     setUserDrawings((prev) => {
       const snapshot = drawingHistoryRef.current.pop();
@@ -4609,29 +4623,33 @@ export default function GannamoChart({
           ctx.fillStyle = gold ? 'rgba(245,197,66,.8)' : 'rgba(100,116,139,.9)';
           ctx.fillText(label, x, h - 8);
         };
-        // Finest unit that fits the available space, like TradingView: days
-        // when zoomed in, then Arabic months, then the year alone.
+        // Finest unit whose STEP still fits ~40px, like TradingView: days
+        // (stepped when dense), then Arabic months, then years. A fixed unit
+        // left the future empty when the next boundary was off-screen.
         const dayPx = pxPerSec * 86400;
         const monthPx = dayPx * 30.4;
-        if (dayPx >= 34) {
+        const stepDays = Math.max(1, Math.ceil(40 / Math.max(0.01, dayPx)));
+        const stepMonths = Math.max(1, Math.ceil(40 / Math.max(0.01, monthPx)));
+        if (stepDays <= 14) {
           const cursor = new Date(Date.UTC(startDate.getUTCFullYear(), startDate.getUTCMonth(), startDate.getUTCDate()) + 86400000);
-          for (let guard = 0; guard < 140; guard++) {
+          for (let guard = 0; guard < 200; guard++) {
             const t = Math.floor(cursor.getTime() / 1000);
             if (lastX + (t - lastTs) * pxPerSec > endX) break;
             const jan1 = cursor.getUTCMonth() === 0 && cursor.getUTCDate() === 1;
-            drawTick(t, jan1 ? String(cursor.getUTCFullYear()) : String(cursor.getUTCDate()), jan1);
-            cursor.setUTCDate(cursor.getUTCDate() + 1);
+            const label = jan1 ? String(cursor.getUTCFullYear()) : `${String(cursor.getUTCMonth() + 1).padStart(2, '0')}-${String(cursor.getUTCDate()).padStart(2, '0')}`;
+            drawTick(t, label, jan1);
+            cursor.setUTCDate(cursor.getUTCDate() + stepDays);
           }
-        } else if (monthPx >= 40) {
+        } else if (stepMonths <= 12) {
           let cy = startDate.getUTCFullYear();
           let cm = startDate.getUTCMonth() + 1;
           if (cm > 11) { cm = 0; cy += 1; }
-          for (let guard = 0; guard < 60; guard++) {
+          for (let guard = 0; guard < 80; guard++) {
             const t = Date.UTC(cy, cm, 1) / 1000;
             if (lastX + (t - lastTs) * pxPerSec > endX) break;
             drawTick(t, cm === 0 ? String(cy) : AR_MONTHS[cm], cm === 0);
-            cm += 1;
-            if (cm > 11) { cm = 0; cy += 1; }
+            cm += stepMonths;
+            while (cm > 11) { cm -= 12; cy += 1; }
           }
         } else {
           let cy = startDate.getUTCFullYear() + 1;
@@ -5035,8 +5053,13 @@ export default function GannamoChart({
     }
     if (drag) {
       if (Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY) > 6) drag.moved = true;
-      if (!drag.moved) return;
+      // The chart must never pan while a drawing is in progress, even for the
+      // first few pixels (owner: the screen shifted under the finger).
       e.stopPropagation();
+      if (!drag.moved) return;
+      const nowMs = performance.now();
+      if (nowMs - lastMoveDrawRef.current < 50) return;
+      lastMoveDrawRef.current = nowMs;
       setPressHandle(pp);
       previewRef.current = pp;
       const pt = pointFromClient(e.clientX, e.clientY);
@@ -5269,7 +5292,7 @@ export default function GannamoChart({
 
   return (
     <div
-      className="relative h-full w-full overflow-hidden bg-ink"
+      className={`relative h-full w-full overflow-hidden bg-ink ${drawingTool || drawingErase || pivotPicker || gannPicker || gannCfg.pivotMode === 'manual' ? 'touch-none' : ''}`}
       onPointerDownCapture={onChartPointerDownCapture}
       onPointerMoveCapture={onChartPointerMoveCapture}
       onPointerUpCapture={(e) => finishChartPointer(e, true)}
