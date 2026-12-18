@@ -79,6 +79,15 @@ export default function KhulioInfoDock({ bars: barsLite, price, focus, onFocus }
     return () => window.clearInterval(id);
   }, []);
   const chartHarmonicKey = (p: ChartPattern) => `${p.name}|${p.direction}|${Math.round(p.dPrice * 100) / 100}`;
+  // Future targets only (owner): a pattern stays listed while price has not
+  // reached its PRZ yet. No size / range filtering: even a wide zone that
+  // reaches back to an older top or bottom is a valid forward projection.
+  const futurePatterns = useMemo(() => chartPatterns.filter((p) => {
+    if (!(price > 0)) return true;
+    const przLow = Math.min(p.przLow, p.przHigh);
+    const przHigh = Math.max(p.przLow, p.przHigh);
+    return p.direction === 'bull' ? przHigh < price : przLow > price;
+  }), [chartPatterns, price]);
   const focusPattern = (key: string) => {
     onFocus(focus === key ? null : key);
     document.querySelector('#chart-canvas')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -185,7 +194,7 @@ export default function KhulioInfoDock({ bars: barsLite, price, focus, onFocus }
     ['target', 'الهدف', target ? `${Math.round(target.distancePct)}%` : ''],
     ['smc', 'خلاصة', ''],
     ['liquidity', 'سيولة', liquidity ? String(Math.min(liquidity.pools.length, 99)) : ''],
-    ['harmonic', 'هارمونيك', chartPatterns.length ? String(Math.min(chartPatterns.length, 99)) : ''],
+    ['harmonic', 'هارمونيك', futurePatterns.length ? String(Math.min(futurePatterns.length, 99)) : ''],
   ];
 
   const floatBox = 'fixed inset-x-2 top-2 z-[70] max-h-[58dvh] overflow-y-auto rounded-2xl border border-gold/50 bg-[rgba(11,15,26,.8)] p-3 shadow-2xl backdrop-blur-md';
@@ -272,9 +281,9 @@ export default function KhulioInfoDock({ bars: barsLite, price, focus, onFocus }
       {panel === 'harmonic' && (
         <div className={floatBox} data-khulio-mobile-panel="harmonic">
           {header('أنماط الهارمونيك', 'harmonic')}
-          {chartPatterns.length ? (
+          {futurePatterns.length ? (
             <ul className="space-y-1 text-[10px] text-slate-300">
-              {chartPatterns.slice(0, 6).map((p) => {
+              {futurePatterns.slice(0, 6).map((p) => {
                 const entryMid = (p.przLow + p.przHigh) / 2;
                 const risk = Math.abs(entryMid - p.sl);
                 const rr = risk > 0 ? Math.abs(p.tp1 - entryMid) / risk : 0;
@@ -318,9 +327,9 @@ export default function KhulioInfoDock({ bars: barsLite, price, focus, onFocus }
                 );
               })}
             </ul>
-          ) : <p className="text-[10px] text-slate-500">لا أنماط مطابقة حاليًا.</p>}
-          {chartPatterns.length > 0 && (
-            <p className="mt-1 text-[8px] leading-4 text-slate-500">النسبة = توافق النسب الهندسية للنموذج وليست احتمال ربح · عائد/مخاطرة = الهدف ÷ المخاطرة · اضغط أي نمط لعرضه على الشارت</p>
+          ) : <p className="text-[10px] text-slate-500">لا أنماط مستقبلية حاليًا — كل النماذج وصلها السعر أو لم تتكون بعد.</p>}
+          {futurePatterns.length > 0 && (
+            <p className="mt-1 text-[8px] leading-4 text-slate-500">أهداف مستقبلية فقط: الأنماط التي لم يصلها السعر بعد · النسبة = توافق النسب الهندسية وليست احتمال ربح · عائد/مخاطرة = الهدف ÷ المخاطرة · اضغط أي نمط لعرضه على الشارت</p>
           )}
         </div>
       )}

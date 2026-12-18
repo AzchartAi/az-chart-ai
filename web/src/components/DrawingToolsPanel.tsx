@@ -8,6 +8,7 @@ export type DrawingToolId =
   | 'fib-retrace' | 'fib-extension'
   | 'gann-fan' | 'gann-sq9'
   | 'harmonic' | 'elliott'
+  | 'wave3' | 'wave5'
   | 'brush' | 'long' | 'short' | 'position';
 
 export interface DrawingToolDef { id: DrawingToolId; icon: ReactNode; labelAr: string; labelEn: string }
@@ -168,7 +169,9 @@ export const DRAWING_TOOLS: DrawingToolDef[] = [
   { id: 'gann-fan', icon: <GannFanIcon />, labelAr: 'مروحة جان', labelEn: 'Gann Fan' },
   { id: 'gann-sq9', icon: <GannSq9Icon />, labelAr: 'مربع التسعة', labelEn: 'Square of 9' },
   { id: 'harmonic', icon: <HarmonicIcon />, labelAr: 'هارمونك يدوي XABCD', labelEn: 'Manual Harmonic' },
-  { id: 'elliott', icon: <ElliottIcon />, labelAr: 'موجي يدوي إليوت', labelEn: 'Manual Elliott Wave' },
+  { id: 'wave5', icon: <ElliottIcon />, labelAr: 'موجة خماسية 1-2-3-4-5', labelEn: 'Impulse 1-2-3-4-5' },
+  { id: 'wave3', icon: <ElliottIcon />, labelAr: 'موجة ثلاثية A-B-C', labelEn: 'Correction A-B-C' },
+  { id: 'elliott', icon: <ElliottIcon />, labelAr: 'دورة كاملة 0-5-A-B-C', labelEn: 'Full Cycle 0-5-A-B-C' },
   { id: 'brush', icon: <BrushIcon />, labelAr: 'فرشاة حرة', labelEn: 'Free Brush' },
   { id: 'position', icon: <PositionIcon />, labelAr: 'صفقة شراء/بيع', labelEn: 'Position (Buy/Sell)' },
 ];
@@ -177,8 +180,21 @@ export const DRAWING_TOOL_COLORS: Partial<Record<DrawingToolId, string>> = {
   trendline: '#F5C042', ray: '#38BDF8', vline: '#E2E8F0', hline: '#E2E8F0',
   'fib-retrace': '#A78BFA', 'fib-extension': '#C084FC',
   'gann-fan': '#FBBF24', 'gann-sq9': '#60A5FA',
-  harmonic: '#F472B6', elliott: '#2DD4BF', brush: '#FB923C', position: '#FDE68A',
+  harmonic: '#F472B6', elliott: '#2DD4BF', wave5: '#2DD4BF', wave3: '#22D3EE', brush: '#FB923C', position: '#FDE68A',
 };
+
+export interface DrawingGroupDef { id: string; labelAr: string; labelEn: string; tools: DrawingToolId[] }
+
+/** Side-toolbar groups (owner): one button per family, the family's tools
+ *  open inside it, so the column stays short. */
+export const DRAWING_GROUPS: DrawingGroupDef[] = [
+  { id: 'lines', labelAr: 'الخطوط', labelEn: 'Lines', tools: ['trendline', 'ray', 'hline', 'vline'] },
+  { id: 'fib', labelAr: 'فيبوناتشي', labelEn: 'Fibonacci', tools: ['fib-retrace', 'fib-extension'] },
+  { id: 'harmonic', labelAr: 'الهارمونيك', labelEn: 'Harmonic', tools: ['harmonic'] },
+  { id: 'waves', labelAr: 'الموجات', labelEn: 'Waves', tools: ['wave5', 'wave3', 'elliott'] },
+  { id: 'gann', labelAr: 'جان', labelEn: 'Gann', tools: ['gann-fan', 'gann-sq9'] },
+  { id: 'free', labelAr: 'حر وصفقة', labelEn: 'Free & Trade', tools: ['brush', 'position'] },
+];
 
 interface Props {
   open: boolean;

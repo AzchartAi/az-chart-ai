@@ -19,7 +19,7 @@ import GannamoChart, { type AiChartUpdate } from '@/components/GannamoChart';
 import GannSettingsDrawer, { type GannSection } from '@/components/GannSettingsDrawer';
 import IndicatorsDrawer from '@/components/IndicatorsDrawer';
 import SchoolAtomPanel, { type AtomRow } from '@/components/SchoolAtomPanel';
-import { DRAWING_TOOLS, DRAWING_TOOL_COLORS, type DrawingToolId } from '@/components/DrawingToolsPanel';
+import { DRAWING_GROUPS, DRAWING_TOOLS, DRAWING_TOOL_COLORS, type DrawingToolId } from '@/components/DrawingToolsPanel';
 import FingerprintLogo from '@/components/FingerprintLogo';
 import GplDrawer from '@/components/GplDrawer';
 import InstitutionalSettingsDrawer, { DEFAULT_INSTITUTIONAL, migrateInstitutionalConfig, type InstitutionalConfig } from '@/components/InstitutionalSettingsDrawer';
@@ -446,6 +446,9 @@ export default function Page() {
   const longPressTimerRef = useRef<number | null>(null);
   const longPressFiredRef = useRef(false);
   const [drawingErase, setDrawingErase] = useState(false);
+  // Grouped side toolbar: one button per family, its tools open beside it.
+  const [openDrawingGroup, setOpenDrawingGroup] = useState<string | null>(null);
+  const [groupLastTool, setGroupLastTool] = useState<Record<string, DrawingToolId>>({});
   const [drawingsHiddenAll, setDrawingsHiddenAll] = useState(false);
   const [drawingCancelToken, setDrawingCancelToken] = useState(0);
   const [drawingRestyleToken, setDrawingRestyleToken] = useState(0);
@@ -479,12 +482,11 @@ export default function Page() {
     const drag = actionsDragRef.current;
     if (!drag) return;
     const row = e.currentTarget.closest('[data-drawing-selected-actions="true"]') as HTMLElement | null;
-    const parent = row?.offsetParent as HTMLElement | null;
-    if (!parent) return;
-    const pr = parent.getBoundingClientRect();
+    const rw = row?.offsetWidth || 220;
+    const rh = row?.offsetHeight || 36;
     setActionsPos({
-      left: Math.max(4, Math.min(pr.width - 56, e.clientX - pr.left - drag.dx)),
-      top: Math.max(4, Math.min(pr.height - 40, e.clientY - pr.top - drag.dy)),
+      left: Math.max(4, Math.min(window.innerWidth - rw - 4, e.clientX - drag.dx)),
+      top: Math.max(4, Math.min(window.innerHeight - rh - 84, e.clientY - drag.dy)),
     });
   };
   const onActionsDragEnd = () => {
@@ -1812,6 +1814,15 @@ export default function Page() {
                     fitRequest={fitRequest}
                     laserToken={laserToken}
                     simpleMode={!proMode} declutter={!selectedSchools.includes('volume') && !selectedSchools.includes('smc')} showDivergence={showDivergence} showCvd={showCvd} showFootprint={showFootprint} indLayers={indLayers}
+                    onPaneAction={(id, action) => {
+                      if (action === 'settings') { setIndLibOpen(false); openSettingsFor('indicators'); return; }
+                      if (id === 'rsi') setGannCfg((c) => ({ ...c, showRsi: false }));
+                      else if (id === 'macd') setGannCfg((c) => ({ ...c, showMacd: false }));
+                      else if (id === 'stoch') setIndPrefs((p) => ({ ...p, stochRsi: false }));
+                      else if (id === 'adx') setIndPrefs((p) => ({ ...p, adx: false }));
+                      else if (id === 'cvd') setShowCvd(false);
+                      else if (id === 'divergence') setShowDivergence(false);
+                    }}
                     disableAstro={juliusVip} astroActive={selectedSchools.includes('gann') || selectedSchools.includes('omni')}
                     onManualPivot={handleManualPivot} onStatus={setStatus} onPrice={setLastPrice} onChartBars={handleChartBars}
                     drawingTool={drawingTool} drawingMagnet={drawingMagnet} onCancelDrawing={() => cancelDrawingTool()}
@@ -1849,33 +1860,24 @@ export default function Page() {
                       aria-label={lang === 'en' ? 'Chart drawings' : 'رسومات الشارت'}
                       className="absolute right-[84px] top-11 z-30 flex max-h-[calc(100%-56px)] w-[52px] flex-col items-center gap-1 overflow-y-auto rounded-xl border border-gold/40 bg-[rgba(11,15,26,.78)] p-1.5 shadow-2xl backdrop-blur"
                     >
-                      {DRAWING_TOOLS.map((tool) => {
-                        const on = drawingTool === tool.id;
-                        const label = lang === 'en' ? tool.labelEn : tool.labelAr;
+                      {DRAWING_GROUPS.map((g) => {
+                        const last = groupLastTool[g.id] || g.tools[0];
+                        const def = DRAWING_TOOLS.find((tool) => tool.id === last);
+                        const on = drawingTool != null && g.tools.includes(drawingTool);
+                        const label = lang === 'en' ? g.labelEn : g.labelAr;
                         return (
                           <button
-                            key={tool.id}
+                            key={g.id}
                             type="button"
-                            data-drawing-tool={tool.id}
+                            data-drawing-group={g.id}
                             aria-pressed={on}
                             aria-label={label}
                             title={label}
-                            onPointerDown={() => {
-                              longPressFiredRef.current = false;
-                              if (longPressTimerRef.current) window.clearTimeout(longPressTimerRef.current);
-                              longPressTimerRef.current = window.setTimeout(() => { longPressFiredRef.current = true; setColorTool(tool.id); }, 450);
-                            }}
-                            onPointerUp={() => { if (longPressTimerRef.current) window.clearTimeout(longPressTimerRef.current); }}
-                            onPointerLeave={() => { if (longPressTimerRef.current) window.clearTimeout(longPressTimerRef.current); }}
-                            onPointerCancel={() => { if (longPressTimerRef.current) window.clearTimeout(longPressTimerRef.current); }}
-                            onContextMenu={(e) => e.preventDefault()}
-                            onClick={() => {
-                              if (longPressFiredRef.current) { longPressFiredRef.current = false; return; }
-                              pickDrawingTool(tool.id);
-                            }}
-                            className={`flex h-10 w-10 shrink-0 flex-col items-center justify-center rounded-lg border drawing-tool-3d text-[9px] font-bold leading-none ${on ? 'border-gold bg-gold/20 text-gold' : 'border-line bg-transparent text-slate-200 hover:border-gold/60'}`}
+                            onClick={() => { setColorTool(null); setOpenDrawingGroup((prev) => (prev === g.id ? null : g.id)); }}
+                            className={`relative flex h-10 w-10 shrink-0 flex-col items-center justify-center rounded-lg border drawing-tool-3d text-[9px] font-bold leading-none ${on ? 'border-gold bg-gold/20 text-gold' : 'border-line bg-transparent text-slate-200 hover:border-gold/60'}`}
                           >
-                            <span translate="no" style={{ color: DRAWING_TOOL_COLORS[tool.id] }} className="flex items-center justify-center leading-none">{tool.icon}</span>
+                            <span translate="no" style={{ color: DRAWING_TOOL_COLORS[last] }} className="flex items-center justify-center leading-none">{def?.icon}</span>
+                            <span className="absolute -left-0.5 -top-0.5 h-1.5 w-1.5 rounded-full bg-gold/80" aria-hidden="true" />
                           </button>
                         );
                       })}
@@ -1926,6 +1928,52 @@ export default function Page() {
                       </button>
                     </div>
                   )}
+                  {drawingPanelOpen && openDrawingGroup && !colorTool && (() => {
+                    const g = DRAWING_GROUPS.find((x) => x.id === openDrawingGroup);
+                    if (!g) return null;
+                    return (
+                      <div data-drawing-group-menu={g.id} className="absolute right-[148px] top-11 z-30 flex max-h-[calc(100%-56px)] w-[136px] flex-col gap-1 overflow-y-auto rounded-xl border border-gold/40 bg-[rgba(11,15,26,.94)] p-1.5 shadow-2xl backdrop-blur">
+                        <div className="px-1 text-[9px] font-black text-gold">{lang === 'en' ? g.labelEn : g.labelAr}</div>
+                        {g.tools.map((tid) => {
+                          const tool = DRAWING_TOOLS.find((x) => x.id === tid);
+                          if (!tool) return null;
+                          const on = drawingTool === tid;
+                          const label = lang === 'en' ? tool.labelEn : tool.labelAr;
+                          return (
+                            <button
+                              key={tid}
+                              type="button"
+                              data-drawing-tool={tid}
+                              aria-pressed={on}
+                              aria-label={label}
+                              title={label}
+                              onPointerDown={() => {
+                                longPressFiredRef.current = false;
+                                if (longPressTimerRef.current) window.clearTimeout(longPressTimerRef.current);
+                                longPressTimerRef.current = window.setTimeout(() => { longPressFiredRef.current = true; setColorTool(tid); }, 450);
+                              }}
+                              onPointerUp={() => { if (longPressTimerRef.current) window.clearTimeout(longPressTimerRef.current); }}
+                              onPointerLeave={() => { if (longPressTimerRef.current) window.clearTimeout(longPressTimerRef.current); }}
+                              onPointerCancel={() => { if (longPressTimerRef.current) window.clearTimeout(longPressTimerRef.current); }}
+                              onContextMenu={(e) => e.preventDefault()}
+                              onClick={() => {
+                                if (longPressFiredRef.current) { longPressFiredRef.current = false; return; }
+                                setGroupLastTool((prev) => ({ ...prev, [g.id]: tid }));
+                                // The column stays; the flyout closes so it never
+                                // covers the chart while drawing.
+                                setOpenDrawingGroup(null);
+                                pickDrawingTool(tid);
+                              }}
+                              className={`flex min-h-9 w-full items-center gap-1.5 rounded-lg border px-1.5 drawing-tool-3d text-[9px] font-bold ${on ? 'border-gold bg-gold/20 text-gold' : 'border-line bg-transparent text-slate-200 hover:border-gold/60'}`}
+                            >
+                              <span translate="no" style={{ color: DRAWING_TOOL_COLORS[tid] }} className="flex shrink-0 items-center justify-center leading-none">{tool.icon}</span>
+                              <span className="min-w-0 truncate text-right">{label}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    );
+                  })()}
                   {drawingPanelOpen && colorTool && (
                     <div
                       data-drawing-color-panel="true"
@@ -1981,8 +2029,8 @@ export default function Page() {
                                 : (lang === 'en' ? 'Tap the first point' : 'المس النقطة الأولى'))}
                     </div>
                   )}
-                  {selectedDrawingId && (
-                    <div data-drawing-selected-actions="true" style={{ left: actionsPos.left, top: actionsPos.top }} className="absolute z-30 flex max-w-[calc(100%-56px)] flex-wrap gap-1">
+                  {(selectedDrawingId || drawingPanelOpen) && (
+                    <div data-drawing-selected-actions="true" style={{ left: actionsPos.left, top: actionsPos.top }} className="fixed z-[60] flex max-w-[calc(100vw-16px)] flex-wrap gap-1">
                       <button
                         type="button"
                         data-drawing-move-selected="true"
@@ -2007,6 +2055,12 @@ export default function Page() {
                       >
                         <span aria-hidden="true">↩</span>
                       </button>
+                      {!selectedDrawingId && (
+                        <span className="flex h-9 items-center rounded-lg border border-line bg-[rgba(11,15,26,.85)] px-2 text-[9px] font-bold text-slate-400">
+                          {lang === 'en' ? 'Tap a drawing to edit' : 'المس رسمة لتعديلها'}
+                        </span>
+                      )}
+                      {selectedDrawingId && (<>
                       <button
                         type="button"
                         data-drawing-lock-selected="true"
@@ -2090,6 +2144,7 @@ export default function Page() {
                       >
                         <span aria-hidden="true">👁</span>
                       </button>
+                      </>)}
                     </div>
                   )}
                 </div>
@@ -2269,7 +2324,9 @@ export default function Page() {
                         ★
                       </button>
                       <span className={`min-w-0 flex-1 truncate text-[11px] font-bold ${d.supported ? 'text-slate-100' : 'text-slate-500'}`}>
-                        {lang === 'en' ? d.nameEn : d.nameAr}
+                        {d.nameAr}
+                        <span className="mx-1 text-slate-500">·</span>
+                        <span dir="ltr" className="text-[9px] font-semibold text-slate-400">{d.nameEn}</span>
                         {!d.supported && <span className="ml-1 text-[8px] text-slate-500">{lang === 'en' ? 'Soon' : 'قريبًا'}</span>}
                       </span>
                       {d.hasSettings && (

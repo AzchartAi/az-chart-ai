@@ -299,6 +299,8 @@ interface Props {
   onDrawingSelect?: (id: string | null, tool?: string) => void;
   onDrawingPlaced?: () => void;
   drawingsPanelOpen?: boolean;
+  /** Indicator pane controls (eye/settings/delete) from the pane tab strip. */
+  onPaneAction?: (id: PaneId, action: 'settings' | 'delete') => void;
   onOpenSettings: (kind: StrategyKind, section?: string) => void;
   onManualPivot: (pivot: ManualPivot) => void;
   onStatus?: (status: string) => void;
@@ -355,7 +357,7 @@ export default function GannamoChart({
   symbol, frame, mode, cfg, smcCfg, gannCfg, layers, manualPivot, pivotPicker,
   gannPicker, orderFlow, onReplayExit, onAddSq9Pivot, onAddFanPivot, autoAnchorKind, autoAnchorSeq,
   meta, daily, ephemeris, onToggleLayer, onToggleFlowTool, onToggleFan, onOpenSettings, onManualPivot, onStatus, onNetworkError, onPrice, onChartBars, retryKey = 0, drawingTool = null, drawingMagnet = true, drawingsHiddenToken = 0, drawingsClearToken = 0, drawingUndoToken = 0, drawingStyle, drawingErase = false, drawingsHidden = false, drawingCancelToken = 0, drawingRestyleToken = 0, drawingDeleteSelectedToken = 0, drawingHideSelectedToken = 0, onDrawingSelect, onDrawingPlaced, drawingsPanelOpen = false,
-  advanced, market, onAiUpdate, autoScan, schoolPlan = null, schoolTargetExtras = [], institutional = [], target, fitRequest = 0, laserToken = 0, simpleMode = false, disableAstro = false, astroActive = true, declutter = false, showDivergence = false, showCvd = false, showFootprint = false, onCancelDrawing, indLayers, demoPositions = [], onCloseDemoPosition, onSelectDemoPosition, onModifyDemoPosition, drawingLockToken = 0, drawingDuplicateToken = 0, focusHarmonic = null, t,
+  advanced, market, onAiUpdate, autoScan, schoolPlan = null, schoolTargetExtras = [], institutional = [], target, fitRequest = 0, laserToken = 0, simpleMode = false, disableAstro = false, astroActive = true, declutter = false, showDivergence = false, showCvd = false, showFootprint = false, onCancelDrawing, indLayers, onPaneAction, demoPositions = [], onCloseDemoPosition, onSelectDemoPosition, onModifyDemoPosition, drawingLockToken = 0, drawingDuplicateToken = 0, focusHarmonic = null, t,
 }: Props) {
   const boxRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -581,7 +583,7 @@ export default function GannamoChart({
     if (!pend) return;
     pendingRef.current = null;
     previewRef.current = null;
-    const minSave = pend.tool === 'harmonic' ? 3 : pend.tool === 'elliott' ? 2 : 0;
+    const minSave = pend.tool === 'harmonic' ? 3 : (pend.tool === 'elliott' || pend.tool === 'wave3' || pend.tool === 'wave5') ? 2 : 0;
     if (minSave > 0 && pend.points.length >= minSave) {
       const style = drawingStyleRef.current;
       pushDrawingHistory();
@@ -1026,6 +1028,10 @@ export default function GannamoChart({
   ];
   const enabledPaneKey = enabledPaneIds.join(',');
   const [paneFocus, setPaneFocus] = useState<PaneId[]>([]);
+  // Pane controls: hidden panes keep their indicator on but give the space
+  // back; the tab strip stays so they can be shown again.
+  const [hiddenPanes, setHiddenPanes] = useState<PaneId[]>([]);
+  const [paneMenu, setPaneMenu] = useState<PaneId | null>(null);
   useEffect(() => {
     // Keep the most recently used panes first; newly enabled ones take focus.
     setPaneFocus((prev) => {
@@ -1037,11 +1043,11 @@ export default function GannamoChart({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [enabledPaneKey]);
   const visiblePaneIds = useMemo(() => {
-    const vis = new Set(paneFocus.slice(0, MAX_PANES));
+    const vis = new Set(paneFocus.filter((id) => !hiddenPanes.includes(id)).slice(0, MAX_PANES));
     return PANE_ORDER.filter((id) => vis.has(id) && enabledPaneIds.includes(id));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [paneFocus, enabledPaneKey]);
-  const indPaneCount = Math.min(MAX_PANES, enabledPaneIds.length);
+  }, [paneFocus, enabledPaneKey, hiddenPanes]);
+  const indPaneCount = Math.min(MAX_PANES, visiblePaneIds.length);
 
   const profileRows = useMemo(
     () => [{ key: 'Y', profile: profiles.prev }, { key: 'T', profile: profiles.today }]
@@ -4309,10 +4315,10 @@ export default function GannamoChart({
             ctx.fillStyle = baseColor; ctx.font = 'bold 11px Tahoma';
             ctx.fillText(letters[qi] || '', q.x + 7, q.y - 7);
           });
-        } else if (d.tool === 'elliott' && pts.length >= 2) {
+        } else if ((d.tool === 'elliott' || d.tool === 'wave3' || d.tool === 'wave5') && pts.length >= 2) {
           // Manual Elliott: numbered wave labels, trend channel, wave-3 target,
           // rule violations ringed red.
-          const seq = ['0', '1', '2', '3', '4', '5', 'A', 'B', 'C'];
+          const seq = d.tool === 'wave3' ? ['A', 'B', 'C'] : d.tool === 'wave5' ? ['0', '1', '2', '3', '4', '5'] : ['0', '1', '2', '3', '4', '5', 'A', 'B', 'C'];
           const prices = d.points.map((p) => p.price);
           ctx.beginPath();
           pts.forEach((q, qi) => { if (qi === 0) ctx.moveTo(q.x, q.y); else ctx.lineTo(q.x, q.y); });
@@ -4326,7 +4332,8 @@ export default function GannamoChart({
             if (w3 === minOf && (w1 > w3 || w5 > w3)) viol.add(3);
           }
           if (prices.length >= 5 && (dir > 0 ? prices[4] < prices[1] : prices[4] > prices[1])) viol.add(4);
-          if (pts.length >= 3) {
+          if (d.tool === 'wave3') viol.clear();
+          if (pts.length >= 3 && d.tool !== 'wave3') {
             // Trend channel: line 0->2 extended, parallel through 1.
             ctx.save();
             ctx.setLineDash([6, 4]);
@@ -4972,7 +4979,7 @@ export default function GannamoChart({
     if (!point) return true;
     const style = drawingStyleRef.current;
     const isHarmonic = kind === 'harmonic';
-    const isElliott = kind === 'elliott';
+    const isElliott = kind === 'elliott' || kind === 'wave3' || kind === 'wave5';
     const twoClick = kind === 'trendline' || kind === 'ray' || kind === 'fib-retrace' || kind === 'fib-extension' || kind === 'long' || kind === 'short' || kind === 'position';
     if (!twoClick && !isHarmonic && !isElliott) {
       setUserDrawings((prev) => {
@@ -4984,7 +4991,7 @@ export default function GannamoChart({
       onDrawingPlaced?.();
       return true;
     }
-    const maxPoints = isHarmonic ? 5 : isElliott ? 9 : 2;
+    const maxPoints = isHarmonic ? 5 : kind === 'wave5' ? 6 : kind === 'wave3' ? 3 : isElliott ? 9 : 2;
     const pend = pendingRef.current;
     const points = (!pend || pend.tool !== kind) ? [point] : [...pend.points, point];
     if (points.length < maxPoints) {
@@ -4993,8 +5000,9 @@ export default function GannamoChart({
         onStatus?.(`المس النقطة ${['X', 'A', 'B', 'C', 'D'][points.length]} ✧`);
       } else if (isElliott) {
         const pr = points.map((q) => q.price);
-        const bad2 = pr.length >= 3 && (pr[1] >= pr[0] ? pr[2] < pr[0] : pr[2] > pr[0]);
-        onStatus?.(`المس الموجة ${['0', '1', '2', '3', '4', '5', 'A', 'B', 'C'][points.length]} 🌊${bad2 ? ' ⚠ الموجة 2 تجاوزت 100% من 1' : ''}`);
+        const bad2 = kind !== 'wave3' && pr.length >= 3 && (pr[1] >= pr[0] ? pr[2] < pr[0] : pr[2] > pr[0]);
+        const waveLabels = kind === 'wave3' ? ['A', 'B', 'C'] : kind === 'wave5' ? ['0', '1', '2', '3', '4', '5'] : ['0', '1', '2', '3', '4', '5', 'A', 'B', 'C'];
+        onStatus?.(`المس الموجة ${waveLabels[points.length]} 🌊${bad2 ? ' ⚠ الموجة 2 تجاوزت 100% من 1' : ''}`);
       } else if (kind === 'position') {
         onStatus?.('المس نقطة الوقف — لتحت = شراء ▲ · لفوق = بيع ▼');
       } else {
@@ -5025,11 +5033,13 @@ export default function GannamoChart({
       const pr = points.map((q) => q.price);
       const dirUp = pr[1] >= pr[0];
       const issues: string[] = [];
-      if (dirUp ? pr[2] < pr[0] : pr[2] > pr[0]) issues.push('الموجة 2 تجاوزت 100% من 1');
+      if (kind !== 'wave3' && (dirUp ? pr[2] < pr[0] : pr[2] > pr[0])) issues.push('الموجة 2 تجاوزت 100% من 1');
       const w1 = Math.abs(pr[1] - pr[0]); const w3 = Math.abs(pr[3] - pr[2]); const w5 = Math.abs(pr[5] - pr[4]);
-      if (w3 < w1 && w3 < w5) issues.push('الموجة 3 هي الأقصر');
-      if (dirUp ? pr[4] < pr[1] : pr[4] > pr[1]) issues.push('الموجة 4 دخلت على 1');
-      onStatus?.(issues.length ? `⚠ ${issues.join(' · ')}` : '🌊 موجي سليم ✓');
+      if (kind !== 'wave3' && w3 < w1 && w3 < w5) issues.push('الموجة 3 هي الأقصر');
+      if (kind !== 'wave3' && (dirUp ? pr[4] < pr[1] : pr[4] > pr[1])) issues.push('الموجة 4 دخلت على 1');
+      onStatus?.(kind === 'wave3'
+        ? '🌊 تم رسم التصحيح A-B-C'
+        : issues.length ? `⚠ ${issues.join(' · ')}` : '🌊 موجي سليم ✓');
     } else {
       onStatus?.(kind.startsWith('fib')
         ? '📐 تم رسم فيبوناتشي'
@@ -5051,7 +5061,7 @@ export default function GannamoChart({
     const pp = panePointFromClient(clientX, clientY);
     return pp ? pointFromChartParam({ point: pp }) : null;
   };
-  const DRAG_DRAW_TOOLS = ['trendline', 'ray', 'fib-retrace', 'fib-extension', 'long', 'short', 'position', 'harmonic', 'elliott', 'brush'];
+  const DRAG_DRAW_TOOLS = ['trendline', 'ray', 'fib-retrace', 'fib-extension', 'long', 'short', 'position', 'harmonic', 'elliott', 'wave3', 'wave5', 'brush'];
   const onChartPointerDownCapture = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!(e.target instanceof HTMLCanvasElement)) return;
     const pp = panePointFromClient(e.clientX, e.clientY);
@@ -5068,11 +5078,16 @@ export default function GannamoChart({
         let anchorIdx = -1;
         sel.points.forEach((p, i) => {
           const xy = chartXYOfDrawingPoint(p);
-          if (xy && Math.hypot(pp.x - xy.x, pp.y - xy.y) <= 24) anchorIdx = i;
+          if (xy && Math.hypot(pp.x - xy.x, pp.y - xy.y) <= 30) anchorIdx = i;
         });
         if (anchorIdx >= 0) {
           moveDragRef.current = { id: sel.id, index: anchorIdx, lastMs: 0 };
+          // Keep every following move on this element: without the capture
+          // the browser can hand the gesture to the chart and pan it instead
+          // of moving the anchor (owner: the screen moved with the finger).
+          try { (e.target as Element).setPointerCapture?.(e.pointerId); } catch { /* noop */ }
           e.stopPropagation();
+          e.preventDefault();
           return;
         }
       }
@@ -5140,7 +5155,7 @@ export default function GannamoChart({
           pendingRef.current = { tool: 'brush', points: [...drag.brush] };
           drawRef.current();
         }
-      } else if (drag.tool === 'harmonic' || drag.tool === 'elliott') {
+      } else if (drag.tool === 'harmonic' || (drag.tool === 'elliott' || drag.tool === 'wave3' || drag.tool === 'wave5')) {
         const pts = drag.temp && drag.basePoints.length
           ? [...drag.basePoints.slice(0, -1), pt]
           : drag.temp
@@ -5181,7 +5196,7 @@ export default function GannamoChart({
     if (!drag) return;
     if (!commit || !drag.moved) {
       if (drag.tool === 'brush') pendingRef.current = null;
-      else if ((drag.tool === 'harmonic' || drag.tool === 'elliott') && drag.temp) {
+      else if ((drag.tool === 'harmonic' || (drag.tool === 'elliott' || drag.tool === 'wave3' || drag.tool === 'wave5')) && drag.temp) {
         pendingRef.current = drag.basePoints.length > 1 ? { tool: drag.tool, points: drag.basePoints.slice(0, -1) } : null;
       } else pendingRef.current = drag.basePoints.length ? { tool: drag.tool, points: drag.basePoints } : null;
       previewRef.current = null;
@@ -5207,7 +5222,7 @@ export default function GannamoChart({
       drawRef.current();
       return;
     }
-    if (drag.tool === 'harmonic' || drag.tool === 'elliott') {
+    if (drag.tool === 'harmonic' || (drag.tool === 'elliott' || drag.tool === 'wave3' || drag.tool === 'wave5')) {
       pendingRef.current = drag.basePoints.length > 1 ? { tool: drag.tool, points: drag.basePoints.slice(0, -1) } : null;
       previewRef.current = null;
       if (pp) placeDrawingFromChart({ point: pp }, true);
@@ -5361,7 +5376,7 @@ export default function GannamoChart({
 
   return (
     <div
-      className={`relative h-full w-full overflow-hidden bg-ink ${drawingTool || drawingErase || pivotPicker || gannPicker || gannCfg.pivotMode === 'manual' ? 'touch-none' : ''}`}
+      className={`relative h-full w-full overflow-hidden bg-ink ${drawingTool || drawingErase || selectedDrawingId || pivotPicker || gannPicker || gannCfg.pivotMode === 'manual' ? 'touch-none' : ''}`}
       onPointerDownCapture={onChartPointerDownCapture}
       onPointerMoveCapture={onChartPointerMoveCapture}
       onPointerUpCapture={(e) => finishChartPointer(e, true)}
@@ -5890,7 +5905,18 @@ export default function GannamoChart({
           </button>
         )}
       </div>}
-      {indPaneCount > 0 && enabledPaneIds.length > 1 && (
+      {paneMenu && (
+        <div
+          data-pane-menu={paneMenu}
+          className="absolute left-1.5 z-30 flex gap-1"
+          style={{ bottom: `calc(max(${indPaneCount * 64}px, ${indPaneCount * 17}%) + 50px)` }}
+        >
+          <button type="button" data-pane-action="eye" aria-label="إخفاء/إظهار المؤشر" onClick={() => setHiddenPanes((prev) => prev.includes(paneMenu) ? prev.filter((x) => x !== paneMenu) : [...prev, paneMenu])} className="pointer-events-auto flex h-8 w-8 items-center justify-center rounded-lg border border-gold/60 bg-[rgba(11,15,26,.92)] text-[13px] text-gold shadow-lg">👁</button>
+          <button type="button" data-pane-action="settings" aria-label="إعدادات المؤشر" onClick={() => { onPaneAction?.(paneMenu, 'settings'); setPaneMenu(null); }} className="pointer-events-auto flex h-8 w-8 items-center justify-center rounded-lg border border-gold/60 bg-[rgba(11,15,26,.92)] text-[13px] text-gold shadow-lg">⚙</button>
+          <button type="button" data-pane-action="delete" aria-label="حذف المؤشر" onClick={() => { onPaneAction?.(paneMenu, 'delete'); setPaneMenu(null); }} className="pointer-events-auto flex h-8 w-8 items-center justify-center rounded-lg border border-rose-400/70 bg-[rgba(11,15,26,.92)] text-[13px] text-rose-300 shadow-lg">🗑</button>
+        </div>
+      )}
+      {enabledPaneIds.length > 0 && (
         <div
           data-pane-tabs="true"
           className="absolute left-1.5 z-20 flex gap-1"
@@ -5904,7 +5930,7 @@ export default function GannamoChart({
                 type="button"
                 data-pane-tab={id}
                 aria-pressed={active}
-                onClick={() => setPaneFocus((prev) => [id, ...prev.filter((x) => x !== id)])}
+                onClick={() => { setPaneFocus((prev) => [id, ...prev.filter((x) => x !== id)]); setPaneMenu((prev) => (prev === id ? null : id)); }}
                 className={`pointer-events-auto h-4 rounded-full border px-1.5 text-[8px] font-bold leading-none ${active ? 'border-gold bg-gold/20 text-gold' : 'border-line bg-[rgba(11,15,26,.72)] text-slate-400'}`}
               >
                 {PANE_LABEL[id]}
