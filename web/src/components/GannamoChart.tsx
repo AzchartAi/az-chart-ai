@@ -463,6 +463,10 @@ export default function GannamoChart({
     brush: Array<{ index: number; price: number; time: number }>; lastX: number; lastY: number;
   } | null>(null);
   const [selectedDrawingId, setSelectedDrawingId] = useState<string | null>(null);
+  // While the user draws or edits, the chart must not re-apply a stored view
+  // or re-fit on its own (owner: it shook without their touches).
+  const drawingBusyRef = useRef(false);
+  drawingBusyRef.current = Boolean(drawingTool || selectedDrawingId || drawingsPanelOpen);
   const drawingToolRef = useRef<string | null>(null);
   drawingToolRef.current = drawingTool;
   const selectedDrawingRef = useRef<string | null>(null);
@@ -509,12 +513,17 @@ export default function GannamoChart({
       const barSpacing = ts.options().barSpacing || 7;
       const axisW = candleRef.current?.priceScale().width() || 68;
       const plotW = Math.max(120, box.clientWidth - axisW);
-      const frac = showPastHitsRef.current ? 0.28 : 0.1;
+      // Fixed future margin: toggling the sniper only hides/shows targets, it
+      // never shifts the chart under the user's eyes (owner).
+      const frac = 0.28;
       const offset = Math.max(6, Math.min(60, Math.round((plotW * frac) / Math.max(1, barSpacing))));
-      const key = `${symbol}:${frame}:${Math.round(box.clientWidth)}:${showPastHitsRef.current}`;
+      const key = `${symbol}:${frame}:${Math.round(box.clientWidth)}`;
       if (!force && rightOffsetKeyRef.current === key) return;
       rightOffsetKeyRef.current = key;
       ts.applyOptions({ rightOffset: offset });
+      // Observable for regressions: the future margin must not jump on
+      // unrelated toggles (owner: the chart shook when pressing قنص).
+      canvasRef.current?.parentElement?.setAttribute('data-right-offset', String(offset));
     } catch { /* noop */ }
   };
   // Single targets switch: past achieved + future targets together (owner).
@@ -574,14 +583,25 @@ export default function GannamoChart({
     }
     if (drawingToolRef.current) { onStatus?.('لا نقاط للتراجع عنها'); return; }
     if (!userDrawingsRef.current.length && !drawingHistoryRef.current.length) { onStatus?.('لا توجد رسومات للتراجع عنها'); return; }
+    // One touch at a time (owner): a selected drawing is never erased whole by
+    // one press. A snapshot holding the drawing restores it (moved point,
+    // style change); a snapshot without it trims one point instead of
+    // deleting the shape. Only a one-point drawing can be removed.
+    const selId = selectedDrawingRef.current;
+    const cur = selId ? userDrawingsRef.current.find((d) => d.id === selId) : null;
+    const snapshot = drawingHistoryRef.current[drawingHistoryRef.current.length - 1];
+    const snapHas = snapshot && selId ? snapshot.find((d) => d.id === selId) : null;
+    const trim = Boolean(cur && cur.points.length > 1 && (!snapshot || !snapHas || snapHas.points.length >= cur.points.length));
+    if (!trim) drawingHistoryRef.current.pop();
     setUserDrawings((prev) => {
-      const snapshot = drawingHistoryRef.current.pop();
-      const next = snapshot ?? prev.slice(0, -1);
+      const next = trim && selId
+        ? prev.map((d) => (d.id === selId ? { ...d, points: d.points.slice(0, -1) } : d))
+        : (snapshot ?? prev.slice(0, -1));
       persistDrawings(next);
       return next;
     });
-    selectDrawing(null);
-    onStatus?.('↩ تم التراجع');
+    if (!(trim || snapHas)) selectDrawing(null);
+    onStatus?.(trim ? '↩ رجعت نقطة واحدة من الرسمة' : '↩ تم التراجع');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [drawingUndoToken]);
   // Switching/cancelling: line tools drop their half point; a manual
@@ -1805,7 +1825,7 @@ export default function GannamoChart({
               || Math.abs(Number(current.to) - Number(savedTime.to)) > 60;
           }
         } catch { /* keep */ }
-        if (!drifted) {
+        if (!drifted && !drawingBusyRef.current) {
           try {
             chart.timeScale().setVisibleRange(savedTime);
             // Restoring a time range clamps its right edge to the last bar;
@@ -1832,7 +1852,7 @@ export default function GannamoChart({
           visibleRef.current = { from: visible.from, to: visible.to };
           setVisibleRange({ from: visible.from, to: visible.to });
         }
-      } else if (visibleRef.current) {
+      } else if (visibleRef.current && !drawingBusyRef.current) {
         chart.timeScale().setVisibleLogicalRange({ ...visibleRef.current });
         applyRightOffset(true);
       }
