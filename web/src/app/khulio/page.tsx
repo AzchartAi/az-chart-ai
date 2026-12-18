@@ -381,20 +381,25 @@ export default function KhulioPage() {
                       className={`flex w-full flex-col gap-0.5 rounded-lg border px-2 py-1.5 text-right ${focusHarmonic === pKey ? 'border-gold bg-gold/15 text-gold' : 'border-line bg-ink/50'}`}
                     >
                       <span className="flex w-full items-center justify-between gap-2">
-                        <span translate="no">{p.direction === 'bull' ? '▲' : '▼'} {p.name} · {Math.round(p.score)}% ({scoreLabel})</span>
-                        <span translate="no" className={rr >= 1.5 ? 'text-emerald-300' : 'text-amber-300'}>R:R 1:{rr.toFixed(1)}</span>
+                        <span className="font-bold" translate="no">{p.direction === 'bull' ? '▲ شراء' : '▼ بيع'} · {p.name}</span>
+                        <span className="flex items-center gap-1">
+                          <span translate="no" className={`rounded px-1 text-[8px] font-bold ${p.score >= 75 ? 'bg-emerald-500/15 text-emerald-300' : p.score >= 60 ? 'bg-amber-500/15 text-amber-300' : 'bg-rose-500/15 text-rose-300'}`}>{Math.round(p.score)}% {scoreLabel}</span>
+                          <span translate="no" className={rr >= 1.5 ? 'text-emerald-300' : 'text-amber-300'}>عائد/مخاطرة {rr.toFixed(1)}</span>
+                        </span>
                       </span>
                       <span className="text-[9px] text-slate-400">
                         {p.direction === 'bull' ? 'شراء عند الارتداد من منطقة الانعكاس' : 'بيع عند الارتداد من منطقة الانعكاس'}
                       </span>
-                      <span className="text-[9px] text-slate-400" translate="no">
-                        دخول {fmt(p.przLow)}–{fmt(p.przHigh)} · هدف {fmt(p.tp1)} ({tpPct >= 0 ? '+' : ''}{tpPct.toFixed(1)}%) · وقف {fmt(p.sl)} ({slPct >= 0 ? '+' : ''}{slPct.toFixed(1)}%)
+                      <span className="grid grid-cols-3 gap-1 pt-0.5 text-center text-[8px]">
+                        <span className="rounded border border-line px-1 py-0.5"><span className="block text-slate-500">دخول</span><b className="text-slate-100" translate="no">{fmt(p.przLow)}–{fmt(p.przHigh)}</b></span>
+                        <span className="rounded border border-emerald-400/30 px-1 py-0.5"><span className="block text-slate-500">هدف</span><b className="text-emerald-300" translate="no">{fmt(p.tp1)} {tpPct >= 0 ? '+' : ''}{tpPct.toFixed(1)}%</b></span>
+                        <span className="rounded border border-rose-400/30 px-1 py-0.5"><span className="block text-slate-500">وقف</span><b className="text-rose-300" translate="no">{fmt(p.sl)} {slPct >= 0 ? '+' : ''}{slPct.toFixed(1)}%</b></span>
                       </span>
                       <span className="text-[9px] text-slate-500">
                         {p.completed
-                          ? 'اكتمل النمط عند D — راقب الارتداد من المنطقة'
-                          : `في الانتظار — المنطقة ${distPct >= 0 ? 'فوق' : 'تحت'} السعر بـ ${Math.abs(distPct).toFixed(1)}% · اضغط لعرضه على الشارت`}
-                        {' '}({p.passCount}/{p.checkCount} · {p.tier})
+                          ? '✓ اكتمل عند D — راقب الارتداد من المنطقة'
+                          : `⏳ السعر ${distPct >= 0 ? 'أسفل' : 'فوق'} المنطقة بـ ${Math.abs(distPct).toFixed(1)}%`}
+                        {' '}· {p.passCount}/{p.checkCount} شروط · {p.tier}
                       </span>
                     </button>
                   </li>
@@ -402,6 +407,9 @@ export default function KhulioPage() {
                 })}
               </ul>
             ) : <p className="text-[10px] text-slate-500">لا أنماط مطابقة حاليًا.</p>}
+            {chartPatterns.length > 0 && (
+              <p className="mt-1 text-[8px] leading-4 text-slate-500">النسبة = توافق النسب الهندسية للنموذج وليست احتمال ربح · عائد/مخاطرة = الهدف ÷ المخاطرة · اضغط أي نمط لعرضه على الشارت</p>
+            )}
           </div>
         )}
       </section>
@@ -541,20 +549,25 @@ export default function KhulioPage() {
                       className={`flex w-full flex-col gap-0.5 rounded-lg border px-2 py-1.5 text-right ${focusHarmonic === pKey ? 'border-gold bg-gold/15 text-gold' : 'border-line bg-ink/50'}`}
                     >
                       <span className="flex w-full items-center justify-between gap-2">
-                        <span translate="no">{p.direction === 'bull' ? '▲' : '▼'} {p.name} · {Math.round(p.score)}% ({scoreLabel})</span>
-                        <span translate="no" className={rr >= 1.5 ? 'text-emerald-300' : 'text-amber-300'}>R:R 1:{rr.toFixed(1)}</span>
+                        <span className="font-bold" translate="no">{p.direction === 'bull' ? '▲ شراء' : '▼ بيع'} · {p.name}</span>
+                        <span className="flex items-center gap-1">
+                          <span translate="no" className={`rounded px-1 text-[8px] font-bold ${p.score >= 75 ? 'bg-emerald-500/15 text-emerald-300' : p.score >= 60 ? 'bg-amber-500/15 text-amber-300' : 'bg-rose-500/15 text-rose-300'}`}>{Math.round(p.score)}% {scoreLabel}</span>
+                          <span translate="no" className={rr >= 1.5 ? 'text-emerald-300' : 'text-amber-300'}>عائد/مخاطرة {rr.toFixed(1)}</span>
+                        </span>
                       </span>
                       <span className="text-[9px] text-slate-400">
                         {p.direction === 'bull' ? 'شراء عند الارتداد من منطقة الانعكاس' : 'بيع عند الارتداد من منطقة الانعكاس'}
                       </span>
-                      <span className="text-[9px] text-slate-400" translate="no">
-                        دخول {fmt(p.przLow)}–{fmt(p.przHigh)} · هدف {fmt(p.tp1)} ({tpPct >= 0 ? '+' : ''}{tpPct.toFixed(1)}%) · وقف {fmt(p.sl)} ({slPct >= 0 ? '+' : ''}{slPct.toFixed(1)}%)
+                      <span className="grid grid-cols-3 gap-1 pt-0.5 text-center text-[8px]">
+                        <span className="rounded border border-line px-1 py-0.5"><span className="block text-slate-500">دخول</span><b className="text-slate-100" translate="no">{fmt(p.przLow)}–{fmt(p.przHigh)}</b></span>
+                        <span className="rounded border border-emerald-400/30 px-1 py-0.5"><span className="block text-slate-500">هدف</span><b className="text-emerald-300" translate="no">{fmt(p.tp1)} {tpPct >= 0 ? '+' : ''}{tpPct.toFixed(1)}%</b></span>
+                        <span className="rounded border border-rose-400/30 px-1 py-0.5"><span className="block text-slate-500">وقف</span><b className="text-rose-300" translate="no">{fmt(p.sl)} {slPct >= 0 ? '+' : ''}{slPct.toFixed(1)}%</b></span>
                       </span>
                       <span className="text-[9px] text-slate-500">
                         {p.completed
-                          ? 'اكتمل النمط عند D — راقب الارتداد من المنطقة'
-                          : `في الانتظار — المنطقة ${distPct >= 0 ? 'فوق' : 'تحت'} السعر بـ ${Math.abs(distPct).toFixed(1)}% · اضغط لعرضه على الشارت`}
-                        {' '}({p.passCount}/{p.checkCount} · {p.tier})
+                          ? '✓ اكتمل عند D — راقب الارتداد من المنطقة'
+                          : `⏳ السعر ${distPct >= 0 ? 'أسفل' : 'فوق'} المنطقة بـ ${Math.abs(distPct).toFixed(1)}%`}
+                        {' '}· {p.passCount}/{p.checkCount} شروط · {p.tier}
                       </span>
                     </button>
                   </li>
@@ -562,6 +575,9 @@ export default function KhulioPage() {
                 })}
               </ul>
             ) : <p className="text-[10px] text-slate-500">لا أنماط مطابقة حاليًا.</p>}
+            {chartPatterns.length > 0 && (
+              <p className="mt-1 text-[8px] leading-4 text-slate-500">النسبة = توافق النسب الهندسية للنموذج وليست احتمال ربح · عائد/مخاطرة = الهدف ÷ المخاطرة · اضغط أي نمط لعرضه على الشارت</p>
+            )}
           </section>
 
           <section className="rounded-2xl border border-line bg-card/60 p-3" data-khulio-liquidity="true">
