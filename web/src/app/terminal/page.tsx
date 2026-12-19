@@ -10,6 +10,7 @@ import AuthModal from '@/components/AuthModal';
 import OrderFlowSettingsDrawer from '@/components/OrderFlowSettingsDrawer';
 import SchoolSelector from '@/components/SchoolSelector';
 import KhulioInfoDock from '@/components/KhulioInfoDock';
+import HarmonicPerformancePanel from '@/components/HarmonicPerformancePanel';
 import WheelPicker from '@/components/WheelPicker';
 import TradePlanPanel from '@/components/TradePlanPanel';
 import DemoManagePanel from '@/components/DemoManagePanel';
@@ -260,6 +261,7 @@ export default function Page() {
   // /khulio/ redirects here with ?mode=khulio (owner: Khulio IS the terminal).
   const [khulioMode, setKhulioMode] = useState(false);
   const [khulioFocus, setKhulioFocus] = useState<string | null>(null);
+  const [harmonicPerfOpen, setHarmonicPerfOpen] = useState(false);
   useEffect(() => {
     try {
       const params = new URLSearchParams(window.location.search);
@@ -1096,6 +1098,7 @@ export default function Page() {
     ];
     if (school === 'harmonics') return [
       row('harmonic', t('tool.harmonic'), '🌀', layers.harmonic, () => toggleControl('harmonic'), gear('harmonic')),
+      row('harmonicPerf', lang === 'en' ? 'Pattern performance' : 'أداء الأنماط', '📈', false, () => { setAtomSchool(null); setHarmonicPerfOpen(true); }, undefined, () => { setAtomSchool(null); setHarmonicPerfOpen(true); }, lang === 'en' ? 'Open' : 'فتح', true),
     ];
     if (school === 'volume') return [
       row('profile', t('tool.profile'), '📊', orderFlow.profile.enabled, () => toggleControl('profile'), gear('profile')),
@@ -2026,7 +2029,7 @@ export default function Page() {
                   {(drawingTool || drawingErase) && (
                     <div
                       data-drawing-hint="true"
-                      className="pointer-events-none absolute left-1/2 top-2 z-30 -translate-x-1/2 rounded-full border border-gold/50 bg-[rgba(11,15,26,.85)] px-3 py-1 text-[10px] font-bold text-gold shadow-lg"
+                      className="absolute left-1/2 top-2 z-30 flex -translate-x-1/2 items-center gap-1.5 rounded-full border border-gold/50 bg-[rgba(11,15,26,.85)] px-3 py-1 text-[10px] font-bold text-gold shadow-lg"
                     >
                       {drawingErase
                         ? (lang === 'en' ? 'Erase: tap a drawing' : 'مسح: المس رسمة لحذفها')
@@ -2039,6 +2042,15 @@ export default function Page() {
                               : (drawingTool === 'hline' || drawingTool === 'vline'
                                 ? (lang === 'en' ? 'Tap the chart to place' : 'المس الشارت للرسم')
                                 : (lang === 'en' ? 'Tap the first point' : 'المس النقطة الأولى'))}
+                      <button
+                        type="button"
+                        data-drawing-hint-cancel="true"
+                        aria-label={lang === 'en' ? 'Cancel drawing' : 'إلغاء الرسم'}
+                        onClick={() => cancelDrawingTool()}
+                        className="grid h-5 w-5 place-items-center rounded-full border border-rose-400/70 text-[9px] leading-none text-rose-300"
+                      >
+                        ✕
+                      </button>
                     </div>
                   )}
                   {(selectedDrawingId || drawingPanelOpen) && (
@@ -2692,6 +2704,9 @@ export default function Page() {
         focus={focus?.modal === 'ai' ? { section: focus.section, seq: focus.seq } : undefined}
         t={t}
      />
+      {harmonicPerfOpen && (
+        <HarmonicPerformancePanel onClose={() => setHarmonicPerfOpen(false)} lang={lang === 'en' ? 'en' : 'ar'} />
+      )}
       {atomSchool && (
         <SchoolAtomPanel
           anchor={atomAnchor}

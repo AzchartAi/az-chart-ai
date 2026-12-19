@@ -18,7 +18,7 @@ import { mergeLiveBar, useBinanceLive } from '@/lib/useBinanceLive';
 import { detectElliottWaves, ELLIOTT_STRUCTURE_COLORS } from '@/lib/elliott';
 import { buildLevelLadder, nearestAnchors, type LadderLevel } from '@/lib/levels';
 import { classifyManualHarmonic, detectFormingHarmonics, detectHarmonics, projectManualHarmonic, type FormingHarmonicPattern } from '@/lib/harmonics';
-import { loadDeviceArchive, mergeWithArchive, persistDeviceArchive, type ArchivedHarmonic } from '@/lib/harmonicArchive';
+import { loadDeviceArchive, mergeWithArchive, persistDeviceArchive, updateArchiveOutcomes, type ArchivedHarmonic } from '@/lib/harmonicArchive';
 import { detectLiquidity } from '@/lib/liquidity';
 import { buildFusionSetups, mergeAiSetups, scoreConfluence, type AiSetup } from '@/lib/aiConfluence';
 import type { MarketContextResult } from '@/lib/marketContext';
@@ -467,6 +467,25 @@ export default function GannamoChart({
   // or re-fit on its own (owner: it shook without their touches).
   const drawingBusyRef = useRef(false);
   drawingBusyRef.current = Boolean(drawingTool || selectedDrawingId || drawingsPanelOpen);
+  // While a drawing tool is armed or a drawing is being edited, the chart's
+  // own gestures are switched off at the library level: touch belongs to the
+  // tool, not to pan/zoom (owner: the chart still moved while drawing).
+  useEffect(() => {
+    const chart = chartRef.current;
+    if (!chart || !ready) return;
+    const busy = Boolean(drawingTool || drawingErase || selectedDrawingId);
+    try {
+      chart.applyOptions(busy
+        ? {
+          handleScroll: { mouseWheel: false, pressedMouseMove: false, horzTouchDrag: false, vertTouchDrag: false },
+          handleScale: { axisPressedMouseMove: false, mouseWheel: false, pinch: false },
+        }
+        : {
+          handleScroll: { mouseWheel: true, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: true },
+          handleScale: { axisPressedMouseMove: true, mouseWheel: true, pinch: true },
+        });
+    } catch { /* keep current */ }
+  }, [ready, drawingTool, drawingErase, selectedDrawingId]);
   const drawingToolRef = useRef<string | null>(null);
   drawingToolRef.current = drawingTool;
   const selectedDrawingRef = useRef<string | null>(null);
@@ -1102,6 +1121,21 @@ export default function GannamoChart({
     const added = persistDeviceArchive(liveHarmonics.patterns, analysisDisplayBars, symbol, frame);
     if (added > 0) setArchiveTick((n) => n + 1);
   }, [liveHarmonics, analysisDisplayBars, symbol, frame, layers.harmonic]);
+  // Resolve archived patterns against later bars (throttled: displayBars ticks
+  // with every live price, the outcome pass is heavier).
+  const outcomeRunRef = useRef(0);
+  const outcomeKeyRef = useRef('');
+  useEffect(() => {
+    if (!layers.harmonic || !displayBars.length) return;
+    const key = `${symbol}:${frame}`;
+    const now = Date.now();
+    if (outcomeKeyRef.current === key && now - outcomeRunRef.current < 4000) return;
+    outcomeKeyRef.current = key;
+    outcomeRunRef.current = now;
+    const changed = updateArchiveOutcomes(displayBars, symbol, frame);
+    canvasRef.current?.parentElement?.setAttribute('data-archive-outcomes', String(changed));
+    if (changed > 0) setArchiveTick((n) => n + 1);
+  }, [displayBars, symbol, frame, layers.harmonic]);
   // Khulio list tap: fit the viewport around the focused pattern (owner:
   // tapping a pattern must SHOW it on the chart, not just highlight a row).
   useEffect(() => {
@@ -1692,6 +1726,8 @@ export default function GannamoChart({
         drawRef.current();
         if (!disposed && r) {
           setVisibleRange({ from: r.from, to: r.to });
+          // Observable for regressions: gestures must move it, drawing must not.
+          canvasRef.current?.parentElement?.setAttribute('data-visible-range', `${Number(r.from).toFixed(1)}:${Number(r.to).toFixed(1)}`);
           olderLoadCheckRef.current?.(r);
         }
       };

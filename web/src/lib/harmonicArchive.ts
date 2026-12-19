@@ -30,10 +30,49 @@ export interface ArchivedHarmonic {
   tier?: 'A' | 'B' | 'C';
   completed: boolean;
   source: 'seed' | 'device';
+  /** How the pattern resolved afterwards, measured from later bars. */
+  outcome?: 'tp' | 'sl' | 'pending';
+  /** Bars between D and the deciding bar (or bars measured so far). */
+  outcomeBars?: number;
+  /** Timestamp of the bar that decided the outcome. */
+  outcomeAt?: number;
 }
 
 export const HARMONIC_ARCHIVE_KEY = 'az-harmonic-archive-v1';
-const MAX_DEVICE_PATTERNS = 6000;
+
+/** Device-aware cap: weak phones keep less history instead of freezing. */
+export function archiveCap(): number {
+  try {
+    const nav = navigator as Navigator & { deviceMemory?: number };
+    const memory = nav.deviceMemory || 4;
+    const cores = navigator.hardwareConcurrency || 4;
+    return memory <= 2 || cores <= 4 ? 2500 : 6000;
+  } catch { return 6000; }
+}
+
+// Parsed archive cached by raw string: loadDeviceArchive runs on every live
+// detection, and re-parsing megabytes each time froze weaker devices.
+let rowsCache: ArchivedHarmonic[] | null = null;
+let rowsRaw = '';
+function readRows(): ArchivedHarmonic[] {
+  try {
+    if (typeof window === 'undefined') return [];
+    const raw = window.localStorage.getItem(HARMONIC_ARCHIVE_KEY) || '';
+    if (rowsCache && raw === rowsRaw) return rowsCache;
+    const parsed = raw ? (JSON.parse(raw) as ArchivedHarmonic[]) : [];
+    rowsCache = Array.isArray(parsed) ? parsed.filter(isArchived) : [];
+    rowsRaw = raw;
+    return rowsCache;
+  } catch { return []; }
+}
+function writeRows(rows: ArchivedHarmonic[]): void {
+  try {
+    const raw = JSON.stringify(rows);
+    window.localStorage.setItem(HARMONIC_ARCHIVE_KEY, raw);
+    rowsCache = rows;
+    rowsRaw = raw;
+  } catch { /* storage full or unavailable */ }
+}
 
 const POINT_KEYS = ['X', 'A', 'B', 'C', 'D'] as const;
 type PointKey = (typeof POINT_KEYS)[number];
@@ -101,16 +140,13 @@ export function isArchived(value: unknown): value is ArchivedHarmonic {
 }
 
 export function loadDeviceArchive(symbol: string, frame: string): ArchivedHarmonic[] {
-  try {
-    const raw = window.localStorage.getItem(HARMONIC_ARCHIVE_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw) as ArchivedHarmonic[];
-    if (!Array.isArray(parsed)) return [];
-    const wanted = archiveKey(symbol, frame);
-    return parsed.filter((row) => isArchived(row) && archiveKey(row.symbol, row.frame) === wanted);
-  } catch {
-    return [];
-  }
+  const wanted = archiveKey(symbol, frame);
+  return readRows().filter((row) => archiveKey(row.symbol, row.frame) === wanted);
+}
+
+/** Every archived pattern (all symbols/frames) for the performance screen. */
+export function loadAllArchive(): ArchivedHarmonic[] {
+  return readRows();
 }
 
 /** Persist every newly detected pattern on this device. Returns patterns added. */
@@ -121,9 +157,7 @@ export function persistDeviceArchive(
   frame: string,
 ): number {
   try {
-    const raw = window.localStorage.getItem(HARMONIC_ARCHIVE_KEY);
-    const existing: ArchivedHarmonic[] = raw ? (JSON.parse(raw) as ArchivedHarmonic[]) : [];
-    const rows = Array.isArray(existing) ? existing.filter(isArchived) : [];
+    const rows = [...readRows()];
     const seen = new Set(rows.map((row) => row.key));
     let added = 0;
     for (const pattern of patterns) {
@@ -134,8 +168,9 @@ export function persistDeviceArchive(
       added += 1;
     }
     if (!added) return 0;
-    const trimmed = rows.length > MAX_DEVICE_PATTERNS ? rows.slice(rows.length - MAX_DEVICE_PATTERNS) : rows;
-    window.localStorage.setItem(HARMONIC_ARCHIVE_KEY, JSON.stringify(trimmed));
+    const cap = archiveCap();
+    const trimmed = rows.length > cap ? rows.slice(rows.length - cap) : rows;
+    writeRows(trimmed);
     return added;
   } catch {
     return 0;
@@ -206,4 +241,98 @@ export function mergeWithArchive(
     byFingerprint.set(patternFingerprint(pattern.name, pattern.direction, times), pattern);
   }
   return [...byFingerprint.values()].sort((a, b) => b.score - a.score);
+}
+
+/**
+ * Resolve archived patterns against the bars that came after their D point.
+ * Conservative on purpose: inside one bar the stop wins a tie. Pending rows
+ * keep their measured progress and are re-checked as more bars arrive.
+ */
+export function updateArchiveOutcomes(bars: Bar[], symbol: string, frame: string): number {
+  if (!bars.length) return 0;
+  const rows = readRows();
+  const wanted = archiveKey(symbol, frame);
+  const tsList = bars.map((b) => Number(b.ts));
+  let changed = 0;
+  for (const row of rows) {
+    if (archiveKey(row.symbol, row.frame) !== wanted) continue;
+    if (row.outcome === 'tp' || row.outcome === 'sl') continue;
+    const dTs = Number(row.times?.D);
+    if (!Number.isFinite(dTs) || dTs <= 0) continue;
+    let start = 0;
+    while (start < tsList.length && tsList[start] <= dTs) start += 1;
+    if (start >= bars.length) continue;
+    const isBull = row.direction === 'bull';
+    let outcome: 'tp' | 'sl' | 'pending' = 'pending';
+    let atTs = 0;
+    let count = bars.length - start;
+    for (let j = start; j < bars.length; j += 1) {
+      const b = bars[j];
+      const hitSl = isBull ? b.l <= row.sl : b.h >= row.sl;
+      const hitTp = isBull ? b.h >= row.tp1 : b.l <= row.tp1;
+      if (hitSl) { outcome = 'sl'; atTs = Number(b.ts); count = j - start + 1; break; }
+      if (hitTp) { outcome = 'tp'; atTs = Number(b.ts); count = j - start + 1; break; }
+    }
+    if (row.outcome !== outcome || row.outcomeBars !== count) {
+      row.outcome = outcome;
+      row.outcomeBars = count;
+      if (atTs) row.outcomeAt = atTs;
+      changed += 1;
+    }
+  }
+  if (changed) writeRows(rows);
+  return changed;
+}
+
+export interface ArchiveStat {
+  name: string;
+  total: number;
+  tp: number;
+  sl: number;
+  pending: number;
+  /** tp / (tp + sl), 0 when nothing resolved yet. */
+  winRate: number;
+  /** Mean reward/risk of the patterns (from the stored stops and targets). */
+  avgRR: number;
+  /** Expected R per trade: winRate*avgRR - (1-winRate). */
+  expectancy: number;
+  avgBars: number;
+}
+
+/** Grouped performance of every archived pattern (all symbols/frames). */
+export function archiveStats(): ArchiveStat[] {
+  const byName = new Map<string, ArchivedHarmonic[]>();
+  for (const row of readRows()) {
+    const list = byName.get(row.name) || [];
+    list.push(row);
+    byName.set(row.name, list);
+  }
+  const out: ArchiveStat[] = [];
+  for (const [name, list] of byName) {
+    const tp = list.filter((r) => r.outcome === 'tp').length;
+    const sl = list.filter((r) => r.outcome === 'sl').length;
+    const pending = list.length - tp - sl;
+    const decided = tp + sl;
+    const winRate = decided ? tp / decided : 0;
+    const rrs = list
+      .map((r) => {
+        const d = Number(r.prices?.D);
+        const risk = Math.abs(d - Number(r.sl));
+        const reward = Math.abs(Number(r.tp1) - d);
+        return risk > 0 && Number.isFinite(reward) ? reward / risk : NaN;
+      })
+      .filter((v) => Number.isFinite(v) && v > 0);
+    const avgRR = rrs.length ? rrs.reduce((a, b) => a + b, 0) / rrs.length : 0;
+    const bars = list.map((r) => Number(r.outcomeBars)).filter((v) => Number.isFinite(v) && v > 0);
+    out.push({
+      name,
+      total: list.length,
+      tp, sl, pending,
+      winRate,
+      avgRR,
+      expectancy: winRate * avgRR - (1 - winRate),
+      avgBars: bars.length ? Math.round(bars.reduce((a, b) => a + b, 0) / bars.length) : 0,
+    });
+  }
+  return out.sort((a, b) => b.total - a.total);
 }
