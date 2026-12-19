@@ -18,7 +18,7 @@ import { mergeLiveBar, useBinanceLive } from '@/lib/useBinanceLive';
 import { detectElliottWaves, ELLIOTT_STRUCTURE_COLORS } from '@/lib/elliott';
 import { buildLevelLadder, nearestAnchors, type LadderLevel } from '@/lib/levels';
 import { classifyManualHarmonic, detectFormingHarmonics, detectHarmonics, projectManualHarmonic, type FormingHarmonicPattern } from '@/lib/harmonics';
-import { loadDeviceArchive, mergeWithArchive, persistDeviceArchive, updateArchiveOutcomes, type ArchivedHarmonic } from '@/lib/harmonicArchive';
+import { hydrateArchiveFromIdb, loadDeviceArchive, mergeWithArchive, persistDeviceArchive, updateArchiveOutcomes, type ArchivedHarmonic } from '@/lib/harmonicArchive';
 import { detectLiquidity } from '@/lib/liquidity';
 import { buildFusionSetups, mergeAiSetups, scoreConfluence, type AiSetup } from '@/lib/aiConfluence';
 import type { MarketContextResult } from '@/lib/marketContext';
@@ -747,6 +747,14 @@ export default function GannamoChart({
   const [forecastStats, setForecastStats] = useState<any>(null);
   const [historyComplete, setHistoryComplete] = useState(false);
   const [archiveTick, setArchiveTick] = useState(0);
+  // One-time hydration of the durable archive (IndexedDB through the worker).
+  useEffect(() => {
+    let cancelled = false;
+    hydrateArchiveFromIdb()
+      .then((rows) => { if (!cancelled && rows > 0) setArchiveTick((n) => n + 1); })
+      .catch(() => { /* optional storage */ });
+    return () => { cancelled = true; };
+  }, []);
 
   barsRef.current = bars;
   autoAnchorRef.current = { kind: autoAnchorKind, onAddSq9Pivot, onAddFanPivot };
@@ -1123,6 +1131,57 @@ export default function GannamoChart({
     canvasRef.current?.parentElement?.setAttribute('data-archive-added', String(added));
     if (added > 0) setArchiveTick((n) => n + 1);
   }, [liveHarmonics, analysisDisplayBars, symbol, frame, layers.harmonic]);
+  // Placebo experiment: the same detector on the same swings with every ideal
+  // ratio multiplied (default x0.9). If the wrong numbers score the same, the
+  // Fibonacci geometry carries no information. Requested from the performance
+  // window, results go back as an event.
+  useEffect(() => {
+    const onRequest = () => {
+      const barList = analysisDisplayBars;
+      if (!barList.length) return;
+      const cfg = { ...advanced.harmonic, enabled: true, fullHistory: true, maxPatterns: 2000 };
+      const measure = (ratioScale: number) => {
+        const res = detectHarmonics(barList, smc.swings, { ...cfg, ratioScale });
+        let n = 0; let tp = 0; let sl = 0; let pending = 0;
+        let rrSum = 0; let chanceSum = 0; let costSum = 0;
+        for (const pat of res.patterns) {
+          const dIdx = pat.points.D?.index;
+          const dPrice = pat.points.D?.price;
+          if (!Number.isFinite(dIdx) || !Number.isFinite(dPrice)) continue;
+          const risk = Math.abs(dPrice - pat.sl);
+          const reward = Math.abs(pat.tp1 - dPrice);
+          if (!(risk > 0) || !(reward > 0)) continue;
+          n += 1;
+          rrSum += reward / risk;
+          chanceSum += risk / (risk + reward);
+          costSum += (dPrice * 0.0002) / risk;
+          const bull = pat.direction === 'bull';
+          let out: 'tp' | 'sl' | 'pending' = 'pending';
+          for (let j = Math.floor(dIdx) + 1; j < barList.length; j += 1) {
+            const b = barList[j];
+            const hitSl = bull ? b.l <= pat.sl : b.h >= pat.sl;
+            const hitTp = bull ? b.h >= pat.tp1 : b.l <= pat.tp1;
+            if (hitSl) { out = 'sl'; break; }
+            if (hitTp) { out = 'tp'; break; }
+          }
+          if (out === 'tp') tp += 1; else if (out === 'sl') sl += 1; else pending += 1;
+        }
+        const decided = tp + sl;
+        const winRate = decided ? tp / decided : 0;
+        const avgRR = n ? rrSum / n : 0;
+        const chance = n ? chanceSum / n : 0;
+        const costR = n ? costSum / n : 0;
+        return { found: res.patterns.length, n, tp, sl, pending, winRate, avgRR, chance, expectancyNet: winRate * Math.max(0, avgRR - costR) - (1 - winRate) * (1 + costR) };
+      };
+      try {
+        window.dispatchEvent(new CustomEvent('az:harmonic-placebo-result', { detail: { real: measure(1), placebo: measure(0.9), ratio: 0.9 } }));
+      } catch {
+        window.dispatchEvent(new CustomEvent('az:harmonic-placebo-result', { detail: null }));
+      }
+    };
+    window.addEventListener('az:harmonic-placebo', onRequest);
+    return () => window.removeEventListener('az:harmonic-placebo', onRequest);
+  }, [analysisDisplayBars, smc.swings, advanced.harmonic]);
   // Resolve archived patterns against later bars (throttled: displayBars ticks
   // with every live price, the outcome pass is heavier).
   const outcomeRunRef = useRef(0);
@@ -4604,6 +4663,7 @@ export default function GannamoChart({
         // next zone across the future space, labelled with the top 3.
         if (hPrices.length >= 3 && hPrices.length <= 4) {
           const proj = projectManualHarmonic(hPrices);
+          root?.setAttribute('data-harmonic-funnel', JSON.stringify(proj ? proj.candidates.filter((cand) => cand.next).slice(0, 3).map((cand) => ({ n: cand.name, l: cand.level, cv: cand.converged })) : []));
           const lastPt = hPts[hPrices.length - 1];
           const yHi = proj?.zone ? yOf2(proj.zone.high) : null;
           const yLo = proj?.zone ? yOf2(proj.zone.low) : null;
@@ -4617,7 +4677,12 @@ export default function GannamoChart({
             ctx.strokeRect(x1, Math.min(yHi, yLo), x2 - x1, Math.max(2, Math.abs(yLo - yHi)));
             ctx.setLineDash([]);
             ctx.fillStyle = '#93c5fd'; ctx.font = 'bold 9px Tahoma';
-            const names = proj.candidates.filter((cand) => cand.next).slice(0, 3).map((cand) => cand.name).join(' · ');
+            const topCandidates = proj.candidates.filter((cand) => cand.next).slice(0, 3);
+            // Every surviving model prints its own projected level; ؟ marks a
+            // candidate whose XAD and BCD projections do not converge.
+            const names = topCandidates
+              .map((cand) => `${cand.name}${cand.converged === false ? '؟' : ''}${cand.level ? ` ${fmt(cand.level, unit)}` : ''}`)
+              .join(' · ');
             ctx.fillText(`${proj.next} ≈ ${fmt(proj.zone.low, unit)}–${fmt(proj.zone.high, unit)}${names ? ` · ${names}` : ''}`, x1, Math.min(yHi, yLo) - 5);
             ctx.restore();
           }

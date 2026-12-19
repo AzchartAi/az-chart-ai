@@ -1,14 +1,15 @@
 {
-  "generatedAt": "2026-12-08T00:21:13.619Z",
+  "generatedAt": "2026-12-19T23:36:48.327Z",
+  "mode": "fixture",
   "files": {
     "aapl": {
       "15m": {
         "bars": 1200,
-        "patterns": 2
+        "patterns": 0
       },
       "1D": {
         "bars": 220,
-        "patterns": 2
+        "patterns": 0
       },
       "1W": {
         "bars": 220,
@@ -20,11 +21,11 @@
       },
       "1m": {
         "bars": 1200,
-        "patterns": 1
+        "patterns": 0
       },
       "30m": {
         "bars": 1200,
-        "patterns": 2
+        "patterns": 1
       },
       "4h": {
         "bars": 1098,
@@ -32,17 +33,17 @@
       },
       "5m": {
         "bars": 1200,
-        "patterns": 5
+        "patterns": 0
       }
     },
     "ada": {
       "15m": {
         "bars": 366,
-        "patterns": 4
+        "patterns": 0
       },
       "1D": {
         "bars": 366,
-        "patterns": 8
+        "patterns": 1
       },
       "1W": {
         "bars": 54,
@@ -50,21 +51,21 @@
       },
       "1h": {
         "bars": 366,
-        "patterns": 1
+        "patterns": 0
       },
       "4h": {
         "bars": 366,
-        "patterns": 3
+        "patterns": 0
       }
     },
     "avax": {
       "15m": {
         "bars": 366,
-        "patterns": 4
+        "patterns": 0
       },
       "1D": {
         "bars": 366,
-        "patterns": 3
+        "patterns": 0
       },
       "1W": {
         "bars": 54,
@@ -72,21 +73,21 @@
       },
       "1h": {
         "bars": 366,
-        "patterns": 6
+        "patterns": 0
       },
       "4h": {
         "bars": 366,
-        "patterns": 3
+        "patterns": 1
       }
     },
     "bnb": {
       "15m": {
         "bars": 5760,
-        "patterns": 56
+        "patterns": 6
       },
       "1D": {
         "bars": 366,
-        "patterns": 1
+        "patterns": 0
       },
       "1W": {
         "bars": 54,
@@ -94,33 +95,33 @@
       },
       "1h": {
         "bars": 8760,
-        "patterns": 86
+        "patterns": 9
       },
       "1m": {
         "bars": 4320,
-        "patterns": 44
+        "patterns": 7
       },
       "30m": {
         "bars": 2880,
-        "patterns": 23
+        "patterns": 2
       },
       "4h": {
         "bars": 2191,
-        "patterns": 7
+        "patterns": 0
       },
       "5m": {
         "bars": 8640,
-        "patterns": 56
+        "patterns": 10
       }
     },
     "btc": {
       "15m": {
         "bars": 5760,
-        "patterns": 28
+        "patterns": 10
       },
       "1D": {
         "bars": 366,
-        "patterns": 3
+        "patterns": 0
       },
       "1W": {
         "bars": 54,
@@ -128,33 +129,33 @@
       },
       "1h": {
         "bars": 8760,
-        "patterns": 68
+        "patterns": 11
       },
       "1m": {
         "bars": 4320,
-        "patterns": 41
+        "patterns": 15
       },
       "30m": {
         "bars": 2880,
-        "patterns": 21
+        "patterns": 7
       },
       "4h": {
         "bars": 2191,
-        "patterns": 23
+        "patterns": 1
       },
       "5m": {
         "bars": 8640,
-        "patterns": 60
+        "patterns": 7
       }
     },
     "dot": {
       "15m": {
         "bars": 366,
-        "patterns": 3
+        "patterns": 1
       },
       "1D": {
         "bars": 366,
-        "patterns": 4
+        "patterns": 0
       },
       "1W": {
         "bars": 54,
@@ -162,21 +163,21 @@
       },
       "1h": {
         "bars": 366,
-        "patterns": 3
+        "patterns": 0
       },
       "4h": {
         "bars": 366,
-        "patterns": 5
+        "patterns": 0
       }
     },
     "eth": {
       "15m": {
         "bars": 5760,
-        "patterns": 56
+        "patterns": 6
       },
       "1D": {
         "bars": 366,
-        "patterns": 1
+        "patterns": 0
       },
       "1W": {
         "bars": 54,
@@ -184,23 +185,23 @@
       },
       "1h": {
         "bars": 8760,
-        "patterns": 86
+        "patterns": 9
       },
       "1m": {
         "bars": 4320,
-        "patterns": 44
+        "patterns": 7
       },
       "30m": {
         "bars": 2880,
-        "patterns": 23
+        "patterns": 2
       },
       "4h": {
         "bars": 2191,
-        "patterns": 7
+        "patterns": 0
       },
       "5m": {
         "bars": 8640,
-        "patterns": 56
+        "patterns": 10
       }
     },
     "eurusd": {
@@ -222,11 +223,11 @@
       },
       "1m": {
         "bars": 1200,
-        "patterns": 1
+        "patterns": 0
       },
       "30m": {
         "bars": 1200,
-        "patterns": 4
+        "patterns": 0
       },
       "4h": {
         "bars": 1098,
@@ -244,7 +245,7 @@
       },
       "1D": {
         "bars": 220,
-        "patterns": 1
+        "patterns": 0
       },
       "1W": {
         "bars": 220,
@@ -252,7 +253,7 @@
       },
       "1h": {
         "bars": 1200,
-        "patterns": 3
+        "patterns": 0
       },
       "1m": {
         "bars": 1200,
@@ -260,11 +261,11 @@
       },
       "30m": {
         "bars": 1200,
-        "patterns": 2
+        "patterns": 0
       },
       "4h": {
         "bars": 1098,
-        "patterns": 2
+        "patterns": 0
       },
       "5m": {
         "bars": 1200,
@@ -274,11 +275,11 @@
     "gold": {
       "15m": {
         "bars": 5760,
-        "patterns": 28
+        "patterns": 10
       },
       "1D": {
         "bars": 366,
-        "patterns": 3
+        "patterns": 0
       },
       "1W": {
         "bars": 54,
@@ -286,33 +287,33 @@
       },
       "1h": {
         "bars": 8760,
-        "patterns": 68
+        "patterns": 11
       },
       "1m": {
         "bars": 4320,
-        "patterns": 41
+        "patterns": 15
       },
       "30m": {
         "bars": 2880,
-        "patterns": 21
+        "patterns": 7
       },
       "4h": {
         "bars": 2191,
-        "patterns": 23
+        "patterns": 1
       },
       "5m": {
         "bars": 8640,
-        "patterns": 60
+        "patterns": 7
       }
     },
     "link": {
       "15m": {
         "bars": 366,
-        "patterns": 4
+        "patterns": 0
       },
       "1D": {
         "bars": 366,
-        "patterns": 1
+        "patterns": 0
       },
       "1W": {
         "bars": 54,
@@ -320,11 +321,11 @@
       },
       "1h": {
         "bars": 366,
-        "patterns": 1
+        "patterns": 0
       },
       "4h": {
         "bars": 366,
-        "patterns": 3
+        "patterns": 1
       }
     },
     "nas100": {
@@ -380,7 +381,7 @@
       },
       "5m": {
         "bars": 1200,
-        "patterns": 2
+        "patterns": 0
       }
     },
     "silver": {
@@ -402,17 +403,17 @@
       },
       "4h": {
         "bars": 366,
-        "patterns": 3
+        "patterns": 0
       }
     },
     "sol": {
       "15m": {
         "bars": 5760,
-        "patterns": 46
+        "patterns": 5
       },
       "1D": {
         "bars": 366,
-        "patterns": 2
+        "patterns": 1
       },
       "1W": {
         "bars": 54,
@@ -420,29 +421,29 @@
       },
       "1h": {
         "bars": 8760,
-        "patterns": 73
+        "patterns": 9
       },
       "1m": {
         "bars": 4320,
-        "patterns": 33
+        "patterns": 5
       },
       "30m": {
         "bars": 2880,
-        "patterns": 26
+        "patterns": 5
       },
       "4h": {
         "bars": 2191,
-        "patterns": 15
+        "patterns": 2
       },
       "5m": {
         "bars": 8640,
-        "patterns": 80
+        "patterns": 10
       }
     },
     "tsla": {
       "15m": {
         "bars": 1200,
-        "patterns": 5
+        "patterns": 0
       },
       "1D": {
         "bars": 220,
@@ -454,7 +455,7 @@
       },
       "1h": {
         "bars": 1200,
-        "patterns": 2
+        "patterns": 0
       },
       "1m": {
         "bars": 1200,
@@ -502,7 +503,7 @@
       },
       "1D": {
         "bars": 220,
-        "patterns": 2
+        "patterns": 0
       },
       "1W": {
         "bars": 220,
@@ -514,7 +515,7 @@
       },
       "1m": {
         "bars": 1200,
-        "patterns": 0
+        "patterns": 2
       },
       "30m": {
         "bars": 1200,
@@ -522,7 +523,7 @@
       },
       "4h": {
         "bars": 1098,
-        "patterns": 1
+        "patterns": 0
       },
       "5m": {
         "bars": 1200,
@@ -532,11 +533,11 @@
     "xrp": {
       "15m": {
         "bars": 5760,
-        "patterns": 46
+        "patterns": 5
       },
       "1D": {
         "bars": 366,
-        "patterns": 2
+        "patterns": 1
       },
       "1W": {
         "bars": 54,
@@ -544,43 +545,39 @@
       },
       "1h": {
         "bars": 8760,
-        "patterns": 73
+        "patterns": 9
       },
       "1m": {
         "bars": 4320,
-        "patterns": 32
+        "patterns": 5
       },
       "30m": {
         "bars": 2880,
-        "patterns": 26
+        "patterns": 5
       },
       "4h": {
         "bars": 2191,
-        "patterns": 15
+        "patterns": 2
       },
       "5m": {
         "bars": 8640,
-        "patterns": 78
+        "patterns": 10
       }
     }
   },
   "patternTotals": {
-    "102%": 133,
-    "Cypher": 87,
-    "AB=CD": 223,
-    "Gartley": 137,
-    "Fibonacci": 110,
-    "Crab": 85,
-    "Deep Crab": 98,
-    "Pig 223": 101,
-    "Butterfly": 147,
-    "Deep Gartley": 154,
-    "Safety": 108,
-    "Black Swan": 48,
-    "White Swan": 51,
-    "Bat": 84,
-    "Alt Bat": 74,
-    "Shark": 42
+    "AB=CD": 121,
+    "Butterfly": 31,
+    "Deep Gartley": 25,
+    "Crab": 18,
+    "Black Swan": 18,
+    "Shark": 10,
+    "White Swan": 20,
+    "Gartley": 5,
+    "Deep Crab": 2,
+    "Alt Bat": 2,
+    "Safety": 2,
+    "Bat": 2
   },
-  "totalPatterns": 1682
+  "totalPatterns": 256
 }

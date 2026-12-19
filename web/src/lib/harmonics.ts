@@ -60,6 +60,8 @@ export interface HarmonicConfig {
   showPrz: boolean;
   /** Scan from the first swing instead of the recent window (archive/Khulio). */
   fullHistory?: boolean;
+  /** Multiplies every ideal ratio: 1 = real Fibonacci, 0.9 = placebo test. */
+  ratioScale?: number;
   patterns: Record<HarmonicName, boolean>;
 }
 
@@ -115,6 +117,7 @@ export function migrateHarmonicConfig(raw: any): HarmonicConfig {
       maxPatterns: Math.round(clamp(finiteNumber(source.maxPatterns, DEFAULT_HARMONIC.maxPatterns), 1, fullHistory ? 10000 : 50)),
       showPrz: boolValue(source.showPrz, DEFAULT_HARMONIC.showPrz),
       fullHistory,
+      ratioScale: clamp(finiteNumber(source.ratioScale, 1), 0.5, 1.5),
       patterns,
     };
   } catch {
@@ -361,6 +364,10 @@ export interface ManualHarmonicCandidate {
   score: number;
   next: 'C' | 'D' | null;
   nextRange: { low: number; high: number } | null;
+  /** Mid of the projected range: the level to print next to the name. */
+  level?: number | null;
+  /** XAD and BCD projections agree within the PRZ tolerance. */
+  converged?: boolean;
 }
 
 /**
@@ -408,27 +415,41 @@ export function projectManualHarmonic(
     const avg = errs.reduce((sum, v) => sum + v, 0) / errs.length;
     let next: 'C' | 'D' | null = null;
     let nextRange: { low: number; high: number } | null = null;
+    let level: number | null = null;
+    let converged = true;
     if (clean.length === 3) {
       const abc = spec.checks.find((chk) => chk.key === 'ABC' || chk.key === 'BC');
       if (abc) {
         next = 'C';
         const projected = abc.values.map((r) => b - (b - a) * r);
         nextRange = { low: Math.min(...projected), high: Math.max(...projected) };
+        level = (nextRange.low + nextRange.high) / 2;
       }
     } else {
       const bcd = spec.checks.find((chk) => chk.key === 'BCD' || chk.key === 'CD');
       const xad = spec.checks.find((chk) => chk.key === 'XAD' || chk.key === 'XD');
-      const projected: number[] = [];
-      if (bcd) for (const r of bcd.values) projected.push(c - (c - b) * r);
-      if (xad) for (const r of xad.values) projected.push(a - (a - x) * r);
+      const bcdLevels = bcd ? bcd.values.map((r) => c - (c - b) * r) : [];
+      const xadLevels = xad ? xad.values.map((r) => a - (a - x) * r) : [];
+      const projected = [...bcdLevels, ...xadLevels];
       if (projected.length) {
         next = 'D';
         nextRange = { low: Math.min(...projected), high: Math.max(...projected) };
+        level = (nextRange.low + nextRange.high) / 2;
+        if (bcdLevels.length && xadLevels.length) {
+          // A valid PRZ is where the projections converge; a wide split means
+          // the pattern is not completing here (owner: manipulation can widen
+          // it, so the flag is shown, not silently dropped).
+          const xd = xadLevels[0]; const cd = bcdLevels[0];
+          const mid = (xd + cd) / 2;
+          converged = mid > 0 ? Math.abs(xd - cd) / Math.abs(mid) <= 0.15 : false;
+          level = mid;
+        }
       }
     }
-    candidates.push({ name: spec.name, score: scoreOf(avg), next, nextRange });
+    candidates.push({ name: spec.name, score: scoreOf(avg), next, nextRange, level, converged });
   }
-  candidates.sort((p, q) => q.score - p.score);
+  // Converged PRZ candidates first, then by geometric fit.
+  candidates.sort((p, q) => (Number(q.converged) - Number(p.converged)) || (q.score - p.score));
   const ranges = candidates.map((q) => q.nextRange).filter((z): z is { low: number; high: number } => Boolean(z));
   const zone = ranges.length
     ? { low: Math.min(...ranges.map((z) => z.low)), high: Math.max(...ranges.map((z) => z.high)) }
@@ -458,6 +479,7 @@ export function detectHarmonics(
     if (alt.length < 5) return result;
 
     const windowStart = config.fullHistory ? 0 : Math.max(0, alt.length - 220);
+    const ratioScale = Number.isFinite(config.ratioScale) && (config.ratioScale as number) > 0 ? (config.ratioScale as number) : 1;
     const tolerance = (config.tolerancePct / 100) * 2;
     const priceTolerance = config.tolerancePct / 100;
     const lastBar = barList.length ? barList[barList.length - 1] : null;
@@ -487,7 +509,8 @@ export function detectHarmonics(
           const ratio = ratios[check.key];
           if (!Number.isFinite(ratio)) { errorSum += 1; continue; }
           let bestError = Infinity;
-          for (const expected of check.values) {
+          for (const rawExpected of check.values) {
+            const expected = rawExpected * ratioScale;
             if (!(expected > 0)) continue;
             bestError = Math.min(bestError, Math.abs(ratio - expected) / expected);
           }
@@ -505,7 +528,12 @@ export function detectHarmonics(
         if (bCheck) {
           const bRatio = ratios.XAB;
           let bErr = Infinity;
-          for (const expected of bCheck.values) if (expected > 0) bErr = Math.min(bErr, Math.abs(bRatio - expected) / expected);
+          // The placebo run must scale every ideal, including the B gate,
+          // otherwise the wrong-ratio set is rejected before it is measured.
+          for (const rawExpected of bCheck.values) {
+            const expected = rawExpected * ratioScale;
+            if (expected > 0) bErr = Math.min(bErr, Math.abs(bRatio - expected) / expected);
+          }
           if (!(bErr <= 0.05)) continue;
         }
         // A 3-of-4 pass can still hide one wildly wrong leg: reject when the

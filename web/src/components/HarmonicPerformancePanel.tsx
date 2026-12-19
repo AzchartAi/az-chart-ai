@@ -1,12 +1,19 @@
 'use client';
 
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { archiveStats } from '@/lib/harmonicArchive';
 
 interface Props {
   onClose: () => void;
   lang: 'ar' | 'en';
 }
+
+interface PlaceboStat {
+  found: number;
+  n: number; tp: number; sl: number; pending: number;
+  winRate: number; avgRR: number; chance: number; expectancyNet: number;
+}
+interface PlaceboResult { real: PlaceboStat; placebo: PlaceboStat; ratio: number }
 
 /**
  * Pattern performance from the device archive: every detected harmonic is
@@ -16,6 +23,18 @@ interface Props {
 export default function HarmonicPerformancePanel({ onClose, lang }: Props) {
   const ar = lang === 'ar';
   const stats = useMemo(() => archiveStats(), []);
+  // Placebo run: the chart owns the bars, so the request goes there and the
+  // answer comes back as an event.
+  const [placebo, setPlacebo] = useState<PlaceboResult | null>(null);
+  const [placeboBusy, setPlaceboBusy] = useState(false);
+  useEffect(() => {
+    const onResult = (event: Event) => {
+      setPlacebo((event as CustomEvent<PlaceboResult | null>).detail || null);
+      setPlaceboBusy(false);
+    };
+    window.addEventListener('az:harmonic-placebo-result', onResult as EventListener);
+    return () => window.removeEventListener('az:harmonic-placebo-result', onResult as EventListener);
+  }, []);
   const totals = stats.reduce(
     (acc, s) => ({
       total: acc.total + s.total, tp: acc.tp + s.tp, sl: acc.sl + s.sl, pending: acc.pending + s.pending,
@@ -90,6 +109,31 @@ export default function HarmonicPerformancePanel({ onClose, lang }: Props) {
           {ar ? 'لا نتائج بعد — شغّل الهارمونيك على الشارت ليُسجَّل كل نمط ظهر ويُحسب نتاجه لاحقًا.' : 'No results yet — enable harmonics on the chart so patterns are archived and resolved.'}
         </p>
       )}
+
+      <div className="mt-2 rounded-lg border border-line bg-ink/40 p-2" data-placebo-box="true">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-[9px] font-bold text-slate-300">{ar ? 'هل النسب هي المهمة؟' : 'Do the ratios matter?'}</span>
+          <button
+            type="button"
+            data-placebo-run="true"
+            disabled={placeboBusy}
+            onClick={() => { setPlaceboBusy(true); window.dispatchEvent(new CustomEvent('az:harmonic-placebo')); }}
+            className="min-h-7 rounded-lg border border-gold/50 px-2 text-[9px] font-bold text-gold disabled:opacity-50"
+          >
+            {placeboBusy ? (ar ? 'جارٍ الحساب…' : 'Running…') : (ar ? 'اختبار النسب العشوائية ×0.9' : 'Placebo ratios ×0.9')}
+          </button>
+        </div>
+        {placebo && (
+          <div className="mt-1 grid grid-cols-2 gap-1 text-[8px]" translate="no">
+            <div data-placebo-real="true" className="rounded border border-line px-1.5 py-1 text-slate-300">
+              {ar ? 'الحقيقي' : 'Real'} ({placebo.real.found}) · {placebo.real.n ? pct(placebo.real.winRate) : '—'} · {ar ? 'حظ' : 'chance'} {placebo.real.n ? pct(placebo.real.chance) : '—'} · {placebo.real.n ? r(placebo.real.expectancyNet) : '—'}
+            </div>
+            <div data-placebo-value="true" className="rounded border border-line px-1.5 py-1 text-slate-400">
+              ×{placebo.ratio} ({placebo.placebo.found}) · {placebo.placebo.n ? pct(placebo.placebo.winRate) : '—'} · {ar ? 'حظ' : 'chance'} {placebo.placebo.n ? pct(placebo.placebo.chance) : '—'} · {placebo.placebo.n ? r(placebo.placebo.expectancyNet) : '—'}
+            </div>
+          </div>
+        )}
+      </div>
 
       <p className="mt-2 text-[8px] leading-4 text-slate-500">
         {ar

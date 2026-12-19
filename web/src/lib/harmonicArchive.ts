@@ -1,5 +1,6 @@
 import type { Bar } from './gann';
 import type { HarmonicPattern } from './harmonics';
+import { loadArchiveRows, saveArchiveRows } from './archiveWorkerClient';
 
 /**
  * Permanent harmonic archive.
@@ -74,6 +75,33 @@ function writeRows(rows: ArchivedHarmonic[]): void {
     rowsCache = rows;
     rowsRaw = raw;
   } catch { /* storage full or unavailable */ }
+  // Durable copy in IndexedDB through the worker: the archive can outgrow
+  // localStorage without blocking the UI.
+  void saveArchiveRows(rows);
+}
+
+/**
+ * Load the durable archive from IndexedDB (via the worker) into the sync
+ * cache. IndexedDB wins when it holds at least as much as localStorage;
+ * otherwise the local rows are migrated into it.
+ */
+export async function hydrateArchiveFromIdb(): Promise<number> {
+  try {
+    const reply = await loadArchiveRows();
+    const idbRows = Array.isArray(reply?.rows) ? (reply.rows as ArchivedHarmonic[]).filter(isArchived) : [];
+    const localRows = readRows();
+    if (idbRows.length && idbRows.length >= localRows.length) {
+      const raw = JSON.stringify(idbRows);
+      try { window.localStorage.setItem(HARMONIC_ARCHIVE_KEY, raw); } catch { /* quota */ }
+      rowsCache = idbRows;
+      rowsRaw = raw;
+      return idbRows.length;
+    }
+    if (localRows.length) void saveArchiveRows(localRows);
+    return 0;
+  } catch {
+    return 0;
+  }
 }
 
 const POINT_KEYS = ['X', 'A', 'B', 'C', 'D'] as const;
