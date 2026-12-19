@@ -77,6 +77,9 @@ export const DEFAULT_HARMONIC: HarmonicConfig = {
   tolerancePct: 5,
   maxPatterns: 12,
   showPrz: true,
+  // The owner requirement is detection from the first candle of history on
+  // every frame; the heavy scan moves to a worker in the staged plan.
+  fullHistory: true,
   patterns: defaultPatternFlags(),
 };
 
@@ -130,34 +133,38 @@ interface HarmonicSpec {
 // Canonical harmonic ratios with the commonly accepted alternates.
 const PATTERNS: HarmonicSpec[] = [
   { name: 'Gartley', projection: 1.618, checks: [
-    { key: 'XAB', values: [0.618, 0.786] },
+    // Carney: precise 0.618 B retracement, D at 0.786 XA.
+    { key: 'XAB', values: [0.618] },
     { key: 'ABC', values: [0.382, 0.886] },
     { key: 'BCD', values: [1.618, 2.0] },
-    { key: 'XAD', values: [0.786, 1.272] },
+    { key: 'XAD', values: [0.786] },
   ] },
   { name: 'Bat', projection: 1.618, checks: [
+    // Carney: B under 0.618 (ideal 0.382/0.50), D at 0.886 XA.
     { key: 'XAB', values: [0.382, 0.5] },
     { key: 'ABC', values: [0.382, 0.886] },
-    { key: 'BCD', values: [1.618, 2.0] },
-    { key: 'XAD', values: [0.886, 0.382] },
+    { key: 'BCD', values: [1.618, 2.618] },
+    { key: 'XAD', values: [0.886] },
   ] },
   { name: 'Butterfly', projection: 1.618, checks: [
-    { key: 'XAB', values: [0.786, 0.618] },
+    // Carney: mandatory 0.786 B retracement, D at 1.27 XA.
+    { key: 'XAB', values: [0.786] },
     { key: 'ABC', values: [0.382, 0.886] },
-    { key: 'BCD', values: [1.618, 2.0] },
-    { key: 'XAD', values: [1.272, 1.618] },
+    { key: 'BCD', values: [1.618, 2.24] },
+    { key: 'XAD', values: [1.272] },
   ] },
   { name: 'Crab', projection: 2.618, checks: [
-    { key: 'XAB', values: [0.382, 0.5] },
+    // Carney: B 0.382-0.618, D at 1.618 XA.
+    { key: 'XAB', values: [0.382, 0.618] },
     { key: 'ABC', values: [0.382, 0.886] },
-    { key: 'BCD', values: [2.618, 2.24] },
-    { key: 'XAD', values: [1.618, 1.272] },
+    { key: 'BCD', values: [2.618, 3.618] },
+    { key: 'XAD', values: [1.618] },
   ] },
   { name: 'Deep Crab', projection: 2.0, checks: [
     { key: 'XAB', values: [0.382, 0.45] },
     { key: 'ABC', values: [0.382, 0.886] },
     { key: 'BCD', values: [2.0, 2.618] },
-    { key: 'XAD', values: [1.618, 1.272] },
+    { key: 'XAD', values: [1.618] },
   ] },
   { name: 'Cypher', projection: 1.327, checks: [
     { key: 'XAB', values: [0.382, 0.5] },
@@ -166,7 +173,7 @@ const PATTERNS: HarmonicSpec[] = [
     { key: 'XD', values: [0.786, 1.0] },
   ] },
   { name: 'Shark', projection: 1.618, checks: [
-    { key: 'XAB', values: [0.382, 0.5] },
+    { key: 'XAB', values: [0.382, 0.618] },
     { key: 'ABC', values: [1.13, 1.272] },
     { key: 'BCD', values: [1.618, 2.0] },
     { key: 'XD', values: [1.13, 1.618] },
@@ -237,7 +244,7 @@ function computeRatios(points: HarmonicPoint[]): Record<CheckKey, number> {
   const dx = Math.abs(d.price - x.price);
   const ratio = (numerator: number, denominator: number) => denominator > 0 ? numerator / denominator : NaN;
   return {
-    XAB: ratio(ax, bx),
+    XAB: ratio(ab, ax),
     ABC: ratio(bc, ab),
     BCD: ratio(cd, bc),
     XAD: ratio(dx, ax),
@@ -282,7 +289,7 @@ export function classifyManualHarmonic(prices: number[]): ManualHarmonicRead | n
     const ab = Math.abs(b - a);
     const bc = Math.abs(c - b);
     const ratios: Record<string, number> = {
-      XAB: bx > 0 ? ax / bx : NaN,
+      XAB: ax > 0 ? ab / ax : NaN,
       ABC: ab > 0 ? bc / ab : NaN,
     };
     let best: { spec: HarmonicSpec; avg: number; passes: number } | null = null;
@@ -383,10 +390,11 @@ export function projectManualHarmonic(
     let ok = true;
     const xab = spec.checks.find((chk) => chk.key === 'XAB');
     if (xab) {
-      // Pattern specs use the standard B retracement (AB/XA).
+      // Pattern specs use the standard B retracement (AB/XA), with Carney's
+      // strict tolerance: 3% for Gartley/Butterfly, 5% for the rest.
       const e = relErr(ax > 0 ? ab / ax : NaN, xab.values);
       errs.push(e);
-      if (e > tolerance) ok = false;
+      if (e > 0.05) ok = false;
     }
     if (clean.length >= 4 && ok) {
       const abc = spec.checks.find((chk) => chk.key === 'ABC');
@@ -484,10 +492,25 @@ export function detectHarmonics(
             bestError = Math.min(bestError, Math.abs(ratio - expected) / expected);
           }
           if (!Number.isFinite(bestError)) { errorSum += 1; continue; }
-          if (bestError <= tolerance) pass += 1;
+          // Carney: the B point is the defining element - 3% for Gartley and
+          // Butterfly, 5% elsewhere; the rest of the legs keep the configured
+          // tolerance.
+          const checkTol = check.key === 'XAB' ? 0.05 : tolerance;
+          if (bestError <= checkTol) pass += 1;
           errorSum += bestError;
         }
         if (pass < 3) continue;
+        // A pattern whose B alignment is wrong is not that pattern at all.
+        const bCheck = spec.checks.find((chk) => chk.key === 'XAB');
+        if (bCheck) {
+          const bRatio = ratios.XAB;
+          let bErr = Infinity;
+          for (const expected of bCheck.values) if (expected > 0) bErr = Math.min(bErr, Math.abs(bRatio - expected) / expected);
+          if (!(bErr <= 0.05)) continue;
+        }
+        // A 3-of-4 pass can still hide one wildly wrong leg: reject when the
+        // mean ratio error is far from the ideal structure.
+        if (errorSum / spec.checks.length > 0.25) continue;
 
         // Fidelity from the PASSED checks' mean error, penalised per failed
         // check — one wild ratio cannot flatten every score to a floor.

@@ -36,6 +36,8 @@ export interface ArchivedHarmonic {
   outcomeBars?: number;
   /** Timestamp of the bar that decided the outcome. */
   outcomeAt?: number;
+  /** Last bar time when the pattern was first stored (detection moment). */
+  detectedTs?: number;
 }
 
 export const HARMONIC_ARCHIVE_KEY = 'az-harmonic-archive-v1';
@@ -160,9 +162,13 @@ export function persistDeviceArchive(
     const rows = [...readRows()];
     const seen = new Set(rows.map((row) => row.key));
     let added = 0;
+    const lastBarTs = bars.length ? Number(bars[bars.length - 1].ts) || 0 : 0;
     for (const pattern of patterns) {
       const archived = toArchived(pattern, bars, symbol, frame, 'device');
       if (!archived || seen.has(archived.key)) continue;
+      // Outcomes start after the detection bar, never before: at D time we did
+      // not know the pattern yet (no look-ahead).
+      if (lastBarTs > 0) archived.detectedTs = lastBarTs;
       seen.add(archived.key);
       rows.push(archived);
       added += 1;
@@ -259,8 +265,9 @@ export function updateArchiveOutcomes(bars: Bar[], symbol: string, frame: string
     if (row.outcome === 'tp' || row.outcome === 'sl') continue;
     const dTs = Number(row.times?.D);
     if (!Number.isFinite(dTs) || dTs <= 0) continue;
+    const fromTs = Math.max(dTs, Number(row.detectedTs) || 0);
     let start = 0;
-    while (start < tsList.length && tsList[start] <= dTs) start += 1;
+    while (start < tsList.length && tsList[start] <= fromTs) start += 1;
     if (start >= bars.length) continue;
     const isBull = row.direction === 'bull';
     let outcome: 'tp' | 'sl' | 'pending' = 'pending';
@@ -296,6 +303,12 @@ export interface ArchiveStat {
   avgRR: number;
   /** Expected R per trade: winRate*avgRR - (1-winRate). */
   expectancy: number;
+  /** Break-even hit rate implied by the average target/stop distances. */
+  chance: number;
+  /** Round-trip cost (0.02% of price) expressed in R. */
+  avgCostR: number;
+  /** Expectancy after that cost: what a trader would actually keep. */
+  expectancyNet: number;
   avgBars: number;
 }
 
@@ -324,13 +337,30 @@ export function archiveStats(): ArchiveStat[] {
       .filter((v) => Number.isFinite(v) && v > 0);
     const avgRR = rrs.length ? rrs.reduce((a, b) => a + b, 0) / rrs.length : 0;
     const bars = list.map((r) => Number(r.outcomeBars)).filter((v) => Number.isFinite(v) && v > 0);
+    const dists = list.map((r) => {
+      const d = Number(r.prices?.D);
+      return { tp: Math.abs(Number(r.tp1) - d), sl: Math.abs(d - Number(r.sl)), price: d };
+    }).filter((v) => Number.isFinite(v.tp) && Number.isFinite(v.sl) && v.sl > 0);
+    const avgTp = dists.length ? dists.reduce((a, b) => a + b.tp, 0) / dists.length : 0;
+    const avgSl = dists.length ? dists.reduce((a, b) => a + b.sl, 0) / dists.length : 0;
+    // A driftless path reaches the target first with probability SL/(TP+SL):
+    // the benchmark any win rate must beat.
+    const chance = avgTp + avgSl > 0 ? avgSl / (avgTp + avgSl) : 0;
+    // Round-trip cost (spread + fees ≈ 0.02% of price) converted to R.
+    const avgCostR = avgSl > 0
+      ? dists.reduce((a, b) => a + (b.price * 0.0002) / b.sl, 0) / Math.max(1, dists.length)
+      : 0;
+    const expectancy = winRate * avgRR - (1 - winRate);
     out.push({
       name,
       total: list.length,
       tp, sl, pending,
       winRate,
       avgRR,
-      expectancy: winRate * avgRR - (1 - winRate),
+      expectancy,
+      chance,
+      avgCostR,
+      expectancyNet: winRate * Math.max(0, avgRR - avgCostR) - (1 - winRate) * (1 + avgCostR),
       avgBars: bars.length ? Math.round(bars.reduce((a, b) => a + b, 0) / bars.length) : 0,
     });
   }

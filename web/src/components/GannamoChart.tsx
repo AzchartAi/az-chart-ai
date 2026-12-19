@@ -1117,8 +1117,10 @@ export default function GannamoChart({
     return { patterns: mergeWithArchive(liveHarmonics.patterns, archived, analysisDisplayBars) };
   }, [liveHarmonics, seedArchive, symbol, frame, analysisDisplayBars, layers.harmonic, archiveTick, orderFlow.replay.enabled]);
   useEffect(() => {
+    canvasRef.current?.parentElement?.setAttribute('data-harmonic-live', String(liveHarmonics.patterns.length));
     if (!layers.harmonic || !liveHarmonics.patterns.length) return;
     const added = persistDeviceArchive(liveHarmonics.patterns, analysisDisplayBars, symbol, frame);
+    canvasRef.current?.parentElement?.setAttribute('data-archive-added', String(added));
     if (added > 0) setArchiveTick((n) => n + 1);
   }, [liveHarmonics, analysisDisplayBars, symbol, frame, layers.harmonic]);
   // Resolve archived patterns against later bars (throttled: displayBars ticks
