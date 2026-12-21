@@ -5,8 +5,8 @@ import type { ReactNode } from 'react';
 
 export type DrawingToolId =
   | 'trendline' | 'ray' | 'hline' | 'vline'
-  | 'fib-retrace' | 'fib-extension'
-  | 'gann-fan' | 'gann-sq9'
+  | 'fib-retrace' | 'fib-extension' | 'fib-channel' | 'fib-time'
+  | 'gann-fan' | 'gann-sq9' | 'gann-box'
   | 'harmonic' | 'elliott'
   | 'wave3' | 'wave5'
   | 'brush' | 'long' | 'short' | 'position';
@@ -149,6 +149,30 @@ const BrushIcon = () => (
   </Svg>
 );
 
+const FibChannelIcon = () => (
+  <Svg>
+    <line x1="3" y1="18" x2="21" y2="6" strokeWidth="1.4" />
+    <line x1="3" y1="21" x2="21" y2="9" strokeWidth="1.4" strokeDasharray="3 2" />
+    <line x1="3" y1="15" x2="21" y2="3" strokeWidth="1.4" strokeDasharray="3 2" />
+  </Svg>
+);
+const FibTimeIcon = () => (
+  <Svg>
+    <line x1="4" y1="3" x2="4" y2="21" strokeWidth="1.6" />
+    <line x1="10" y1="3" x2="10" y2="21" strokeWidth="1.3" strokeDasharray="3 2" />
+    <line x1="15" y1="3" x2="15" y2="21" strokeWidth="1.3" strokeDasharray="3 2" />
+    <line x1="21" y1="3" x2="21" y2="21" strokeWidth="1.3" strokeDasharray="3 2" />
+  </Svg>
+);
+const GannBoxIcon = () => (
+  <Svg>
+    <rect x="3" y="4" width="18" height="16" strokeWidth="1.4" />
+    <line x1="3" y1="12" x2="21" y2="12" strokeWidth="0.9" strokeDasharray="2 2" />
+    <line x1="12" y1="4" x2="12" y2="20" strokeWidth="0.9" strokeDasharray="2 2" />
+    <line x1="3" y1="4" x2="21" y2="20" strokeWidth="0.9" />
+  </Svg>
+);
+
 const PositionIcon = () => (
   <Svg>
     <rect x="5" y="4" width="11" height="7" fill="rgba(52,211,153,.18)" stroke="#34d399" strokeWidth="1.4" />
@@ -166,8 +190,11 @@ export const DRAWING_TOOLS: DrawingToolDef[] = [
   { id: 'hline', icon: <HlineIcon />, labelAr: 'خط أفقي (سعر)', labelEn: 'Horizontal (Price)' },
   { id: 'fib-retrace', icon: <FibRetraceIcon />, labelAr: 'تصحيح فيبوناتشي', labelEn: 'Fib Retracement' },
   { id: 'fib-extension', icon: <FibExtensionIcon />, labelAr: 'امتداد فيبوناتشي', labelEn: 'Fib Extension' },
+  { id: 'fib-channel', icon: <FibChannelIcon />, labelAr: 'قناة فيبوناتشي', labelEn: 'Fib Channel' },
+  { id: 'fib-time', icon: <FibTimeIcon />, labelAr: 'فيبوناتشي زمني', labelEn: 'Fib Time Zone' },
   { id: 'gann-fan', icon: <GannFanIcon />, labelAr: 'مروحة جان', labelEn: 'Gann Fan' },
   { id: 'gann-sq9', icon: <GannSq9Icon />, labelAr: 'مربع التسعة', labelEn: 'Square of 9' },
+  { id: 'gann-box', icon: <GannBoxIcon />, labelAr: 'صندوق جان', labelEn: 'Gann Box' },
   { id: 'harmonic', icon: <HarmonicIcon />, labelAr: 'هارمونك يدوي XABCD', labelEn: 'Manual Harmonic' },
   { id: 'wave5', icon: <ElliottIcon />, labelAr: 'موجة خماسية 1-2-3-4-5', labelEn: 'Impulse 1-2-3-4-5' },
   { id: 'wave3', icon: <ElliottIcon />, labelAr: 'موجة ثلاثية A-B-C', labelEn: 'Correction A-B-C' },
@@ -178,7 +205,8 @@ export const DRAWING_TOOLS: DrawingToolDef[] = [
 
 export const DRAWING_TOOL_COLORS: Partial<Record<DrawingToolId, string>> = {
   trendline: '#F5C042', ray: '#38BDF8', vline: '#E2E8F0', hline: '#E2E8F0',
-  'fib-retrace': '#A78BFA', 'fib-extension': '#C084FC',
+  'fib-retrace': '#A78BFA', 'fib-extension': '#C084FC', 'fib-channel': '#8B5CF6', 'fib-time': '#A78BFA',
+  'gann-box': '#FBBF24',
   'gann-fan': '#FBBF24', 'gann-sq9': '#60A5FA',
   harmonic: '#F472B6', elliott: '#2DD4BF', wave5: '#2DD4BF', wave3: '#22D3EE', brush: '#FB923C', position: '#FDE68A',
 };
@@ -189,10 +217,10 @@ export interface DrawingGroupDef { id: string; labelAr: string; labelEn: string;
  *  open inside it, so the column stays short. */
 export const DRAWING_GROUPS: DrawingGroupDef[] = [
   { id: 'lines', labelAr: 'الخطوط', labelEn: 'Lines', tools: ['trendline', 'ray', 'hline', 'vline'] },
-  { id: 'fib', labelAr: 'فيبوناتشي', labelEn: 'Fibonacci', tools: ['fib-retrace', 'fib-extension'] },
+  { id: 'fib', labelAr: 'فيبوناتشي', labelEn: 'Fibonacci', tools: ['fib-retrace', 'fib-extension', 'fib-channel', 'fib-time'] },
   { id: 'harmonic', labelAr: 'الهارمونيك', labelEn: 'Harmonic', tools: ['harmonic'] },
   { id: 'waves', labelAr: 'الموجات', labelEn: 'Waves', tools: ['wave5', 'wave3', 'elliott'] },
-  { id: 'gann', labelAr: 'جان', labelEn: 'Gann', tools: ['gann-fan', 'gann-sq9'] },
+  { id: 'gann', labelAr: 'جان', labelEn: 'Gann', tools: ['gann-fan', 'gann-sq9', 'gann-box'] },
   { id: 'free', labelAr: 'حر وصفقة', labelEn: 'Free & Trade', tools: ['brush', 'position'] },
 ];
 

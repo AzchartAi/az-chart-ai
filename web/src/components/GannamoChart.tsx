@@ -4579,6 +4579,68 @@ export default function GannamoChart({
             ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b2.x, b2.y); ctx.stroke();
             dot(a); dot(b2);
           }
+        } else if (d.tool === 'fib-channel' && pts.length >= 3) {
+          // Fib channel: base line a->b, width from c; parallel levels fan out.
+          const [a, b2, c] = pts;
+          const dx = b2.x - a.x; const dy = b2.y - a.y;
+          const len2 = dx * dx + dy * dy || 1;
+          const tOn = ((c.x - a.x) * dx + (c.y - a.y) * dy) / len2;
+          const offX = c.x - (a.x + dx * tOn);
+          const offY = c.y - (a.y + dy * tOn);
+          const levels = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1, 1.618, 2.618];
+          const xR = w - axisWidth - 2;
+          ctx.lineWidth = 1.1;
+          ctx.font = 'bold 9px Tahoma';
+          levels.forEach((lv, li) => {
+            const oy = offY * lv; const ox = offX * lv;
+            const y1 = a.y + oy; const y2 = b2.y + oy;
+            const slope = Math.abs(dx) > 0.001 ? (y2 - y1) / dx : 0;
+            const x0 = a.x + ox;
+            const yEnd = y1 + slope * (xR - x0);
+            ctx.strokeStyle = li === 0 || li === 1 ? baseColor : 'rgba(139,92,246,.8)';
+            ctx.setLineDash(li === 0 || li === 1 ? [] : [5, 4]);
+            ctx.beginPath(); ctx.moveTo(x0, y1); ctx.lineTo(xR, yEnd); ctx.stroke();
+            ctx.setLineDash([]);
+            ctx.fillStyle = '#c4b5fd';
+            ctx.fillText(String(lv), Math.max(x0, 4) + 2, yEnd - 3);
+          });
+          dot(a); dot(b2); dot(c);
+        } else if (d.tool === 'fib-time' && pts.length >= 2) {
+          // Fib time zones: vertical lines at Fibonacci multiples of a->b.
+          const [a, b2] = pts;
+          const span = b2.x - a.x;
+          const ratios = [0, 0.236, 0.382, 0.5, 0.618, 1, 1.618, 2.618, 4.236];
+          ctx.font = 'bold 9px Tahoma';
+          ratios.forEach((lv, li) => {
+            const x = a.x + span * lv;
+            if (x < 2 || x > w - axisWidth - 2) return;
+            ctx.strokeStyle = li === 0 || li === 1 ? baseColor : 'rgba(139,92,246,.7)';
+            ctx.setLineDash(li === 0 || li === 1 ? [] : [4, 4]);
+            ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h - timeAxisH); ctx.stroke();
+            ctx.setLineDash([]);
+            ctx.fillStyle = '#c4b5fd';
+            ctx.fillText(String(lv), x + 2, 10);
+          });
+          dot(a); dot(b2);
+        } else if (d.tool === 'gann-box' && pts.length >= 2) {
+          // Gann box: price x time rectangle with eighths, thirds and diagonals.
+          const [a, b2] = pts;
+          const x1 = Math.min(a.x, b2.x); const x2 = Math.max(a.x, b2.x);
+          const y1 = Math.min(a.y, b2.y); const y2 = Math.max(a.y, b2.y);
+          ctx.lineWidth = 1.4;
+          ctx.strokeRect(x1, y1, x2 - x1, y2 - y1);
+          ctx.lineWidth = 0.8;
+          ctx.setLineDash([3, 3]);
+          [1 / 8, 1 / 4, 1 / 3, 3 / 8, 1 / 2, 5 / 8, 2 / 3, 3 / 4, 7 / 8].forEach((r) => {
+            const y = y1 + (y2 - y1) * r;
+            const x = x1 + (x2 - x1) * r;
+            ctx.beginPath(); ctx.moveTo(x1, y); ctx.lineTo(x2, y); ctx.stroke();
+            ctx.beginPath(); ctx.moveTo(x, y1); ctx.lineTo(x, y2); ctx.stroke();
+          });
+          ctx.setLineDash([]);
+          ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+          ctx.beginPath(); ctx.moveTo(x1, y2); ctx.lineTo(x2, y1); ctx.stroke();
+          dot(a); dot(b2);
         } else if (d.tool === 'measure' && pts.length >= 2) {
           ctx.setLineDash([3, 3]); ctx.beginPath(); ctx.moveTo(pts[0].x, pts[0].y); ctx.lineTo(pts[1].x, pts[1].y); ctx.stroke(); ctx.setLineDash([]);
           const dp = d.points[1].price - d.points[0].price;
@@ -5131,7 +5193,7 @@ export default function GannamoChart({
     const style = drawingStyleRef.current;
     const isHarmonic = kind === 'harmonic';
     const isElliott = kind === 'elliott' || kind === 'wave3' || kind === 'wave5';
-    const twoClick = kind === 'trendline' || kind === 'ray' || kind === 'fib-retrace' || kind === 'fib-extension' || kind === 'long' || kind === 'short' || kind === 'position';
+    const twoClick = kind === 'trendline' || kind === 'ray' || kind === 'fib-retrace' || kind === 'fib-extension' || kind === 'fib-channel' || kind === 'fib-time' || kind === 'gann-box' || kind === 'long' || kind === 'short' || kind === 'position';
     if (!twoClick && !isHarmonic && !isElliott) {
       setUserDrawings((prev) => {
         const next = [...prev, { id: `u${Date.now()}-${prev.length}`, tool: kind, points: [point], color: style?.color, width: style?.width, dash: style?.dash === true }];
@@ -5142,7 +5204,7 @@ export default function GannamoChart({
       onDrawingPlaced?.();
       return true;
     }
-    const maxPoints = isHarmonic ? 5 : kind === 'wave5' ? 6 : kind === 'wave3' ? 3 : isElliott ? 9 : 2;
+    const maxPoints = isHarmonic ? 5 : kind === 'wave5' ? 6 : kind === 'wave3' ? 3 : kind === 'fib-channel' ? 3 : isElliott ? 9 : 2;
     const pend = pendingRef.current;
     const points = (!pend || pend.tool !== kind) ? [point] : [...pend.points, point];
     if (points.length < maxPoints) {
@@ -5156,6 +5218,8 @@ export default function GannamoChart({
         onStatus?.(`المس الموجة ${waveLabels[points.length]} 🌊${bad2 ? ' ⚠ الموجة 2 تجاوزت 100% من 1' : ''}`);
       } else if (kind === 'position') {
         onStatus?.('المس نقطة الوقف — لتحت = شراء ▲ · لفوق = بيع ▼');
+      } else if (kind === 'fib-channel') {
+        onStatus?.(points.length === 2 ? 'المس نقطة عرض القناة' : 'المس النقطة الثانية');
       } else {
         onStatus?.('المس النقطة الثانية');
       }
