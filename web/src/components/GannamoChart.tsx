@@ -4746,6 +4746,22 @@ export default function GannamoChart({
               .map((cand) => `${cand.name}${cand.converged === false ? '؟' : ''}${cand.level ? ` ${fmt(cand.level, unit)}` : ''}`)
               .join(' · ');
             ctx.fillText(`${proj.next} ≈ ${fmt(proj.zone.low, unit)}–${fmt(proj.zone.high, unit)}${names ? ` · ${names}` : ''}`, x1, Math.min(yHi, yLo) - 5);
+            // Strongest agreement levels inside the zone: the more models
+            // agree, the thicker the line.
+            root?.setAttribute('data-harmonic-clusters', JSON.stringify(proj.clusters.slice(0, 3)));
+            proj.clusters.slice(0, 3).forEach((cl) => {
+              const y = yOf2(cl.level);
+              if (y == null || y < 0 || y > h - timeAxisH) return;
+              ctx.save();
+              ctx.strokeStyle = '#F5C542';
+              ctx.lineWidth = Math.min(3, 1 + cl.count * 0.4);
+              ctx.setLineDash([2, 3]);
+              ctx.beginPath(); ctx.moveTo(x1, y); ctx.lineTo(x2, y); ctx.stroke();
+              ctx.setLineDash([]);
+              ctx.fillStyle = '#FDE68A'; ctx.font = 'bold 9px Tahoma';
+              ctx.fillText(`×${cl.count} ${cl.names.slice(0, 3).join(' · ')}`, x1 + 2, y - 3);
+              ctx.restore();
+            });
             ctx.restore();
           }
         }

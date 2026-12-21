@@ -376,10 +376,18 @@ export interface ManualHarmonicCandidate {
  * projects the next point's price band from the survivors. Approximate by
  * design: manipulation routinely pushes ratios off the textbook number.
  */
+export interface ManualHarmonicCluster {
+  /** Weighted centre of the agreeing projected levels. */
+  level: number;
+  /** How many models project into this cluster. */
+  count: number;
+  names: HarmonicName[];
+}
+
 export function projectManualHarmonic(
   prices: number[],
   tolerance = 0.1,
-): { next: 'C' | 'D' | null; zone: { low: number; high: number } | null; candidates: ManualHarmonicCandidate[] } | null {
+): { next: 'C' | 'D' | null; zone: { low: number; high: number } | null; candidates: ManualHarmonicCandidate[]; clusters: ManualHarmonicCluster[] } | null {
   const clean = (Array.isArray(prices) ? prices : []).filter((p) => Number.isFinite(p)).slice(0, 4);
   if (clean.length < 3) return null;
   const [x, a, b, c] = clean;
@@ -458,7 +466,27 @@ export function projectManualHarmonic(
   const zone = ranges.length
     ? { low: Math.min(...ranges.map((z) => z.low)), high: Math.max(...ranges.map((z) => z.high)) }
     : null;
-  return { next: candidates.find((q) => q.next)?.next ?? null, zone, candidates: candidates.slice(0, 24) };
+  // Agreeing models: levels closer than 5% of the XA leg are one cluster, so
+  // the projected box points at the level the most models agree on instead of
+  // a blind min/max (owner: project to the nearest points intelligently).
+  const clusterTol = Math.max(1e-9, ax * 0.05);
+  const ordered = candidates
+    .filter((q) => q.next && Number.isFinite(q.level))
+    .sort((p, q) => (p.level as number) - (q.level as number));
+  const clusters: ManualHarmonicCluster[] = [];
+  for (const cand of ordered) {
+    const level = cand.level as number;
+    const last = clusters[clusters.length - 1];
+    if (last && Math.abs(level - last.level) <= clusterTol) {
+      last.level = (last.level * last.count + level) / (last.count + 1);
+      last.count += 1;
+      last.names.push(cand.name);
+    } else {
+      clusters.push({ level, count: 1, names: [cand.name] });
+    }
+  }
+  clusters.sort((p, q) => q.count - p.count);
+  return { next: candidates.find((q) => q.next)?.next ?? null, zone, candidates: candidates.slice(0, 24), clusters: clusters.slice(0, 6) };
 }
 
 export function detectHarmonics(
