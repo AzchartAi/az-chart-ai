@@ -2720,7 +2720,14 @@ export default function Page() {
         t={t}
      />
       {harmonicPerfOpen && (
-        <HarmonicPerformancePanel onClose={() => setHarmonicPerfOpen(false)} lang={lang === 'en' ? 'en' : 'ar'} />
+        <HarmonicPerformancePanel
+          onClose={() => setHarmonicPerfOpen(false)}
+          lang={lang === 'en' ? 'en' : 'ar'}
+          schools={(schoolAudit.members?.length ? schoolAudit.members : (schoolPlan ? [schoolPlan] : [])).map((m) => ({
+            school: m.school, label: m.label, totalSetups: m.totalSetups, winRate: m.winRate,
+            avgRr: m.avgRr, expectancy: m.expectancy, profitFactor: m.profitFactor, medianMfeR: m.medianMfeR,
+          }))}
+        />
       )}
       {bubbleOpen && (
         <BubbleConditionsCard bars={deferredChartBars} price={livePrice} onClose={() => setBubbleOpen(false)} lang={lang === 'en' ? 'en' : 'ar'} />

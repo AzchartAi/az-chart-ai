@@ -3,9 +3,22 @@
 import { useEffect, useMemo, useState } from 'react';
 import { archiveStats } from '@/lib/harmonicArchive';
 
+export interface SchoolStatRow {
+  school: string;
+  label: string;
+  totalSetups: number;
+  winRate: number;
+  avgRr: number;
+  expectancy: number;
+  profitFactor: number;
+  medianMfeR: number;
+}
+
 interface Props {
   onClose: () => void;
   lang: 'ar' | 'en';
+  /** Measured stats of the schools on the chart (same engine as the pills). */
+  schools?: SchoolStatRow[];
 }
 
 interface PlaceboStat {
@@ -20,7 +33,7 @@ interface PlaceboResult { real: PlaceboStat; placebo: PlaceboStat; ratio: number
  * stored by timestamp, later bars resolve it (target / invalidation), and
  * this window shows the measured result. Numbers, not promises.
  */
-export default function HarmonicPerformancePanel({ onClose, lang }: Props) {
+export default function HarmonicPerformancePanel({ onClose, lang, schools = [] }: Props) {
   const ar = lang === 'ar';
   const stats = useMemo(() => archiveStats(), []);
   // Placebo run: the chart owns the bars, so the request goes there and the
@@ -108,6 +121,47 @@ export default function HarmonicPerformancePanel({ onClose, lang }: Props) {
         <p className="rounded-lg border border-line bg-ink/50 p-3 text-center text-[10px] text-slate-500">
           {ar ? 'لا نتائج بعد — شغّل الهارمونيك على الشارت ليُسجَّل كل نمط ظهر ويُحسب نتاجه لاحقًا.' : 'No results yet — enable harmonics on the chart so patterns are archived and resolved.'}
         </p>
+      )}
+
+      {schools.length > 0 && (
+        <div className="mt-2" data-school-stats="true">
+          <div className="mb-1 text-[9px] font-black text-gold">{ar ? 'المدارس (من محرك التحليل)' : 'Schools (analysis engine)'}</div>
+          <table className="w-full text-[9px]">
+            <thead className="text-slate-500">
+              <tr>
+                <th className="p-1 text-right font-bold">{ar ? 'المدرسة' : 'School'}</th>
+                <th className="p-1 font-bold">{ar ? 'عدد' : 'N'}</th>
+                <th className="p-1 font-bold">{ar ? 'نجاح' : 'Win'}</th>
+                <th className="p-1 font-bold">{ar ? 'حظ' : 'Chance'}</th>
+                <th className="p-1 font-bold">{ar ? 'توقع' : 'Exp'}</th>
+                <th className="p-1 font-bold">{ar ? 'صافي' : 'Net'}</th>
+                <th className="p-1 font-bold">PF</th>
+              </tr>
+            </thead>
+            <tbody>
+              {schools.map((s) => {
+                const chance = s.avgRr > 0 ? 1 / (1 + s.avgRr) : 0;
+                const net = s.expectancy - 0.02;
+                return (
+                  <tr key={s.school} data-school-stat-row={s.school} className="border-t border-line/40">
+                    <td className="p-1 font-bold text-slate-200">{s.label}</td>
+                    <td className="p-1 text-center text-slate-300" translate="no">{s.totalSetups}</td>
+                    <td className="p-1 text-center text-slate-200" translate="no">{pct(s.winRate / 100)}</td>
+                    <td className="p-1 text-center text-slate-400" translate="no">{pct(chance)}</td>
+                    <td className="p-1 text-center text-slate-300" translate="no">{r(s.expectancy)}</td>
+                    <td className={`p-1 text-center ${net >= 0 ? 'text-emerald-300' : 'text-rose-300'}`} translate="no">{r(net)}</td>
+                    <td className="p-1 text-center text-slate-300" translate="no">{s.profitFactor.toFixed(2)}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+          <p className="mt-1 text-[8px] leading-4 text-slate-500">
+            {ar
+              ? 'من نفس المحرك الذي يرسم أهداف المدارس على التاريخ المحمّل: النجاح = نسبة الصفقات التي بلغت هدفها الأول قبل الوقف. الحظ = نسبة متوقعة من مسافات الهدف والوقف وحدها. صافي = التوقع بعد 0.02R تكلفة.'
+              : 'Same engine as the school targets, measured on loaded history; chance from target/stop geometry; net after 0.02R cost.'}
+          </p>
+        </div>
       )}
 
       <div className="mt-2 rounded-lg border border-line bg-ink/40 p-2" data-placebo-box="true">
