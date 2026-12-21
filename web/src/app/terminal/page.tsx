@@ -11,6 +11,7 @@ import OrderFlowSettingsDrawer from '@/components/OrderFlowSettingsDrawer';
 import SchoolSelector from '@/components/SchoolSelector';
 import KhulioInfoDock from '@/components/KhulioInfoDock';
 import HarmonicPerformancePanel from '@/components/HarmonicPerformancePanel';
+import BubbleConditionsCard from '@/components/BubbleConditionsCard';
 import WheelPicker from '@/components/WheelPicker';
 import TradePlanPanel from '@/components/TradePlanPanel';
 import DemoManagePanel from '@/components/DemoManagePanel';
@@ -81,6 +82,18 @@ const SIMPLE_LAYERS: StrategyLayers = {
 
 /** The seven independently toggleable schools (Omni is the master/fusion switch). */
 const ALL_SCHOOL_IDS: SchoolId[] = ['gann', 'smc', 'elliott', 'harmonics', 'priceAction', 'quant', 'volume'];
+
+/** One honest line per school from the external research review (short by design). */
+const EVIDENCE_NOTE: Record<SchoolId, string> = {
+  gann: 'الدليل: غير مثبتة — اختبارات كبيرة (Gann fans · مربع ٩ · الفلك) لا تجد ميزة فوق الحظ. إطار توقيت بصري فقط.',
+  smc: 'الدليل: عناصر مفهومة لكن لا ميزة صافية بعد التكاليف. كسر السيولة قد يميل للاستمرار لا الانعكاس.',
+  elliott: 'الدليل: القواعد الثلاث معيارية؛ ربحية النموذج غير مثبتة إحصائيًا.',
+  harmonics: 'الدليل: مقاسة عندنا وعالميًا — 896 ألف نمط لم تتجاوز الحظ. الشكل وحده لا يحمل معلومة.',
+  priceAction: 'الدليل: مختلط — النتائج تعتمد على استراتيجية الخروج والتكاليف أكثر من الشمعة نفسها.',
+  quant: 'الدليل: بعض المؤشرات مدعومة بحثيًا (تدفق الأوامر قصير المدى) وبعضها لا.',
+  volume: 'الدليل: تدفق الأوامر يتنبأ بالاتجاه قصير المدى جدًا؛ البروفايل والسيولة وصفية أكثر.',
+  omni: 'الدليل: الدمج لا يحسّن النسب الحسابية بحد ذاته — القيمة في تنظيم الاحتمالات وإدارة المخاطرة.',
+};
 
 const SMC_LAYERS: (keyof StrategyLayers)[] = ['structure', 'orderBlocks', 'fvg', 'equal', 'strength'];
 
@@ -262,6 +275,7 @@ export default function Page() {
   const [khulioMode, setKhulioMode] = useState(false);
   const [khulioFocus, setKhulioFocus] = useState<string | null>(null);
   const [harmonicPerfOpen, setHarmonicPerfOpen] = useState(false);
+  const [bubbleOpen, setBubbleOpen] = useState(false);
   useEffect(() => {
     try {
       const params = new URLSearchParams(window.location.search);
@@ -1116,6 +1130,7 @@ export default function Page() {
       row('equal', t('pill.equal'), '═', layers.equal, () => toggleControl('equal'), () => { setAtomSchool(null); openPaSettings('equal'); }),
     ];
     if (school === 'quant') return [
+      row('bubble', lang === 'en' ? 'Bubble conditions' : 'شروط الفقاعة', '🫧', false, () => { setAtomSchool(null); setBubbleOpen(true); }, undefined, () => { setAtomSchool(null); setBubbleOpen(true); }, lang === 'en' ? 'Open' : 'فتح', true),
       row('ai', t('tool.ai'), '🧠', aiOpen, () => { setAtomSchool(null); openAi(); }, gear('ai'), () => { setAtomSchool(null); openAi(); }, lang === 'en' ? 'Open' : 'فتح', true),
       row('autoscan', lang === 'en' ? 'Auto-Scan' : 'الماسح الذكي', '🔍', Boolean(autoScan), () => runAutoScanPro(), undefined, () => runAutoScanPro(), lang === 'en' ? 'Scan now' : 'مسح الآن', true),
     ];
@@ -2707,11 +2722,15 @@ export default function Page() {
       {harmonicPerfOpen && (
         <HarmonicPerformancePanel onClose={() => setHarmonicPerfOpen(false)} lang={lang === 'en' ? 'en' : 'ar'} />
       )}
+      {bubbleOpen && (
+        <BubbleConditionsCard bars={deferredChartBars} price={livePrice} onClose={() => setBubbleOpen(false)} lang={lang === 'en' ? 'en' : 'ar'} />
+      )}
       {atomSchool && (
         <SchoolAtomPanel
           anchor={atomAnchor}
           title={atomTitle(atomSchool)}
           rows={atomRowsFor(atomSchool)}
+          evidence={atomSchool ? EVIDENCE_NOTE[atomSchool] : undefined}
           onClose={() => setAtomSchool(null)}
           closeLabel={lang === 'en' ? 'Close' : 'إغلاق'}
        />

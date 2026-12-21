@@ -26,6 +26,8 @@ export interface AtomAnchor {
 
 interface Props {
   title: string;
+  /** One-line evidence status from the research review. */
+  evidence?: string;
   rows: AtomRow[];
   onClose: () => void;
   closeLabel: string;
@@ -38,7 +40,7 @@ interface Props {
  * each strategy row with its own enable switch (+ optional Draw action) and
  * its own settings gear opening that tool's separate window.
  */
-export default function SchoolAtomPanel({ title, rows, onClose, closeLabel, anchor }: Props) {
+export default function SchoolAtomPanel({ title, rows, onClose, closeLabel, anchor, evidence }: Props) {
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
   const vw = typeof window !== 'undefined' ? window.innerWidth : 390;
@@ -72,6 +74,9 @@ export default function SchoolAtomPanel({ title, rows, onClose, closeLabel, anch
           ✕
         </button>
       </div>
+      {evidence && (
+        <p data-atom-evidence="true" className="mb-2 rounded-lg border border-line bg-ink/50 px-2 py-1 text-[8px] leading-4 text-slate-400">{evidence}</p>
+      )}
       <div className="space-y-1.5">
         {rows.map((row) => (
           <div key={row.key} className="flex items-center gap-2" data-atom-row={row.key}>
