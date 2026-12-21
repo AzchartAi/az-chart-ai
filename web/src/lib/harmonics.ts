@@ -404,9 +404,13 @@ export function projectManualHarmonic(
       if (e > 0.05) ok = false;
     }
     if (clean.length >= 4 && ok) {
-      const abc = spec.checks.find((chk) => chk.key === 'ABC');
-      if (abc) {
-        const e = relErr(ab > 0 ? bc / ab : NaN, abc.values);
+      // The C leg is checked by whichever ratio the model defines: ABC for
+      // most, BC for Cypher/Fibonacci-style models. Without this a C far
+      // outside the range still kept those models listed (owner screenshot:
+      // C 2.229 with Cypher/Fibonacci still shown).
+      const cCheck = spec.checks.find((chk) => chk.key === 'ABC' || chk.key === 'BC');
+      if (cCheck) {
+        const e = relErr(ab > 0 ? bc / ab : NaN, cCheck.values);
         errs.push(e);
         if (e > tolerance) ok = false;
       }
