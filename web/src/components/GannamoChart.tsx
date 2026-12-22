@@ -17,6 +17,7 @@ import { SQ9_ANGLES, solarDegreeMarks } from '@/utils/gannGeometry';
 import { mergeLiveBar, useBinanceLive } from '@/lib/useBinanceLive';
 import { detectElliottWaves, ELLIOTT_STRUCTURE_COLORS } from '@/lib/elliott';
 import { buildLevelLadder, nearestAnchors, type LadderLevel } from '@/lib/levels';
+import { SCHOOLS, isolationLayers } from '@/lib/schools';
 import { classifyManualHarmonic, detectFormingHarmonics, detectHarmonics, projectManualHarmonic, type FormingHarmonicPattern } from '@/lib/harmonics';
 import { hydrateArchiveFromIdb, loadDeviceArchive, mergeWithArchive, persistDeviceArchive, updateArchiveOutcomes, type ArchivedHarmonic } from '@/lib/harmonicArchive';
 import { detectLiquidity } from '@/lib/liquidity';
@@ -382,7 +383,7 @@ export default function GannamoChart({
   const autoAnchorMountedRef = useRef(false);
   const autoAnchorRef = useRef({ kind: autoAnchorKind, onAddSq9Pivot, onAddFanPivot });
   const focusFitKeyRef = useRef('');
-  const clickInspectorRef = useRef<((x: number, y: number, longPress?: boolean) => void) | null>(null);
+  const clickInspectorRef = useRef<((x: number, y: number, longPress?: boolean, hover?: boolean) => void) | null>(null);
   const drawingClickRef = useRef<((param: any) => boolean) | null>(null);
   const drawingsHydratingRef = useRef(false);
   const pickersRef = useRef({ gannPicker, pivotPicker, manual: gannCfg.pivotMode === 'manual' });
@@ -445,6 +446,10 @@ export default function GannamoChart({
   const longPressTimerRef = useRef<number | null>(null);
   const suppressInspectorClickUntilRef = useRef(0);
   const pressStartRef = useRef<{ x: number; y: number } | null>(null);
+  // Crosshair hover card: shown only when the intersection rests on data.
+  const hoverTimerRef = useRef<number | null>(null);
+  const hoverCardRef = useRef(false);
+  const hoverPointRef = useRef<{ x: number; y: number } | null>(null);
   const moveDragRef = useRef<{ id: string; index: number } | null>(null);
   // Anchor drag preview: the moved point is drawn from this ref on the canvas,
   // without a React state update per pointer move (owner: the chart shook).
@@ -1420,7 +1425,7 @@ export default function GannamoChart({
     if (distText) lines.push((ar ? 'بالنسبة للسعر الحالي: ' : 'Versus live price: ') + distText);
     return lines;
   };
-  const inspectAt = useCallback((x: number, y: number, longPress = false) => {
+  const inspectAt = useCallback((x: number, y: number, longPress = false, hover = false) => {
     const candle = candleRef.current;
     if (!candle) return;
     const mode = longPress ? 'long' : 'quick';
@@ -1428,7 +1433,8 @@ export default function GannamoChart({
     // tied to the crosshair intersection point the user controls by touch.
     const curAnchor = inspectorRef.current?.anchor as { x: number; y: number } | undefined;
     if (curAnchor && Math.abs(x - curAnchor.x) <= 46 && Math.abs(y - curAnchor.y) <= 20) {
-      setInspector(null);
+      // Hover keeps the card it already shows; a tap toggles it closed.
+      if (!hover) setInspector(null);
       return;
     }
     // Hit-tests (badges / price lines / levels) run at the exact crosshair
@@ -1457,7 +1463,7 @@ export default function GannamoChart({
       // Anchor on the pill itself (drawnY): pills are slot-quantized and can
       // sit far from the true price row, so the gold line must follow the pill.
       setInspector({ mode, badge: info, distance: badgeDistancePct, anchor: { x, y: badgeHit.y } });
-      try {
+      if (!hover) try {
         window.dispatchEvent(new CustomEvent('az:info', {
           detail: {
             title: info.source || badgeHit.text,
@@ -1820,6 +1826,33 @@ export default function GannamoChart({
         const pt = param?.point;
         const hasPt = pt && Number.isFinite(pt.x) && Number.isFinite(pt.y);
         crosshairRef.current = hasPt ? { x: pt.x, y: pt.y } : null;
+        // The data card follows the crosshair and only appears where the
+        // intersection rests on something with data; a moving pan never
+        // opens it (140ms settle), and empty space closes it.
+        if (hasPt) {
+          const hx = pt.x; const hy = pt.y;
+          const pending = hoverPointRef.current;
+          // The library can emit the same position repeatedly: only a real
+          // move restarts the settle timer, otherwise it would never fire.
+          const moved = !pending || Math.hypot(hx - pending.x, hy - pending.y) > 3;
+          hoverPointRef.current = { x: hx, y: hy };
+          if (moved) {
+            if (hoverTimerRef.current) window.clearTimeout(hoverTimerRef.current);
+            hoverTimerRef.current = window.setTimeout(() => {
+              hoverTimerRef.current = null;
+              if (drawingToolRef.current || selectedDrawingRef.current) return;
+              clickInspectorRef.current?.(hx, hy, false, true);
+              hoverCardRef.current = Boolean(inspectorRef.current);
+            }, 140);
+          }
+        } else {
+          hoverPointRef.current = null;
+          if (hoverTimerRef.current) window.clearTimeout(hoverTimerRef.current);
+          hoverTimerRef.current = window.setTimeout(() => {
+            hoverTimerRef.current = null;
+            if (hoverCardRef.current) { setInspector(null); hoverCardRef.current = false; }
+          }, 80);
+        }
         // Redraw only when it matters: a pending drawing follows the finger,
         // and the future half of the axis gets our own time label (the library
         // stops labelling past the last candle).
@@ -1848,11 +1881,6 @@ export default function GannamoChart({
         // Swallow the synthetic click that follows a long-press release so the
         // quick-tap card never overwrites the long-press gold-line inspector.
         if (Date.now() <= suppressInspectorClickUntilRef.current) return;
-        if (!disposed && !pickersRef.current.gannPicker && !pickersRef.current.pivotPicker && !pickersRef.current.manual) {
-          const pt = param?.point;
-          // QUICK TAP ONLY: short contextual card, never the gold line.
-          if (pt && Number.isFinite(pt.x) && Number.isFinite(pt.y)) clickInspectorRef.current?.(pt.x, pt.y, false);
-        }
       });
       observer = new ResizeObserver(() => {
         const now = performance.now();
@@ -5409,6 +5437,8 @@ export default function GannamoChart({
   };
   const finishChartPointer = (e: React.PointerEvent<HTMLDivElement>, commit: boolean) => {
     if (longPressTimerRef.current) { window.clearTimeout(longPressTimerRef.current); longPressTimerRef.current = null; }
+    if (hoverTimerRef.current) { window.clearTimeout(hoverTimerRef.current); hoverTimerRef.current = null; }
+    if (hoverCardRef.current) { hoverCardRef.current = false; setInspector(null); }
     const drag = dragStateRef.current;
     dragStateRef.current = null;
     pressStartRef.current = null;
@@ -5941,18 +5971,15 @@ export default function GannamoChart({
               : (ar ? 'بطاقة سريعة' : 'Quick card');
         const fullDetail = info ? String(info.fullDetail || info.detail || '') : '';
         const quickDetail = info && !plan && !why.length ? String(info.detail || '').slice(0, 200) : '';
-        // Place the card on the opposite half of the chart from the tapped
-        // point, so it never covers that point: repeat tap toggles it closed.
-        const anchorY = Number(inspector?.anchor?.y ?? 0);
-        const boxH = boxRef.current?.clientHeight || 0;
-        const cardAtTop = boxH > 0 && anchorY > boxH * 0.5;
+        // Always docked at the bottom of the chart, just above the main
+        // square (owner): no more flipping to the top.
         return (
         <div
           dir={ar ? 'rtl' : 'ltr'}
           data-inspector="true"
           data-inspector-mode={isLong ? 'long' : 'quick'}
           data-inspector-kind={info ? (plan ? 'targets' : (zoneKind || 'candle')) : 'line'}
-          className={`chart-setup-card absolute inset-x-2 z-30 max-h-[44%] overflow-y-auto rounded-xl border border-gold/50 bg-[rgba(11,15,26,.9)] p-3 text-[10px] shadow-2xl backdrop-blur-md ${cardAtTop ? 'top-2' : 'bottom-2'}`}
+          className={`chart-setup-card absolute inset-x-2 z-30 max-h-[44%] overflow-y-auto rounded-xl border border-gold/50 bg-[rgba(11,15,26,.9)] p-3 text-[10px] shadow-2xl backdrop-blur-md bottom-2`}
         >
           <div className="mb-1.5 flex items-center justify-between gap-2">
             <span className="font-bold text-gold">{title}</span>
@@ -5964,6 +5991,32 @@ export default function GannamoChart({
             >
               ✕
             </button>
+          </div>
+          {/* Every active school, with the one owning this data highlighted. */}
+          <div className="mb-1.5 flex flex-wrap gap-1" data-inspector-schools="true">
+            {SCHOOLS.filter((sc) => sc.id !== 'omni').map((sc) => {
+              const on = (Object.keys(isolationLayers(sc.id)) as Array<keyof typeof layers>).some((k) => layers[k]);
+              if (!on) return null;
+              const source = String(info?.source || '').toLowerCase();
+              const owner = !source ? null
+                : /sq9|gann|astro|planet|degree|fan/.test(source) ? 'gann'
+                  : /fvg|order block|bos|choch|liquidity|bsl|ssl|support|resistance|demand|supply/.test(source) ? 'smc'
+                    : /elliott|wave/.test(source) ? 'elliott'
+                      : /harmonic|gartley|bat|butterfly|crab|cypher|shark/.test(source) ? 'harmonics'
+                        : null;
+              return (
+                <span
+                  key={sc.id}
+                  data-inspector-school={sc.id}
+                  data-inspector-school-owner={owner === sc.id ? 'true' : 'false'}
+                  className={`flex items-center gap-0.5 rounded border px-1 text-[8px] font-bold ${owner === sc.id ? 'bg-gold/20' : ''}`}
+                  style={{ borderColor: sc.color, color: sc.color }}
+                >
+                  <span aria-hidden="true">{sc.icon}</span>
+                  <span translate="no">{sc.short}</span>
+                </span>
+              );
+            })}
           </div>
           {info ? (
             <>
