@@ -19,6 +19,7 @@ import { detectElliottWaves, ELLIOTT_STRUCTURE_COLORS } from '@/lib/elliott';
 import { buildLevelLadder, nearestAnchors, type LadderLevel } from '@/lib/levels';
 import { SCHOOLS, isolationLayers } from '@/lib/schools';
 import { classifyManualHarmonic, detectFormingHarmonics, detectHarmonics, projectManualHarmonic, type FormingHarmonicPattern } from '@/lib/harmonics';
+import { runPlaceboScan } from '@/lib/analysisWorkerClient';
 import { hydrateArchiveFromIdb, loadDeviceArchive, mergeWithArchive, persistDeviceArchive, updateArchiveOutcomes, type ArchivedHarmonic } from '@/lib/harmonicArchive';
 import { detectLiquidity } from '@/lib/liquidity';
 import { buildFusionSetups, mergeAiSetups, scoreConfluence, type AiSetup } from '@/lib/aiConfluence';
@@ -1136,53 +1137,16 @@ export default function GannamoChart({
     canvasRef.current?.parentElement?.setAttribute('data-archive-added', String(added));
     if (added > 0) setArchiveTick((n) => n + 1);
   }, [liveHarmonics, analysisDisplayBars, symbol, frame, layers.harmonic]);
-  // Placebo experiment: the same detector on the same swings with every ideal
-  // ratio multiplied (default x0.9). If the wrong numbers score the same, the
-  // Fibonacci geometry carries no information. Requested from the performance
-  // window, results go back as an event.
+  // Placebo experiment (Stage 0): the heavy full-history scans run in the
+  // analysis worker with transferable typed arrays; the UI thread only relays
+  // the summary event the performance window listens to.
   useEffect(() => {
     const onRequest = () => {
-      const barList = analysisDisplayBars;
-      if (!barList.length) return;
+      if (!analysisDisplayBars.length) return;
       const cfg = { ...advanced.harmonic, enabled: true, fullHistory: true, maxPatterns: 2000 };
-      const measure = (ratioScale: number) => {
-        const res = detectHarmonics(barList, smc.swings, { ...cfg, ratioScale });
-        let n = 0; let tp = 0; let sl = 0; let pending = 0;
-        let rrSum = 0; let chanceSum = 0; let costSum = 0;
-        for (const pat of res.patterns) {
-          const dIdx = pat.points.D?.index;
-          const dPrice = pat.points.D?.price;
-          if (!Number.isFinite(dIdx) || !Number.isFinite(dPrice)) continue;
-          const risk = Math.abs(dPrice - pat.sl);
-          const reward = Math.abs(pat.tp1 - dPrice);
-          if (!(risk > 0) || !(reward > 0)) continue;
-          n += 1;
-          rrSum += reward / risk;
-          chanceSum += risk / (risk + reward);
-          costSum += (dPrice * 0.0002) / risk;
-          const bull = pat.direction === 'bull';
-          let out: 'tp' | 'sl' | 'pending' = 'pending';
-          for (let j = Math.floor(dIdx) + 1; j < barList.length; j += 1) {
-            const b = barList[j];
-            const hitSl = bull ? b.l <= pat.sl : b.h >= pat.sl;
-            const hitTp = bull ? b.h >= pat.tp1 : b.l <= pat.tp1;
-            if (hitSl) { out = 'sl'; break; }
-            if (hitTp) { out = 'tp'; break; }
-          }
-          if (out === 'tp') tp += 1; else if (out === 'sl') sl += 1; else pending += 1;
-        }
-        const decided = tp + sl;
-        const winRate = decided ? tp / decided : 0;
-        const avgRR = n ? rrSum / n : 0;
-        const chance = n ? chanceSum / n : 0;
-        const costR = n ? costSum / n : 0;
-        return { found: res.patterns.length, n, tp, sl, pending, winRate, avgRR, chance, expectancyNet: winRate * Math.max(0, avgRR - costR) - (1 - winRate) * (1 + costR) };
-      };
-      try {
-        window.dispatchEvent(new CustomEvent('az:harmonic-placebo-result', { detail: { real: measure(1), placebo: measure(0.9), ratio: 0.9 } }));
-      } catch {
-        window.dispatchEvent(new CustomEvent('az:harmonic-placebo-result', { detail: null }));
-      }
+      runPlaceboScan(analysisDisplayBars, smc.swings, cfg)
+        .then((detail) => window.dispatchEvent(new CustomEvent('az:harmonic-placebo-result', { detail })))
+        .catch(() => window.dispatchEvent(new CustomEvent('az:harmonic-placebo-result', { detail: null })));
     };
     window.addEventListener('az:harmonic-placebo', onRequest);
     return () => window.removeEventListener('az:harmonic-placebo', onRequest);
