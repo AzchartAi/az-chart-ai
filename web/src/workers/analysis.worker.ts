@@ -7,15 +7,15 @@ import { detectHarmonics, type HarmonicConfig } from '@/lib/harmonics';
 import type { Bar } from '@/lib/gann';
 import type { Swing } from '@/lib/smc';
 
-interface PlaceboMsg {
+interface ScanMsg {
   id: number;
-  type: 'placebo';
+  type: 'placebo' | 'harmonic-scan';
   ts: Float64Array; o: Float64Array; h: Float64Array; l: Float64Array; c: Float64Array; v: Float64Array;
   swings: Swing[];
   cfg: HarmonicConfig;
 }
 
-function rebuildBars(msg: Pick<PlaceboMsg, 'ts' | 'o' | 'h' | 'l' | 'c' | 'v'>): Bar[] {
+function rebuildBars(msg: Pick<ScanMsg, 'ts' | 'o' | 'h' | 'l' | 'c' | 'v'>): Bar[] {
   const bars: Bar[] = [];
   for (let i = 0; i < msg.ts.length; i += 1) {
     bars.push({
@@ -62,14 +62,21 @@ function measure(bars: Bar[], swings: Swing[], cfg: HarmonicConfig, ratioScale: 
 
 const ctx = self as unknown as { onmessage: ((event: MessageEvent) => void) | null; postMessage: (msg: unknown) => void };
 ctx.onmessage = (event: MessageEvent) => {
-  const msg = event.data as PlaceboMsg;
-  if (!msg || msg.type !== 'placebo') return;
+  const msg = event.data as ScanMsg;
+  if (!msg) return;
   try {
     const bars = rebuildBars(msg);
-    const real = measure(bars, msg.swings, msg.cfg, 1);
-    const placebo = measure(bars, msg.swings, msg.cfg, 0.9);
-    ctx.postMessage({ id: msg.id, type: 'placebo-result', real, placebo, ratio: 0.9 });
+    if (msg.type === 'placebo') {
+      const real = measure(bars, msg.swings, msg.cfg, 1);
+      const placebo = measure(bars, msg.swings, msg.cfg, 0.9);
+      ctx.postMessage({ id: msg.id, type: 'placebo-result', real, placebo, ratio: 0.9 });
+    } else if (msg.type === 'harmonic-scan') {
+      // Live harmonic detection is also moved off the UI thread: the main
+      // thread only keeps the latest result.
+      const res = detectHarmonics(bars, msg.swings, msg.cfg);
+      ctx.postMessage({ id: msg.id, type: 'harmonic-result', patterns: res.patterns });
+    }
   } catch {
-    ctx.postMessage({ id: msg.id, type: 'placebo-result', real: null });
+    ctx.postMessage({ id: msg.id, type: msg.type === 'placebo' ? 'placebo-result' : 'harmonic-result', real: null, patterns: null });
   }
 };

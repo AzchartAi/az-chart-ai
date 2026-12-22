@@ -2,7 +2,7 @@
 
 import type { Bar } from '@/lib/gann';
 import type { Swing } from '@/lib/smc';
-import type { HarmonicConfig } from '@/lib/harmonics';
+import type { HarmonicConfig, HarmonicPattern } from '@/lib/harmonics';
 
 /** Result shape shared with the analysis worker and the performance window. */
 export interface PlaceboStat {
@@ -13,7 +13,7 @@ export interface PlaceboResult { real: PlaceboStat; placebo: PlaceboStat; ratio:
 
 let worker: Worker | null = null;
 let seq = 0;
-const pending = new Map<number, (value: PlaceboResult | null) => void>();
+const pending = new Map<number, (value: unknown) => void>();
 
 function getWorker(): Worker | null {
   if (typeof window === 'undefined') return null;
@@ -25,7 +25,11 @@ function getWorker(): Worker | null {
         const resolve = pending.get(data.id);
         if (!resolve) return;
         pending.delete(data.id);
-        resolve(data.real ? { real: data.real, placebo: data.placebo, ratio: data.ratio } : null);
+        if (data.type === 'harmonic-result') {
+          resolve(Array.isArray(data.patterns) ? data.patterns : null);
+        } else {
+          resolve(data.real ? { real: data.real, placebo: data.placebo, ratio: data.ratio } : null);
+        }
       };
       worker.onerror = () => { worker = null; };
     } catch {
@@ -35,29 +39,43 @@ function getWorker(): Worker | null {
   return worker;
 }
 
-/**
- * Run the placebo experiment in the background worker: bars travel as
- * transferable typed arrays, the heavy full-history scans never touch the UI
- * thread, and only the small summary comes back.
- */
-export function runPlaceboScan(bars: Bar[], swings: Swing[], cfg: HarmonicConfig): Promise<PlaceboResult | null> {
-  const w = getWorker();
-  if (!w || !bars.length) return Promise.resolve(null);
+/** Pack bars into transferable columns so nothing is copied between threads. */
+function postScan(w: Worker, id: number, type: 'placebo' | 'harmonic-scan', bars: Bar[], swings: Swing[], cfg: HarmonicConfig): void {
   const n = bars.length;
   const ts = new Float64Array(n); const o = new Float64Array(n); const h = new Float64Array(n);
   const l = new Float64Array(n); const c = new Float64Array(n); const v = new Float64Array(n);
   bars.forEach((b, i) => { ts[i] = b.ts; o[i] = b.o; h[i] = b.h; l[i] = b.l; c[i] = b.c; v[i] = b.v; });
+  w.postMessage({ id, type, ts, o, h, l, c, v, swings, cfg },
+    [ts.buffer, o.buffer, h.buffer, l.buffer, c.buffer, v.buffer]);
+}
+
+function request<T>(type: 'placebo' | 'harmonic-scan', bars: Bar[], swings: Swing[], cfg: HarmonicConfig, timeoutMs: number): Promise<T | null> {
+  const w = getWorker();
+  if (!w || !bars.length) return Promise.resolve(null);
   const id = ++seq;
   return new Promise((resolve) => {
-    pending.set(id, resolve);
+    pending.set(id, resolve as (value: unknown) => void);
     try {
-      w.postMessage({ id, type: 'placebo', ts, o, h, l, c, v, swings, cfg },
-        [ts.buffer, o.buffer, h.buffer, l.buffer, c.buffer, v.buffer]);
+      postScan(w, id, type, bars, swings, cfg);
     } catch {
       pending.delete(id);
       resolve(null);
       return;
     }
-    window.setTimeout(() => { if (pending.has(id)) { pending.delete(id); resolve(null); } }, 60000);
+    window.setTimeout(() => { if (pending.has(id)) { pending.delete(id); resolve(null); } }, timeoutMs);
   });
 }
+
+/**
+ * Run the placebo experiment in the background worker: the heavy full-history
+ * scans never touch the UI thread, and only the small summary comes back.
+ */
+export const runPlaceboScan = (bars: Bar[], swings: Swing[], cfg: HarmonicConfig) =>
+  request<PlaceboResult>('placebo', bars, swings, cfg, 60000);
+
+/**
+ * Live harmonic detection in the worker: the UI keeps the latest result while
+ * a newer scan runs, so a long history never freezes the chart.
+ */
+export const runHarmonicScan = (bars: Bar[], swings: Swing[], cfg: HarmonicConfig) =>
+  request<HarmonicPattern[]>('harmonic-scan', bars, swings, cfg, 30000);

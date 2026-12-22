@@ -19,7 +19,7 @@ import { detectElliottWaves, ELLIOTT_STRUCTURE_COLORS } from '@/lib/elliott';
 import { buildLevelLadder, nearestAnchors, type LadderLevel } from '@/lib/levels';
 import { SCHOOLS, isolationLayers } from '@/lib/schools';
 import { classifyManualHarmonic, detectFormingHarmonics, detectHarmonics, projectManualHarmonic, type FormingHarmonicPattern } from '@/lib/harmonics';
-import { runPlaceboScan } from '@/lib/analysisWorkerClient';
+import { runHarmonicScan, runPlaceboScan } from '@/lib/analysisWorkerClient';
 import { hydrateArchiveFromIdb, loadDeviceArchive, mergeWithArchive, persistDeviceArchive, updateArchiveOutcomes, type ArchivedHarmonic } from '@/lib/harmonicArchive';
 import { detectLiquidity } from '@/lib/liquidity';
 import { buildFusionSetups, mergeAiSetups, scoreConfluence, type AiSetup } from '@/lib/aiConfluence';
@@ -1115,10 +1115,28 @@ export default function GannamoChart({
       .filter((x) => x.profile) as { key: string; profile: NonNullable<typeof profiles.prev> }[],
     [profiles],
   );
-  const liveHarmonics = useMemo(
-    () => detectHarmonics(analysisDisplayBars, smc.swings, { ...advanced.harmonic, enabled: advanced.harmonic.enabled || layers.harmonic, fullHistory: historyComplete || !!advanced.harmonic.fullHistory, maxPatterns: historyComplete ? 2000 : Math.max(advanced.harmonic.maxPatterns || 0, 200) }),
-    [analysisDisplayBars, smc.swings, advanced.harmonic, layers.harmonic, historyComplete],
+  const harmonicScanCfg = useMemo(
+    () => ({ ...advanced.harmonic, enabled: advanced.harmonic.enabled || layers.harmonic, fullHistory: historyComplete || !!advanced.harmonic.fullHistory, maxPatterns: historyComplete ? 2000 : Math.max(advanced.harmonic.maxPatterns || 0, 200) }),
+    [advanced.harmonic, layers.harmonic, historyComplete],
   );
+  // Live harmonic detection runs in the analysis worker (Stage 0): the chart
+  // keeps the latest result while a newer scan runs, keyed by the closed-bar
+  // count and the scan config, so a long history never freezes the UI.
+  const [workerHarmonics, setWorkerHarmonics] = useState<{ key: string; patterns: ReturnType<typeof detectHarmonics>['patterns'] } | null>(null);
+  const harmonicScanBusyRef = useRef(false);
+  useEffect(() => {
+    if (!harmonicScanCfg.enabled || !analysisDisplayBars.length) return;
+    const key = `${symbol}:${frame}:${analysisDisplayBars.length}:${harmonicScanCfg.maxPatterns}:${harmonicScanCfg.tolerancePct}:${harmonicScanCfg.fullHistory ? 1 : 0}`;
+    if (workerHarmonics?.key === key || harmonicScanBusyRef.current) return;
+    harmonicScanBusyRef.current = true;
+    const timer = window.setTimeout(() => {
+      runHarmonicScan(analysisDisplayBars, smc.swings, harmonicScanCfg)
+        .then((patterns) => { harmonicScanBusyRef.current = false; if (patterns) { setWorkerHarmonics({ key, patterns }); requestAnimationFrame(() => drawRef.current()); } })
+        .catch(() => { harmonicScanBusyRef.current = false; });
+    }, 150);
+    return () => window.clearTimeout(timer);
+  }, [analysisDisplayBars, smc.swings, harmonicScanCfg, workerHarmonics?.key, symbol, frame]);
+  const liveHarmonics = useMemo(() => ({ patterns: workerHarmonics?.patterns ?? [] }), [workerHarmonics]);
   // Archived drawings (seed + this device) merge under live detections by
   // timestamp fingerprint, so old patterns never vanish when the window moves.
   const harmonics = useMemo(() => {
