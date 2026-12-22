@@ -5979,7 +5979,7 @@ export default function GannamoChart({
           data-inspector="true"
           data-inspector-mode={isLong ? 'long' : 'quick'}
           data-inspector-kind={info ? (plan ? 'targets' : (zoneKind || 'candle')) : 'line'}
-          className={`chart-setup-card absolute inset-x-2 z-30 max-h-[44%] overflow-y-auto rounded-xl border border-gold/50 bg-[rgba(11,15,26,.9)] p-3 text-[10px] shadow-2xl backdrop-blur-md bottom-2`}
+          className={`chart-setup-card absolute inset-x-2 z-30 max-h-[44%] overflow-y-auto rounded-xl border border-gold/50 bg-[rgba(11,15,26,.9)] p-3 text-[10px] shadow-2xl backdrop-blur-md bottom-2 ${isLong ? 'pointer-events-auto' : 'pointer-events-none'}`}
         >
           <div className="mb-1.5 flex items-center justify-between gap-2">
             <span className="font-bold text-gold">{title}</span>

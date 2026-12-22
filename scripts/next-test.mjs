@@ -121,12 +121,15 @@ await page.waitForTimeout(300);
 const inspectorY = Number(await chartRoot.getAttribute('data-inspector-target-y') || 0);
 if (inspectorY > 0) {
   const chartBoxForInspector = await page.locator('#chart-canvas').boundingBox();
-  await page.mouse.click(chartBoxForInspector.x + chartBoxForInspector.width * 0.5, chartBoxForInspector.y + inspectorY);
-  await page.waitForTimeout(350);
-  const inspectorCard = page.locator('#chart-canvas div.absolute[data-inspector="true"]');
+  // Owner decision: a short tap never opens the card. It follows the
+  // crosshair, so hover the line and let it settle.
+  await page.mouse.move(chartBoxForInspector.x + chartBoxForInspector.width * 0.5, chartBoxForInspector.y + inspectorY);
+  await page.waitForTimeout(500);
+  const inspectorCard = page.locator('#chart-canvas .chart-setup-card[data-inspector="true"]');
   result.lineInspectorOpens = (await chartRoot.getAttribute('data-inspector')) === 'true' && await inspectorCard.count() === 1;
   result.lineInspectorText = (await inspectorCard.innerText()).includes('°');
-  await inspectorCard.locator('button[aria-label="إغلاق"]').click();
+  await page.mouse.move(chartBoxForInspector.x + chartBoxForInspector.width * 0.5, chartBoxForInspector.y + 5);
+  await page.waitForTimeout(300);
 } else {
   result.lineInspectorOpens = false;
   result.lineInspectorText = false;
