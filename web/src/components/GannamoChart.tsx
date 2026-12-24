@@ -19,6 +19,7 @@ import { detectElliottWaves, ELLIOTT_STRUCTURE_COLORS } from '@/lib/elliott';
 import { buildLevelLadder, nearestAnchors, type LadderLevel } from '@/lib/levels';
 import { SCHOOLS, isolationLayers } from '@/lib/schools';
 import { classifyManualHarmonic, detectFormingHarmonics, detectHarmonics, projectManualHarmonic, type FormingHarmonicPattern } from '@/lib/harmonics';
+import { selectHarmonicLod } from '@/lib/harmonicLod';
 import { runHarmonicScan, runPlaceboScan, runSmcScan } from '@/lib/analysisWorkerClient';
 import { candleStore } from '@/lib/candle-store';
 import { hydrateArchiveFromIdb, loadDeviceArchive, mergeWithArchive, persistDeviceArchive, updateArchiveOutcomes, type ArchivedHarmonic } from '@/lib/harmonicArchive';
@@ -2920,30 +2921,29 @@ export default function GannamoChart({
       ctx.save();
       ctx.setLineDash([]);
       const ratios = ['0.618', '0.786', '1.618'];
-      // Draw by VIEWPORT (owner: previous + large-span patterns must stay
-      // visible without zooming). Patterns intersecting the visible range
-      // rank by score (cap 24); the polyline runs through ALL points and the
-      // canvas clips offscreen segments, so large patterns never vanish.
-      // The focused pattern (khulio list tap) always draws, gold and thick.
+      // Stage 3 harmonic LOD pyramid: zoom decides how many patterns survive
+      // and how detailed each one draws (detail / standard / overview). The
+      // polyline still runs through ALL points and canvas clips offscreen
+      // segments, so large patterns never vanish when partially in view.
+      // The focused pattern (khulio list tap) always draws at full detail.
       const viewFrom = visibleRef.current?.from ?? 0;
       const viewTo = visibleRef.current?.to ?? bars.length - 1;
-      const idxOfPt = (pt: { index: number }) => pt.index + analysisOffset;
-      const ranked = harmonics.patterns
-        .filter((pattern) => {
-          const idxs = [pattern.points.X, pattern.points.A, pattern.points.B, pattern.points.C, pattern.points.D].map(idxOfPt);
-          return Math.min(...idxs) <= viewTo + 4 && Math.max(...idxs) >= viewFrom - 4;
-        })
-        .sort((a, b) => b.score - a.score);
+      const lod = selectHarmonicLod(harmonics.patterns, {
+        viewFrom,
+        viewTo,
+        plotWidth: Math.max(1, w - axisWidth),
+        offset: analysisOffset,
+        focusId: focusHarmonic,
+        focusKey: focusHarmonic,
+      });
       let drawnHarmonics = 0;
       let focusDrawn = false;
-      for (const pattern of ranked) {
-        const focusKey = `${pattern.name}|${pattern.direction}|${Math.round(pattern.points.D.price * 100) / 100}`;
-        const isFocus = focusHarmonic != null && (pattern.id === focusHarmonic || focusKey === focusHarmonic);
+      for (const item of lod.patterns) {
+        const { pattern, isFocus, detail } = item;
         const points = [pattern.points.X, pattern.points.A, pattern.points.B, pattern.points.C, pattern.points.D];
         const coords = points.map((point) => ({ x: xOfA(point.index), y: yOf(point.price) }));
         const visible = coords.filter((point) => point.x != null && point.y != null && inView(point.x as number));
         const pathPts = coords.filter((point) => point.x != null && point.y != null);
-        if (!isFocus && drawnHarmonics >= 300) continue;
         let drewThis = false;
         if (isFocus || visible.length >= 2) {
           drawnHarmonics += 1;
@@ -2958,9 +2958,11 @@ export default function GannamoChart({
           });
           if (pathPts.length >= 3) ctx.closePath();
           const dirRgb = pattern.direction === 'bear' ? '251,113,133' : '52,211,153';
-          const scoreNorm = Math.min(1, Math.max(0, pattern.score / 100));
-          ctx.fillStyle = isFocus ? 'rgba(245,192,66,.13)' : `rgba(${dirRgb},${(0.05 + 0.11 * scoreNorm).toFixed(3)})`;
-          ctx.fill();
+          if (detail.fill) {
+            const scoreNorm = Math.min(1, Math.max(0, pattern.score / 100));
+            ctx.fillStyle = isFocus ? 'rgba(245,192,66,.13)' : `rgba(${dirRgb},${(0.05 + 0.11 * scoreNorm).toFixed(3)})`;
+            ctx.fill();
+          }
           // Legs: formed legs solid; final C->D dashed while D is pending.
           for (let li = 0; li < pathPts.length - 1; li++) {
             ctx.beginPath();
@@ -2977,24 +2979,28 @@ export default function GannamoChart({
             const VL = ['X', 'A', 'B', 'C', 'D'];
             const dC = coords[4];
             for (let pi = 0; pi < coords.length; pi++) {
+              if (detail.markers === 'none') break;
+              if (detail.markers === 'd' && pi !== 4) continue;
               const c = coords[pi];
               if (c.x == null || c.y == null || !inView(c.x)) continue;
               ctx.beginPath();
-              ctx.arc(c.x as number, c.y as number, 2.6, 0, Math.PI * 2);
+              ctx.arc(c.x as number, c.y as number, detail.markers === 'd' ? 3.2 : 2.6, 0, Math.PI * 2);
               ctx.fillStyle = isFocus ? '#F5C042' : `rgba(${dirRgb},.95)`;
               ctx.fill();
-              ctx.fillStyle = isFocus ? '#FDE68A' : `rgba(${dirRgb},1)`;
-              ctx.font = 'bold 8px Tahoma';
-              ctx.fillText(VL[pi], (c.x as number) + 4, (c.y as number) - 5);
+              if (detail.letters === 'all') {
+                ctx.fillStyle = isFocus ? '#FDE68A' : `rgba(${dirRgb},1)`;
+                ctx.font = 'bold 8px Tahoma';
+                ctx.fillText(VL[pi], (c.x as number) + 4, (c.y as number) - 5);
+              }
             }
             const zTop = yOf(pattern.prz.high); const zBot = yOf(pattern.prz.low);
-            if (dC.x != null && zTop != null && zBot != null && inView(dC.x)) {
+            if (detail.zoneBox && dC.x != null && zTop != null && zBot != null && inView(dC.x)) {
               ctx.save();
               ctx.setLineDash([4, 3]);
               ctx.strokeStyle = `rgba(${dirRgb},.85)`; ctx.lineWidth = 1;
               ctx.strokeRect((dC.x as number) - 30, Math.min(zTop, zBot), 60, Math.max(3, Math.abs(zBot - zTop)));
               ctx.setLineDash([]);
-              if (isFocus || pattern.score >= 65) {
+              if (detail.zoneLabel) {
                 ctx.fillStyle = `rgba(${dirRgb},1)`; ctx.font = 'bold 7px Tahoma'; ctx.textAlign = 'center';
                 ctx.fillText('REVERSAL ZONE', dC.x as number, Math.min(zTop, zBot) - 3);
                 ctx.textAlign = 'left';
@@ -3043,29 +3049,33 @@ export default function GannamoChart({
             }
           }
           // Upper frame stays crisp and dashed; lower body remains a thin border.
-          ctx.beginPath();
-          const upper = [...visible].sort((a, b) => (a.y as number) - (b.y as number)).slice(0, 2);
-          if (upper.length > 1) {
-            ctx.moveTo(upper[0].x as number, upper[0].y as number);
-            ctx.lineTo(upper[1].x as number, upper[1].y as number);
-            ctx.strokeStyle = 'rgba(125,211,252,.9)';
-            ctx.lineWidth = 1;
-            ctx.setLineDash([4, 4]);
-            ctx.stroke();
-            ctx.setLineDash([]);
+          if (detail.upperFrame) {
+            ctx.beginPath();
+            const upper = [...visible].sort((a, b) => (a.y as number) - (b.y as number)).slice(0, 2);
+            if (upper.length > 1) {
+              ctx.moveTo(upper[0].x as number, upper[0].y as number);
+              ctx.lineTo(upper[1].x as number, upper[1].y as number);
+              ctx.strokeStyle = 'rgba(125,211,252,.9)';
+              ctx.lineWidth = 1;
+              ctx.setLineDash([4, 4]);
+              ctx.stroke();
+              ctx.setLineDash([]);
+            }
           }
           ctx.restore();
         }
-        ctx.font = '9px Tahoma, Arial';
-        ctx.fillStyle = 'rgba(125,211,252,.95)';
-        coords.slice(0, 4).forEach((point, index) => {
-          if (!drewThis || point.x == null || point.y == null || !inView(point.x)) return;
-          ctx.fillText(ratios[index % ratios.length], point.x + 5, point.y - 5);
-        });
+        if (detail.ratios) {
+          ctx.font = '9px Tahoma, Arial';
+          ctx.fillStyle = 'rgba(125,211,252,.95)';
+          coords.slice(0, 4).forEach((point, index) => {
+            if (!drewThis || point.x == null || point.y == null || !inView(point.x)) return;
+            ctx.fillText(ratios[index % ratios.length], point.x + 5, point.y - 5);
+          });
+        }
         const dX = xOfA(pattern.points.D.index);
         const mid = (pattern.prz.low + pattern.prz.high) / 2;
         const dY = yOf(mid);
-        if (dX != null && dY != null && inView(dX) && (drewThis || isFocus)) {
+        if (detail.badge && dX != null && dY != null && inView(dX) && (drewThis || isFocus)) {
           const histWin = forecastStats?.byPattern?.[`${pattern.name}|D`];
           const winPct = histWin && histWin.n >= 15 ? histWin.hitRate : forecastStats?.overall?.D?.hitRate;
           const weakPattern = pattern.tier === 'C' || pattern.score < 50;
@@ -3088,9 +3098,24 @@ export default function GannamoChart({
           });
         }
       }
-      canvas.parentElement?.setAttribute('data-harmonic-drawn', String(drawnHarmonics));
-      canvas.parentElement?.setAttribute('data-focus-harmonic-drawn', focusDrawn ? 'true' : 'false');
+      const host = canvas.parentElement;
+      host?.setAttribute('data-harmonic-drawn', String(drawnHarmonics));
+      host?.setAttribute('data-focus-harmonic-drawn', focusDrawn ? 'true' : 'false');
+      host?.setAttribute('data-harmonic-lod', lod.level);
+      host?.setAttribute('data-harmonic-lod-span', String(Math.round(lod.visibleSpan)));
+      host?.setAttribute('data-harmonic-lod-px', lod.pxPerBar.toFixed(2));
+      host?.setAttribute('data-harmonic-lod-visible', String(lod.totalVisible));
+      host?.setAttribute('data-harmonic-lod-suppressed', String(lod.suppressed));
+      host?.setAttribute('data-harmonic-lod-capped', String(lod.capped));
       ctx.restore();
+    } else {
+      const host = canvas.parentElement;
+      host?.setAttribute('data-harmonic-lod', 'off');
+      host?.setAttribute('data-harmonic-lod-visible', '0');
+      host?.setAttribute('data-harmonic-lod-suppressed', '0');
+      host?.setAttribute('data-harmonic-lod-capped', '0');
+      host?.setAttribute('data-harmonic-drawn', '0');
+      host?.setAttribute('data-focus-harmonic-drawn', 'false');
     }
 
     // Divergence connector lines on price (owner layer, toggle-gated).

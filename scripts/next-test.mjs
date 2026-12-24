@@ -162,7 +162,6 @@ await page.locator('#chart-canvas button[data-zoom="all"]').click();
 await page.waitForTimeout(350);
 const zoomAfter = Number(await chartRoot.getAttribute('data-visible-from') || 0);
 result.zoomButtonWorks = Math.abs(zoomAfter - zoomBefore) > 1;
-
 // Pill body toggles the layer in place; gear opens the exact settings section
 // Unified zones: bottom dock content mounts only while its sheet is open.
 await page.locator('[data-deck-btn="strategies"]').first().click();
@@ -471,6 +470,23 @@ for (const id of ['gann', 'smc', 'elliott', 'harmonics', 'priceAction', 'quant',
 }
 result.schoolAllRestored = await page.locator('[data-school-selector]').getAttribute('data-schools-all');
 
+// Stage 3 harmonic LOD pyramid: with the harmonic layer restored, zoom picks
+// the level of detail (fit-all is the overview tier).
+result.harmonicLod = await chartRoot.getAttribute('data-harmonic-lod');
+result.harmonicLodSpan = Number(await chartRoot.getAttribute('data-harmonic-lod-span') || 0);
+result.harmonicLodPx = Number(await chartRoot.getAttribute('data-harmonic-lod-px') || 0);
+result.harmonicLodVisible = Number(await chartRoot.getAttribute('data-harmonic-lod-visible') || 0);
+result.harmonicLodDrawn = Number(await chartRoot.getAttribute('data-harmonic-drawn') || 0);
+const atomPanelClose = page.locator('[data-school-atom-panel] button[aria-label]');
+if (await atomPanelClose.count()) await atomPanelClose.first().click();
+await page.waitForTimeout(150);
+await page.locator('#chart-canvas button[data-zoom="all"]').click();
+await page.waitForTimeout(900);
+result.harmonicLodZoomAll = await chartRoot.getAttribute('data-harmonic-lod');
+result.harmonicLodZoomAllSpan = Number(await chartRoot.getAttribute('data-harmonic-lod-span') || 0);
+result.harmonicLodZoomAllPx = Number(await chartRoot.getAttribute('data-harmonic-lod-px') || 0);
+result.harmonicLodZoomAllDrawn = Number(await chartRoot.getAttribute('data-harmonic-drawn') || 0);
+
 result.errors = errors;
 console.log(JSON.stringify(result, null, 2));
 await browser.close();
@@ -485,6 +501,9 @@ const ok = !errors.length &&
   result.elliottSequences > 0 && result.elliottStructures.length > 0 && result.elliottAiPathInitial === false &&
   result.harmonicPatterns > 0 && result.harmonicNames.length > 0 &&
   result.patternIndexEntries >= result.harmonicPatterns && result.patternIndexTotal >= result.harmonicPatterns && result.patternIndexAdded >= 1 &&
+  ['detail', 'standard', 'overview'].includes(result.harmonicLod) &&
+  result.harmonicLodZoomAll === 'overview' && result.harmonicLodZoomAllSpan > result.harmonicLodSpan &&
+  result.harmonicLodZoomAllPx < result.harmonicLodPx &&
   result.liquidityPools > 0 && result.ironcladLevels >= 0 && result.manipulations > 0 &&
   result.aiSetups > 0 && result.aiProbabilities.length > 0 && result.aiProbabilities.every((p) => p >= 75 && p <= 99) &&
   // Owner decision: institutional chips start OFF by default (empty boot).
