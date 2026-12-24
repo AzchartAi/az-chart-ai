@@ -1148,6 +1148,7 @@ export default function GannamoChart({
   // keeps the latest result while a newer scan runs, keyed by the closed-bar
   // count and the scan config, so a long history never freezes the UI.
   const [workerHarmonics, setWorkerHarmonics] = useState<{ key: string; patterns: ReturnType<typeof detectHarmonics>['patterns'] } | null>(null);
+  const [patternIndexStats, setPatternIndexStats] = useState<{ added: number; total: number }>({ added: 0, total: 0 });
   const harmonicScanBusyRef = useRef(false);
   useEffect(() => {
     if (!harmonicScanCfg.enabled || !analysisDisplayBars.length) return;
@@ -1159,8 +1160,18 @@ export default function GannamoChart({
     if (workerHarmonics?.key === key || harmonicScanBusyRef.current) return;
     harmonicScanBusyRef.current = true;
     const timer = window.setTimeout(() => {
-      runHarmonicScan(analysisDisplayBars, smc.swings, harmonicScanCfg)
-        .then((patterns) => { harmonicScanBusyRef.current = false; if (patterns) { setWorkerHarmonics({ key, patterns }); requestAnimationFrame(() => drawRef.current()); } })
+      runHarmonicScan(analysisDisplayBars, smc.swings, harmonicScanCfg, symbol, frame)
+        .then((result) => {
+          harmonicScanBusyRef.current = false;
+          if (!result) return;
+          setWorkerHarmonics({ key, patterns: result.patterns });
+          // Pattern index (Stage 2) updates incrementally in the worker.
+          setPatternIndexStats({ added: result.indexAdded, total: result.indexTotal });
+          if (result.indexAdded > 0) {
+            window.dispatchEvent(new CustomEvent('az:pattern-index-updated', { detail: result }));
+          }
+          requestAnimationFrame(() => drawRef.current());
+        })
         .catch(() => { harmonicScanBusyRef.current = false; });
     }, 150);
     // No cleanup: see the SMC scan effect note.
@@ -4381,6 +4392,8 @@ export default function GannamoChart({
     root?.setAttribute('data-elliott-scenario', elliott.aiPath?.scenario || '');
     root?.setAttribute('data-harmonic-patterns', String(harmonics.patterns.length));
     root?.setAttribute('data-harmonic-names', JSON.stringify(harmonics.patterns.map((p) => p.name)));
+    root?.setAttribute('data-pattern-index-total', String(patternIndexStats.total));
+    root?.setAttribute('data-pattern-index-added', String(patternIndexStats.added));
     root?.setAttribute('data-visible-patterns', JSON.stringify(harmonics.patterns.slice(0, 14).map((p) => ({
       name: p.name, direction: p.direction, score: p.score, passCount: p.passCount, checkCount: p.checkCount,
       tier: p.tier, przMid: Math.round(((p.prz.low + p.prz.high) / 2) * 100) / 100,

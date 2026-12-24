@@ -5,22 +5,29 @@
  */
 import { detectHarmonics, type HarmonicConfig } from '@/lib/harmonics';
 import { computeSmc, type SmcConfig, type Swing } from '@/lib/smc';
+import { indexPatterns, queryPatternIndex, type PatternIndexFilter } from '@/lib/patternIndex';
 import type { Bar } from '@/lib/gann';
 
 interface ScanMsg {
   id: number;
-  type: 'placebo' | 'harmonic-scan' | 'smc-scan';
-  ts: Float64Array; o: Float64Array; h: Float64Array; l: Float64Array; c: Float64Array; v: Float64Array;
+  type: 'placebo' | 'harmonic-scan' | 'smc-scan' | 'pattern-query';
+  ts?: Float64Array; o?: Float64Array; h?: Float64Array; l?: Float64Array; c?: Float64Array; v?: Float64Array;
   swings?: Swing[];
-  cfg: HarmonicConfig | SmcConfig;
+  cfg?: HarmonicConfig | SmcConfig;
+  /** Harmonic scans pass these so the pattern index is updated in the worker. */
+  symbol?: string;
+  frame?: string;
+  filter?: PatternIndexFilter;
 }
 
-function rebuildBars(msg: Pick<ScanMsg, 'ts' | 'o' | 'h' | 'l' | 'c' | 'v'>): Bar[] {
+function rebuildBars(msg: ScanMsg): Bar[] {
   const bars: Bar[] = [];
-  for (let i = 0; i < msg.ts.length; i += 1) {
+  const ts = msg.ts as Float64Array; const o = msg.o as Float64Array; const h = msg.h as Float64Array;
+  const l = msg.l as Float64Array; const c = msg.c as Float64Array; const v = msg.v as Float64Array;
+  for (let i = 0; i < ts.length; i += 1) {
     bars.push({
-      t: new Date(msg.ts[i] * 1000).toISOString(),
-      ts: msg.ts[i], o: msg.o[i], h: msg.h[i], l: msg.l[i], c: msg.c[i], v: msg.v[i],
+      t: new Date(ts[i] * 1000).toISOString(),
+      ts: ts[i], o: o[i], h: h[i], l: l[i], c: c[i], v: v[i],
     });
   }
   return bars;
@@ -61,10 +68,15 @@ function measure(bars: Bar[], swings: Swing[], cfg: HarmonicConfig, ratioScale: 
 }
 
 const ctx = self as unknown as { onmessage: ((event: MessageEvent) => void) | null; postMessage: (msg: unknown) => void };
-ctx.onmessage = (event: MessageEvent) => {
+ctx.onmessage = async (event: MessageEvent) => {
   const msg = event.data as ScanMsg;
   if (!msg) return;
   try {
+    if (msg.type === 'pattern-query') {
+      const entries = await queryPatternIndex(msg.filter || {});
+      ctx.postMessage({ id: msg.id, type: 'pattern-query-result', entries });
+      return;
+    }
     const bars = rebuildBars(msg);
     if (msg.type === 'placebo') {
       const swings = msg.swings ?? [];
@@ -73,10 +85,25 @@ ctx.onmessage = (event: MessageEvent) => {
       ctx.postMessage({ id: msg.id, type: 'placebo-result', real, placebo, ratio: 0.9 });
     } else if (msg.type === 'harmonic-scan') {
       // Live harmonic detection is also moved off the UI thread: the main
-      // thread only keeps the latest result.
+      // thread only keeps the latest result. The pattern index (Stage 2)
+      // updates incrementally here: only new UTC fingerprints are written.
       const swings = msg.swings ?? [];
       const res = detectHarmonics(bars, swings, msg.cfg as HarmonicConfig);
-      ctx.postMessage({ id: msg.id, type: 'harmonic-result', patterns: res.patterns });
+      let indexAdded = 0;
+      let indexTotal = 0;
+      if (msg.symbol && msg.frame) {
+        // Indexing is best-effort: a storage failure must never drop the
+        // harmonic result (e.g. private mode / blocked IndexedDB).
+        try {
+          const indexed = await indexPatterns(msg.symbol, msg.frame, res.patterns, bars);
+          indexAdded = indexed.added;
+          indexTotal = indexed.total;
+        } catch {
+          indexAdded = 0;
+          indexTotal = 0;
+        }
+      }
+      ctx.postMessage({ id: msg.id, type: 'harmonic-result', patterns: res.patterns, indexAdded, indexTotal });
     } else if (msg.type === 'smc-scan') {
       // Live SMC detection moves off the UI thread the same way.
       const smc = computeSmc(bars, msg.cfg as SmcConfig);
@@ -85,6 +112,7 @@ ctx.onmessage = (event: MessageEvent) => {
   } catch {
     if (msg.type === 'placebo') ctx.postMessage({ id: msg.id, type: 'placebo-result', real: null });
     else if (msg.type === 'harmonic-scan') ctx.postMessage({ id: msg.id, type: 'harmonic-result', patterns: null });
+    else if (msg.type === 'pattern-query') ctx.postMessage({ id: msg.id, type: 'pattern-query-result', entries: [] });
     else ctx.postMessage({ id: msg.id, type: 'smc-result', smc: null });
   }
 };

@@ -78,6 +78,23 @@ await page.waitForFunction(() => Number(document.querySelector('#chart-canvas [d
 await page.waitForFunction(() => document.querySelector('#chart-canvas [data-scan-stage]')?.getAttribute('data-smc-ready') === '1', null, { timeout: 15000 }).catch(() => {});
 result.harmonicPatterns = Number(await chartRoot.getAttribute('data-harmonic-patterns') || 0);
 result.harmonicNames = JSON.parse(await chartRoot.getAttribute('data-harmonic-names') || '[]');
+// Stage 2: the worker also updates the UTC-normalised pattern index in IndexedDB.
+result.patternIndexTotal = Number(await chartRoot.getAttribute('data-pattern-index-total') || 0);
+result.patternIndexAdded = Number(await chartRoot.getAttribute('data-pattern-index-added') || 0);
+result.patternIndexEntries = await page.evaluate(async () => {
+  return new Promise((resolve) => {
+    const req = indexedDB.open('az-pattern-index-v1');
+    req.onerror = () => resolve(-1);
+    req.onsuccess = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains('entries')) { resolve(0); db.close(); return; }
+      const tx = db.transaction('entries', 'readonly');
+      const countReq = tx.objectStore('entries').count();
+      countReq.onsuccess = () => { resolve(countReq.result); db.close(); };
+      countReq.onerror = () => { resolve(-1); db.close(); };
+    };
+  });
+});
 result.liquidityPools = Number(await chartRoot.getAttribute('data-liquidity-pools') || 0);
 result.ironcladLevels = Number(await chartRoot.getAttribute('data-ironclad-levels') || 0);
 result.manipulations = Number(await chartRoot.getAttribute('data-manipulations') || 0);
@@ -467,6 +484,7 @@ const ok = !errors.length &&
   result.topPrice > 0 && Number.isFinite(result.topChange) && result.headerHeight === 44 &&
   result.elliottSequences > 0 && result.elliottStructures.length > 0 && result.elliottAiPathInitial === false &&
   result.harmonicPatterns > 0 && result.harmonicNames.length > 0 &&
+  result.patternIndexEntries >= result.harmonicPatterns && result.patternIndexTotal >= result.harmonicPatterns && result.patternIndexAdded >= 1 &&
   result.liquidityPools > 0 && result.ironcladLevels >= 0 && result.manipulations > 0 &&
   result.aiSetups > 0 && result.aiProbabilities.length > 0 && result.aiProbabilities.every((p) => p >= 75 && p <= 99) &&
   // Owner decision: institutional chips start OFF by default (empty boot).
