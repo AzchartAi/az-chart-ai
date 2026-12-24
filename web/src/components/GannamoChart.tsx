@@ -7,7 +7,7 @@ import { activeCycle, activeGplModes, anchorPrice, buildAspectLines, COLORS, cyc
 import type { DailyMap, MetaMap } from '@/lib/data';
 import { canUseRest, fetchOlderBars, loadBars } from '@/lib/data';
 import { arabicDisplayLabel, placeBadges, type BadgeItem } from '@/lib/badges';
-import { computeSmc, type SmcConfig } from '@/lib/smc';
+import { EMPTY as EMPTY_SMC, type SmcConfig, type SmcResult } from '@/lib/smc';
 import { computeDelta, computeVolumeProfile, detectSweeps, type OrderFlowConfig } from '@/lib/orderFlow';
 import { autoAnchorPivots, buildFanRays, buildFanSeries, computeMacd, normalizeManualPivot, resolvePivot, sq9Levels, type GannConfig, type ManualPivot, type Sq9Pivot } from '@/lib/gannTools';
 import { detectConfluenceAlerts } from '@/lib/confluence';
@@ -19,7 +19,7 @@ import { detectElliottWaves, ELLIOTT_STRUCTURE_COLORS } from '@/lib/elliott';
 import { buildLevelLadder, nearestAnchors, type LadderLevel } from '@/lib/levels';
 import { SCHOOLS, isolationLayers } from '@/lib/schools';
 import { classifyManualHarmonic, detectFormingHarmonics, detectHarmonics, projectManualHarmonic, type FormingHarmonicPattern } from '@/lib/harmonics';
-import { runHarmonicScan, runPlaceboScan } from '@/lib/analysisWorkerClient';
+import { runHarmonicScan, runPlaceboScan, runSmcScan } from '@/lib/analysisWorkerClient';
 import { hydrateArchiveFromIdb, loadDeviceArchive, mergeWithArchive, persistDeviceArchive, updateArchiveOutcomes, type ArchivedHarmonic } from '@/lib/harmonicArchive';
 import { detectLiquidity } from '@/lib/liquidity';
 import { buildFusionSetups, mergeAiSetups, scoreConfluence, type AiSetup } from '@/lib/aiConfluence';
@@ -885,7 +885,31 @@ export default function GannamoChart({
   const aspectLines = useMemo(() => (sealedLast && astroActive)
     ? buildAspectLines({ ephemeris, time: sealedLast.t, unit, cfg, price: sealedLast.c })
     : [], [ephemeris, sealedLast?.t, sealedLast?.c, unit, cfg, astroActive]);
-  const smc = useMemo(() => computeSmc(analysisBars, { ...smcCfg, maxActiveObs: 6000, showMitigatedObs: true }), [analysisBars, smcCfg]);
+  const smcWorkCfg = useMemo(() => ({ ...smcCfg, maxActiveObs: 6000, showMitigatedObs: true }), [smcCfg]);
+  // SMC detection runs in the analysis worker (Stage 0): the chart keeps
+  // the latest result keyed by bar count and config, so a long history
+  // never blocks the UI thread. Until the first worker result lands, SMC
+  // is empty (downstream detectors recompute once it arrives).
+  const [workerSmcState, setWorkerSmcState] = useState<{ key: string; smc: SmcResult } | null>(null);
+  const smcScanBusyRef = useRef(false);
+  useEffect(() => {
+    if (!analysisBars.length) return;
+    const key = `${symbol}:${frame}:${analysisBars.length}:${smcWorkCfg.swingLength}:${smcWorkCfg.maxActiveObs}:${smcWorkCfg.showMitigatedObs}`;
+    if (workerSmcState?.key === key || smcScanBusyRef.current) return;
+    smcScanBusyRef.current = true;
+    const timer = window.setTimeout(() => {
+      runSmcScan(analysisBars, smcWorkCfg)
+        .then((smc) => {
+          smcScanBusyRef.current = false;
+          if (smc) { setWorkerSmcState({ key, smc }); requestAnimationFrame(() => drawRef.current()); }
+        })
+        .catch(() => { smcScanBusyRef.current = false; });
+    }, 150);
+    // No cleanup: clearing the debounce timer here could drop the request
+    // when the bar snapshot changes within the 150ms window, and the busy
+    // ref plus the result key gate duplicate scans instead.
+  }, [analysisBars, smcWorkCfg, workerSmcState?.key, symbol, frame]);
+  const smc: SmcResult = workerSmcState?.smc ?? EMPTY_SMC;
   const pivot = useMemo(() => {
     if (mode !== 'ghannamo') return null;
     if (gannCfg.pivotMode === 'manual') return normalizeManualPivot(manualPivot || gannCfg.manualPivot || null);
@@ -1126,7 +1150,11 @@ export default function GannamoChart({
   const harmonicScanBusyRef = useRef(false);
   useEffect(() => {
     if (!harmonicScanCfg.enabled || !analysisDisplayBars.length) return;
-    const key = `${symbol}:${frame}:${analysisDisplayBars.length}:${harmonicScanCfg.maxPatterns}:${harmonicScanCfg.tolerancePct}:${harmonicScanCfg.fullHistory ? 1 : 0}`;
+    // The swings signature is part of the key: SMC now arrives from the
+    // worker, so the first harmonic scan can run without swings and must be
+    // repeated once the swing-bearing result lands.
+    const swingSig = smc.swings.length ? smc.swings[smc.swings.length - 1].index : -1;
+    const key = `${symbol}:${frame}:${analysisDisplayBars.length}:${harmonicScanCfg.maxPatterns}:${harmonicScanCfg.tolerancePct}:${harmonicScanCfg.fullHistory ? 1 : 0}:${swingSig}`;
     if (workerHarmonics?.key === key || harmonicScanBusyRef.current) return;
     harmonicScanBusyRef.current = true;
     const timer = window.setTimeout(() => {
@@ -1134,7 +1162,7 @@ export default function GannamoChart({
         .then((patterns) => { harmonicScanBusyRef.current = false; if (patterns) { setWorkerHarmonics({ key, patterns }); requestAnimationFrame(() => drawRef.current()); } })
         .catch(() => { harmonicScanBusyRef.current = false; });
     }, 150);
-    return () => window.clearTimeout(timer);
+    // No cleanup: see the SMC scan effect note.
   }, [analysisDisplayBars, smc.swings, harmonicScanCfg, workerHarmonics?.key, symbol, frame]);
   const liveHarmonics = useMemo(() => ({ patterns: workerHarmonics?.patterns ?? [] }), [workerHarmonics]);
   // Archived drawings (seed + this device) merge under live detections by
@@ -2676,6 +2704,11 @@ export default function GannamoChart({
         ?? (structure.startsWith('diagonal') ? '#a78bfa' : structure.startsWith('triangle') ? '#f0b930' : '#4a9eff');
       const dashedFor = (structure: string) => /^(diagonal|triangle|complex|flat-running)/.test(structure);
       ctx.save();
+      // Wave labels repeat across overlapping sequences (e.g. two "(Z)" waves
+      // from a W-X-Y and a W-X-Y-X-Z complex landing on the same bars).
+      // Keep the first occurrence of each wave label and skip the repeats so
+      // the text never stacks on the chart.
+      const seenWaveLabels = new Set<string>();
       for (const sequence of elliott.sequences) {
         const color = colorOf(sequence.structure);
         ctx.beginPath();
@@ -2706,6 +2739,8 @@ export default function GannamoChart({
           const x = xAt(wave.endIndex);
           const y = yOf(wave.endPrice);
           if (x == null || y == null || !inView(x)) continue;
+          if (seenWaveLabels.has(wave.label)) continue;
+          seenWaveLabels.add(wave.label);
           ctx.fillText(`(${wave.label})`, x + 4, y - 8);
           badges.push({
             id: `elliott-wave-${wave.id}`,
@@ -4285,6 +4320,7 @@ export default function GannamoChart({
     root?.setAttribute('data-autoscale-null', 'true');
     root?.setAttribute('data-axis-sample', aspectLines[0] ? String(aspectLines[0].price) : '');
     root?.setAttribute('data-smc-events', String(smc.events.length));
+    root?.setAttribute('data-smc-ready', workerSmcState ? '1' : '0');
     root?.setAttribute('data-smc-obs', String(smc.orderBlocks.length));
     root?.setAttribute('data-smc-fvgs', String(smc.fvgs.length));
     root?.setAttribute('data-smc-zones', JSON.stringify({ obs: activeObs.length, fvgs: activeFvgs.length }));

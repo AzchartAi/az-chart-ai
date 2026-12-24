@@ -1,18 +1,18 @@
 /**
- * Heavy-analysis worker (Stage 0): runs full-history harmonic scans off the
- * UI thread. Bars arrive as transferable typed arrays, are rebuilt here, and
- * only plain results travel back.
+ * Heavy-analysis worker (Stage 0): runs full-history harmonic and SMC scans
+ * off the UI thread. Bars arrive as transferable typed arrays, are rebuilt
+ * here, and only plain results travel back.
  */
 import { detectHarmonics, type HarmonicConfig } from '@/lib/harmonics';
+import { computeSmc, type SmcConfig, type Swing } from '@/lib/smc';
 import type { Bar } from '@/lib/gann';
-import type { Swing } from '@/lib/smc';
 
 interface ScanMsg {
   id: number;
-  type: 'placebo' | 'harmonic-scan';
+  type: 'placebo' | 'harmonic-scan' | 'smc-scan';
   ts: Float64Array; o: Float64Array; h: Float64Array; l: Float64Array; c: Float64Array; v: Float64Array;
-  swings: Swing[];
-  cfg: HarmonicConfig;
+  swings?: Swing[];
+  cfg: HarmonicConfig | SmcConfig;
 }
 
 function rebuildBars(msg: Pick<ScanMsg, 'ts' | 'o' | 'h' | 'l' | 'c' | 'v'>): Bar[] {
@@ -67,16 +67,24 @@ ctx.onmessage = (event: MessageEvent) => {
   try {
     const bars = rebuildBars(msg);
     if (msg.type === 'placebo') {
-      const real = measure(bars, msg.swings, msg.cfg, 1);
-      const placebo = measure(bars, msg.swings, msg.cfg, 0.9);
+      const swings = msg.swings ?? [];
+      const real = measure(bars, swings, msg.cfg as HarmonicConfig, 1);
+      const placebo = measure(bars, swings, msg.cfg as HarmonicConfig, 0.9);
       ctx.postMessage({ id: msg.id, type: 'placebo-result', real, placebo, ratio: 0.9 });
     } else if (msg.type === 'harmonic-scan') {
       // Live harmonic detection is also moved off the UI thread: the main
       // thread only keeps the latest result.
-      const res = detectHarmonics(bars, msg.swings, msg.cfg);
+      const swings = msg.swings ?? [];
+      const res = detectHarmonics(bars, swings, msg.cfg as HarmonicConfig);
       ctx.postMessage({ id: msg.id, type: 'harmonic-result', patterns: res.patterns });
+    } else if (msg.type === 'smc-scan') {
+      // Live SMC detection moves off the UI thread the same way.
+      const smc = computeSmc(bars, msg.cfg as SmcConfig);
+      ctx.postMessage({ id: msg.id, type: 'smc-result', smc });
     }
   } catch {
-    ctx.postMessage({ id: msg.id, type: msg.type === 'placebo' ? 'placebo-result' : 'harmonic-result', real: null, patterns: null });
+    if (msg.type === 'placebo') ctx.postMessage({ id: msg.id, type: 'placebo-result', real: null });
+    else if (msg.type === 'harmonic-scan') ctx.postMessage({ id: msg.id, type: 'harmonic-result', patterns: null });
+    else ctx.postMessage({ id: msg.id, type: 'smc-result', smc: null });
   }
 };

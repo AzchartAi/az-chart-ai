@@ -74,6 +74,8 @@ result.elliottStructures = JSON.parse(await chartRoot.getAttribute('data-elliott
 result.elliottAiPathInitial = (await chartRoot.getAttribute('data-elliott-ai-path') || '') === 'true';
 // Live harmonic detection now runs in a worker: wait for its first result.
 await page.waitForFunction(() => Number(document.querySelector('#chart-canvas [data-scan-stage]')?.getAttribute('data-harmonic-live') || 0) > 0, null, { timeout: 15000 }).catch(() => {});
+// Live SMC detection now runs in a worker too: wait for its first result.
+await page.waitForFunction(() => document.querySelector('#chart-canvas [data-scan-stage]')?.getAttribute('data-smc-ready') === '1', null, { timeout: 15000 }).catch(() => {});
 result.harmonicPatterns = Number(await chartRoot.getAttribute('data-harmonic-patterns') || 0);
 result.harmonicNames = JSON.parse(await chartRoot.getAttribute('data-harmonic-names') || '[]');
 result.liquidityPools = Number(await chartRoot.getAttribute('data-liquidity-pools') || 0);

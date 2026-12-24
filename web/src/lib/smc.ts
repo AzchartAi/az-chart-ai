@@ -102,7 +102,7 @@ export interface SmcResult {
   trend: 'up' | 'down';
 }
 
-const EMPTY: SmcResult = {
+export const EMPTY: SmcResult = {
   swings: [], events: [], orderBlocks: [], fvgs: [], equalLevels: [], strengthLevels: [], trend: 'up',
 };
 

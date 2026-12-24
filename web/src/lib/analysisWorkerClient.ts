@@ -1,7 +1,7 @@
 'use client';
 
 import type { Bar } from '@/lib/gann';
-import type { Swing } from '@/lib/smc';
+import type { Swing, SmcConfig, SmcResult } from '@/lib/smc';
 import type { HarmonicConfig, HarmonicPattern } from '@/lib/harmonics';
 
 /** Result shape shared with the analysis worker and the performance window. */
@@ -27,6 +27,8 @@ function getWorker(): Worker | null {
         pending.delete(data.id);
         if (data.type === 'harmonic-result') {
           resolve(Array.isArray(data.patterns) ? data.patterns : null);
+        } else if (data.type === 'smc-result') {
+          resolve(data.smc ?? null);
         } else {
           resolve(data.real ? { real: data.real, placebo: data.placebo, ratio: data.ratio } : null);
         }
@@ -40,16 +42,17 @@ function getWorker(): Worker | null {
 }
 
 /** Pack bars into transferable columns so nothing is copied between threads. */
-function postScan(w: Worker, id: number, type: 'placebo' | 'harmonic-scan', bars: Bar[], swings: Swing[], cfg: HarmonicConfig): void {
+function postScan(w: Worker, id: number, type: 'placebo' | 'harmonic-scan' | 'smc-scan', bars: Bar[], swings: Swing[] | null, cfg: HarmonicConfig | SmcConfig): void {
   const n = bars.length;
   const ts = new Float64Array(n); const o = new Float64Array(n); const h = new Float64Array(n);
   const l = new Float64Array(n); const c = new Float64Array(n); const v = new Float64Array(n);
   bars.forEach((b, i) => { ts[i] = b.ts; o[i] = b.o; h[i] = b.h; l[i] = b.l; c[i] = b.c; v[i] = b.v; });
-  w.postMessage({ id, type, ts, o, h, l, c, v, swings, cfg },
-    [ts.buffer, o.buffer, h.buffer, l.buffer, c.buffer, v.buffer]);
+  const msg: Record<string, unknown> = { id, type, ts, o, h, l, c, v, cfg };
+  if (swings) msg.swings = swings;
+  w.postMessage(msg, [ts.buffer, o.buffer, h.buffer, l.buffer, c.buffer, v.buffer]);
 }
 
-function request<T>(type: 'placebo' | 'harmonic-scan', bars: Bar[], swings: Swing[], cfg: HarmonicConfig, timeoutMs: number): Promise<T | null> {
+function request<T>(type: 'placebo' | 'harmonic-scan' | 'smc-scan', bars: Bar[], swings: Swing[] | null, cfg: HarmonicConfig | SmcConfig, timeoutMs: number): Promise<T | null> {
   const w = getWorker();
   if (!w || !bars.length) return Promise.resolve(null);
   const id = ++seq;
@@ -79,3 +82,10 @@ export const runPlaceboScan = (bars: Bar[], swings: Swing[], cfg: HarmonicConfig
  */
 export const runHarmonicScan = (bars: Bar[], swings: Swing[], cfg: HarmonicConfig) =>
   request<HarmonicPattern[]>('harmonic-scan', bars, swings, cfg, 30000);
+
+/**
+ * Live SMC detection in the worker: the chart keeps the latest result while
+ * a newer scan runs, so a long history never freezes the UI.
+ */
+export const runSmcScan = (bars: Bar[], cfg: SmcConfig) =>
+  request<SmcResult>('smc-scan', bars, null, cfg, 60000);

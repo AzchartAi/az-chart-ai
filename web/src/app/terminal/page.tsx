@@ -12,6 +12,7 @@ import SchoolSelector from '@/components/SchoolSelector';
 import KhulioInfoDock from '@/components/KhulioInfoDock';
 import HarmonicPerformancePanel from '@/components/HarmonicPerformancePanel';
 import BubbleConditionsCard from '@/components/BubbleConditionsCard';
+import Sq9Wheel from '@/components/Sq9Wheel';
 import WheelPicker from '@/components/WheelPicker';
 import TradePlanPanel from '@/components/TradePlanPanel';
 import DemoManagePanel from '@/components/DemoManagePanel';
@@ -276,6 +277,7 @@ export default function Page() {
   const [khulioFocus, setKhulioFocus] = useState<string | null>(null);
   const [harmonicPerfOpen, setHarmonicPerfOpen] = useState(false);
   const [bubbleOpen, setBubbleOpen] = useState(false);
+  const [sq9WheelOpen, setSq9WheelOpen] = useState(false);
   useEffect(() => {
     try {
       const params = new URLSearchParams(window.location.search);
@@ -1102,6 +1104,7 @@ export default function Page() {
       row('gpl', t('tool.gpl'), '🪐', layers.gpl && cfg.showPlanetLines, () => toggleControl('gplLines'), gear('gplLines')),
       row('fan', t('tool.fan'), '◢', gannCfg.showFan, () => toggleControl('fan'), gear('fan'), () => { setAtomSchool(null); beginGannPicker('fan'); }, lang === 'en' ? 'Draw' : 'رسم'),
       row('sq9', t('settings.sq9'), '📐', gannCfg.showSq9, () => toggleControl('gann'), gear('gann'), () => { setAtomSchool(null); beginGannPicker('sq9'); }, lang === 'en' ? 'Draw' : 'رسم'),
+      row('sq9Wheel', lang === 'en' ? 'Square 9 wheel' : 'عجلة مربع ٩', '🧭', false, () => { setAtomSchool(null); setSq9WheelOpen(true); }, undefined, () => { setAtomSchool(null); setSq9WheelOpen(true); }, lang === 'en' ? 'Open' : 'فتح', true),
       row('solar', t('tool.solar'), '☉', gannCfg.sq9SolarEnabled, () => toggleControl('solarTiming'), gear('solarTiming')),
     ];
     if (school === 'smc') return (['structure', 'orderBlocks', 'fvg', 'equal', 'strength'] as const).map((id) =>
@@ -2731,6 +2734,15 @@ export default function Page() {
       )}
       {bubbleOpen && (
         <BubbleConditionsCard bars={deferredChartBars} price={livePrice} onClose={() => setBubbleOpen(false)} lang={lang === 'en' ? 'en' : 'ar'} />
+      )}
+      {sq9WheelOpen && (
+        <Sq9Wheel
+          pivotPrice={gannCfg.sq9Pivots[gannCfg.sq9Pivots.length - 1]?.price || livePrice}
+          cfg={gannCfg}
+          unit={unit}
+          onClose={() => setSq9WheelOpen(false)}
+          lang={lang === 'en' ? 'en' : 'ar'}
+        />
       )}
       {atomSchool && (
         <SchoolAtomPanel
