@@ -20,6 +20,7 @@ import { buildLevelLadder, nearestAnchors, type LadderLevel } from '@/lib/levels
 import { SCHOOLS, isolationLayers } from '@/lib/schools';
 import { classifyManualHarmonic, detectFormingHarmonics, detectHarmonics, projectManualHarmonic, type FormingHarmonicPattern } from '@/lib/harmonics';
 import { runHarmonicScan, runPlaceboScan, runSmcScan } from '@/lib/analysisWorkerClient';
+import { candleStore } from '@/lib/candle-store';
 import { hydrateArchiveFromIdb, loadDeviceArchive, mergeWithArchive, persistDeviceArchive, updateArchiveOutcomes, type ArchivedHarmonic } from '@/lib/harmonicArchive';
 import { detectLiquidity } from '@/lib/liquidity';
 import { buildFusionSetups, mergeAiSetups, scoreConfluence, type AiSetup } from '@/lib/aiConfluence';
@@ -1634,6 +1635,7 @@ export default function GannamoChart({
 
   const applyLive = useCallback((bar: Bar & { ts: number }) => {
     setBars((prev) => mergeLiveBar(prev, bar, frame));
+    void candleStore.add({ ts: bar.ts, o: bar.o, h: bar.h, l: bar.l, c: bar.c, v: bar.v }).catch(() => {});
   }, [frame]);
   useBinanceLive(meta[symbol]?.symbol || `${symbol.toUpperCase()}USDT`, frame, applyLive);
 
@@ -1659,6 +1661,9 @@ export default function GannamoChart({
         initialBars = [...byTs.values()].sort((a, b) => a.ts - b.ts);
       }
       setBars(initialBars);
+      // Stage 1: persist loaded bars to the IndexedDB candle store and slide
+      // the in-memory window.
+      void candleStore.addBatch(initialBars.map((b) => ({ ts: b.ts, o: b.o, h: b.h, l: b.l, c: b.c, v: b.v }))).catch(() => {});
       const text = error ? `${source} · ${error}` : `${initialBars.length} · ${source}`;
       statusStickyRef.current = Boolean(error);
       setStatus(text);
