@@ -3164,3 +3164,29 @@ body { background: var(--obsidian); }
 .demo-tag-mini button { display: none !important; }
 .demo-tag-mini-glyph { display: none; }
 .demo-position-tag.demo-tag-mini .demo-tag-mini-glyph { display: inline; }
+
+/* Mobile viewport stability + sticky quick-tools (owner report 2026-12-28):
+   Chrome's URL bar show/hide changes dvh mid-session, which resized the
+   chart pane and left a black gap above the deck, and the schools/quick
+   rows scrolled away under the sticky top bar. Lock the terminal to the
+   small-viewport height, clip the top pane, and keep the quick-tools row
+   (Bot AI / AI Analyzer / Sniper / Indicators) pinned under the top bar. */
+@media (max-width: 767px) {
+  .obsidian-terminal.terminal-locked { height: 100svh !important; max-height: 100svh !important; }
+  .obsidian-terminal [data-split-pane="top"] {
+    height: calc(100svh - var(--bottom-dock-height, 148px)) !important;
+    overflow: hidden !important;
+  }
+  .obsidian-terminal.sheet-closed [data-split-pane="top"] {
+    height: calc(100svh - var(--bottom-dock-height, 148px)) !important;
+  }
+  #chart-canvas { min-height: 0 !important; }
+  .obsidian-terminal [data-quick-tools="true"] {
+    position: sticky;
+    top: 44px;
+    z-index: 40;
+    background: rgba(8, 10, 16, 0.92);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+  }
+}

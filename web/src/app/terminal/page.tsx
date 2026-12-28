@@ -17,6 +17,8 @@ import WheelPicker from '@/components/WheelPicker';
 import TradePlanPanel from '@/components/TradePlanPanel';
 import FactoryPanel from '@/components/FactoryPanel';
 import BotFloatingCard from '@/components/BotFloatingCard';
+import AlertsPanel from '@/components/AlertsPanel';
+import { loadAlertLog, saveAlertLog, type AlertLogEntry } from '@/lib/alertLog';
 import DemoManagePanel from '@/components/DemoManagePanel';
 import { demoOrderPnl, demoPriceForOrder, useDemoAccount } from '@/lib/useDemoAccount';
 import YAxisCountdown from '@/components/YAxisCountdown';
@@ -293,6 +295,9 @@ export default function Page() {
   const [islamicMode, setIslamicMode] = useState(false);
   const [morningBrief, setMorningBrief] = useState<{ generatedAt: number; lines: string[]; symbol: string; frame: string } | null>(null);
   const [alertToast, setAlertToast] = useState('');
+  const [alertsPanelOpen, setAlertsPanelOpen] = useState(false);
+  const [alertsLog, setAlertsLog] = useState<AlertLogEntry[]>([]);
+  const alertLastKeyRef = useRef('');
   const targetSeqRef = useRef(0);
   const modeSnapshotRef = useRef<{
     layers: StrategyLayers;
@@ -377,6 +382,7 @@ export default function Page() {
     setLang((window.localStorage.getItem('ghannamo-lang-v1') as Lang) || 'ar');
     setToolbar(readStored<ToolbarVisibility>('ghannamo-toolbar-v1', DEFAULT_VISIBILITY)); // legacy read kept; UI removed
     setAlertsEnabled(window.localStorage.getItem('az-alerts-v1') === '1');
+    setAlertsLog(loadAlertLog());
     setIslamicMode(window.localStorage.getItem('az-islamic-v1') === '1');
   }, []);
 
@@ -1578,8 +1584,42 @@ export default function Page() {
     setAlertsEnabled(next);
     try { window.localStorage.setItem('az-alerts-v1', next ? '1' : '0'); } catch { /* storage optional */ }
     if (!next) setAlertToast('');
-    else alertThrottleRef.current = 0;
+    else { alertThrottleRef.current = 0; alertLastKeyRef.current = ''; }
   }, [alertsEnabled]);
+
+  const recordAlert = useCallback((entry: Omit<AlertLogEntry, 'id' | 'read'>) => {
+    setAlertsLog((prev) => {
+      if (prev[0]?.key === entry.key) return prev;
+      const next: AlertLogEntry[] = [{ ...entry, id: `${entry.time}-${entry.key}`, read: false }, ...prev].slice(0, 50);
+      saveAlertLog(next);
+      return next;
+    });
+  }, []);
+
+  const openAlertsPanel = useCallback(() => {
+    setAlertsPanelOpen(true);
+    setAlertsLog((prev) => {
+      if (!prev.some((e) => !e.read)) return prev;
+      const next = prev.map((e) => ({ ...e, read: true }));
+      saveAlertLog(next);
+      return next;
+    });
+  }, []);
+
+  const clearAlertsLog = useCallback(() => {
+    setAlertsLog([]);
+    saveAlertLog([]);
+    alertLastKeyRef.current = '';
+  }, []);
+
+  const openAlertEntry = useCallback((entry: AlertLogEntry) => {
+    setAlertsPanelOpen(false);
+    setSymbol(entry.symbol);
+    setFrame(entry.frame);
+    openAi();
+  }, [openAi]);
+
+  const alertsUnread = alertsLog.filter((e) => !e.read).length;
 
   const onIslamic = useCallback(() => {
     const next = !islamicMode;
@@ -1657,16 +1697,28 @@ export default function Page() {
 
   useEffect(() => {
     if (!alertsEnabled) return;
-    const top = mergedSetups[0]?.probability ?? autoScan?.topProbability ?? 0;
+    const topSetup = mergedSetups[0];
+    const top = topSetup?.probability ?? autoScan?.topProbability ?? 0;
     const probabilityHit = top >= 85;
     if (!probabilityHit && !astroWindowClose) return;
+    const kind: AlertLogEntry['kind'] = probabilityHit ? 'ai' : 'astro';
+    const setupPart = topSetup?.id || `${symbol}|${frame}`;
+    const key = `${kind}:${symbol}|${frame}|${setupPart}`;
+    // Never repeat the same alert; a genuinely new setup id re-arms it.
+    if (alertLastKeyRef.current === key) return;
     const now = Date.now();
-    if (now - alertThrottleRef.current < 60_000) return;
+    if (now - alertThrottleRef.current < 10_000) return;
+    alertLastKeyRef.current = key;
     alertThrottleRef.current = now;
-    setAlertToast(lang === 'en'
+    const text = lang === 'en'
       ? `AI/GPL alert · ${currentMeta?.code || symbol} ${frame} · ${top}%${astroWindowClose ? ' · aspect window' : ''}`
-      : `تنبيه AI/GPL · ${currentMeta?.code || symbol} ${frame} · ${top}%${astroWindowClose ? ' · نافذة أسبكت' : ''}`);
-  }, [alertsEnabled, mergedSetups, autoScan?.topProbability, astroWindowClose, lang, currentMeta, symbol, frame]);
+      : `تنبيه AI/GPL · ${currentMeta?.code || symbol} ${frame} · ${top}%${astroWindowClose ? ' · نافذة أسبكت' : ''}`;
+    setAlertToast(text);
+    recordAlert({
+      key, time: now, symbol, code: currentMeta?.code || symbol.toUpperCase(), frame,
+      percent: probabilityHit ? top : 0, kind, text,
+    });
+  }, [alertsEnabled, mergedSetups, autoScan?.topProbability, astroWindowClose, lang, currentMeta, symbol, frame, recordAlert]);
 
   useEffect(() => {
     if (!alertToast) return;
@@ -1835,6 +1887,7 @@ export default function Page() {
                   ['factory', '🏭', lang === 'en' ? 'AI Bot' : 'بوت AI', Boolean(aiOpen || modal === 'ai'), () => openFactory()],
                   ['ai', '🧠', lang === 'en' ? 'AI Analyzer' : 'محلل AI', Boolean(toolsActive.ai), () => openAi()],
                   ['sniper', '🎯', lang === 'en' ? 'Sniper' : 'قنص', Boolean(orderFlow.sniper), () => toggleFlow('sniper')],
+                  ['alerts', '🔔', lang === 'en' ? 'Alerts' : 'التنبيهات', Boolean(alertsEnabled), () => openAlertsPanel()],
                   ['indicators', '∿', lang === 'en' ? 'Indicators' : 'مؤشرات', Boolean(gannCfg.showMacd || gannCfg.showRsi || Object.values(indPrefs).some(Boolean)), () => setIndLibOpen(true)],
                   ['undo', '↩', lang === 'en' ? 'Undo' : 'تراجع', false, () => setDrawingUndoToken((v) => v + 1)],
                   ['fullscreen', '⛶', lang === 'en' ? 'Full' : 'ملء', false, () => fullScreen()],
@@ -1845,10 +1898,15 @@ export default function Page() {
                     data-quick-tool={id}
                     aria-pressed={pressed}
                     onClick={onClick}
-                    className={`flex h-8 shrink-0 items-center justify-center gap-1 rounded-lg border px-1.5 sm:px-2 text-[9px] sm:text-[10px] font-bold leading-none ${pressed ? 'border-gold bg-gold/15 text-gold' : id === 'factory' ? 'border-emerald-400/60 bg-emerald-500/10 text-emerald-200' : 'border-line bg-panel text-slate-300'}`}
+                    className={`relative flex h-8 shrink-0 items-center justify-center gap-1 rounded-lg border px-1.5 sm:px-2 text-[9px] sm:text-[10px] font-bold leading-none ${pressed ? 'border-gold bg-gold/15 text-gold' : id === 'factory' ? 'border-emerald-400/60 bg-emerald-500/10 text-emerald-200' : 'border-line bg-panel text-slate-300'}`}
                   >
                     <span translate="no" className="text-[12px] leading-none">{glyph}</span>
                     <span className="whitespace-nowrap">{label}</span>
+                    {id === 'alerts' && alertsUnread > 0 && (
+                      <span data-alerts-unread="true" translate="no" className="absolute -top-1.5 -end-1.5 grid h-4 min-w-4 place-items-center rounded-full bg-rose-500 px-0.5 text-[8px] font-black text-white">
+                        {alertsUnread > 9 ? '9+' : alertsUnread}
+                      </span>
+                    )}
                   </button>
                 ))}
               </div>
@@ -2827,11 +2885,31 @@ export default function Page() {
           translate="no"
           role="status"
           data-ai-alert="true"
-          className="pointer-events-none fixed bottom-20 right-4 z-[70] max-w-[calc(100vw-32px)] rounded-xl border border-gold/70 bg-panel/95 px-3 py-2 text-[11px] font-bold text-gold shadow-2xl"
+          onClick={() => openAi()}
+          className="fixed bottom-[calc(var(--bottom-dock-height,148px)+12px)] right-3 z-[70] flex max-w-[calc(100vw-24px)] cursor-pointer items-center gap-2 rounded-xl border border-gold/70 bg-panel/95 py-2 ps-3 pe-1.5 text-[11px] font-bold text-gold shadow-2xl"
         >
-          {alertToast}
+          <span>{lang === 'en' ? 'Alert only — executes nothing · ' : 'تنبيه فقط • لا ينفذ شيئًا — '}{alertToast}</span>
+          <button
+            type="button"
+            data-ai-alert-close="true"
+            aria-label={lang === 'en' ? 'Dismiss alert' : 'إغلاق التنبيه'}
+            onClick={(e) => { e.stopPropagation(); setAlertToast(''); }}
+            className="grid h-6 w-6 shrink-0 place-items-center rounded-md border border-gold/40 text-gold"
+          >
+            ✕
+          </button>
         </div>
       )}
+      <AlertsPanel
+        open={alertsPanelOpen}
+        onClose={() => setAlertsPanelOpen(false)}
+        lang={lang === 'en' ? 'en' : 'ar'}
+        enabled={alertsEnabled}
+        onToggleEnabled={onAlerts}
+        entries={alertsLog}
+        onClear={clearAlertsLog}
+        onOpenEntry={openAlertEntry}
+      />
       {morningBrief && (
         <div className="fixed inset-0 z-[80] grid place-items-center bg-black/70 p-4 backdrop-blur-sm" role="dialog" aria-label={lang === 'en' ? 'AI Morning Briefing' : 'الملخص الصباحي الذكي'}>
           <div

@@ -836,7 +836,7 @@ export default function Page() {
             ) : (
               <>
                 <button type="button" className="obsidian-pill-account" onClick={() => openAuth('signin')}>
-                  <span className="obsidian-badge gold-3d" translate="no">VIP DEMO</span>
+                  <span className="obsidian-badge gold-3d" translate="no">{lang === 'ar' ? 'زائر' : 'Guest'}</span>
                   <span>{t('nav.signIn')}</span>
                 </button>
                 <button type="button" className="obsidian-pill-demo" onClick={handleDemo}>

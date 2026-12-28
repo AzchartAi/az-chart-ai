@@ -143,7 +143,7 @@ export default function TopBar({
             <div className="four-d-menu-panel fixed left-2 top-[52px] z-[90] w-60 max-w-[calc(100vw-16px)] rounded-xl p-1.5 shadow-2xl" dir="rtl" data-more-panel="true">
               <div className="four-d-menu-header" data-membership-header="true">
                 <span className="font-black tracking-wide" translate="no">AZ Chart.ai</span>
-                <span className="four-d-menu-rank" translate="no">{user?.role || 'VIP DEMO'}</span>
+                <span className="four-d-menu-rank" translate="no">{user?.role || (lang === 'ar' ? 'زائر' : 'Guest')}</span>
               </div>
               <a
                 href="/app-next/account/"
