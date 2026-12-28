@@ -16,6 +16,7 @@ import Sq9Wheel from '@/components/Sq9Wheel';
 import WheelPicker from '@/components/WheelPicker';
 import TradePlanPanel from '@/components/TradePlanPanel';
 import FactoryPanel from '@/components/FactoryPanel';
+import BotFloatingCard from '@/components/BotFloatingCard';
 import DemoManagePanel from '@/components/DemoManagePanel';
 import { demoOrderPnl, demoPriceForOrder, useDemoAccount } from '@/lib/useDemoAccount';
 import YAxisCountdown from '@/components/YAxisCountdown';
@@ -1719,6 +1720,14 @@ export default function Page() {
   // Paper-signal factory: rendered in the mobile analysis dock AND inside
   // the AI drawer (the desktop analysis path — the dock section is hidden
   // on desktop by design). Same element description, two mounts.
+  const openFactory = useCallback(() => {
+    openAi();
+    window.setTimeout(() => {
+      const panel = [...document.querySelectorAll('[data-factory-panel]')]
+        .find((el) => (el as HTMLElement).offsetParent !== null);
+      panel?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 350);
+  }, [openAi]);
   const factoryPanel = (
     <FactoryPanel
       demo={demo}
@@ -1813,41 +1822,6 @@ export default function Page() {
                 onLongPress={openFamilySettings}
                 futureVis={schoolTargetVis}
                 onToggleFuture={(school) => toggleSchoolTarget(school)}
-                aiButton={(
-                  <>
-                  <button
-                    type="button"
-                    data-quick-tool="ai"
-                    data-ai-chip="true"
-                    aria-pressed={Boolean(toolsActive.ai)}
-                    aria-label={t('tool.ai')}
-                    title={t('tool.ai')}
-                    onClick={() => openAi()}
-                    className={`school-tab shrink-0 rounded-lg border px-2.5 py-1.5 text-[10px] font-bold transition ${Boolean(toolsActive.ai) ? 'border-gold bg-gold/15 text-gold' : 'border-gold/45 text-gold hover:border-gold'}`}
-                  >
-                    <span className="ml-1" translate="no" aria-hidden="true">🧠</span>
-                    <span translate="no">{t('tool.ai')}</span>
-                  </button>
-                  <button
-                    type="button"
-                    data-factory-open="true"
-                    aria-label={lang === 'en' ? 'Open signal factory' : 'فتح مصنع الإشارات'}
-                    title={lang === 'en' ? 'Signal factory (paper)' : 'مصنع الإشارات الورقي'}
-                    onClick={() => {
-                      openAi();
-                      window.setTimeout(() => {
-                        const panel = [...document.querySelectorAll('[data-factory-panel]')]
-                          .find((el) => (el as HTMLElement).offsetParent !== null);
-                        panel?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-                      }, 350);
-                    }}
-                    className="school-tab shrink-0 rounded-lg border border-emerald-400/60 bg-emerald-500/10 px-2.5 py-1.5 text-[10px] font-bold text-emerald-200 transition hover:border-emerald-300"
-                  >
-                    <span className="ml-1" translate="no" aria-hidden="true">🏭</span>
-                    <span>{lang === 'en' ? 'Factory' : 'المصنع'}</span>
-                  </button>
-                  </>
-                )}
                 t={t}
              />
               {khulioMode && (
@@ -1856,8 +1830,11 @@ export default function Page() {
               {/* Second row: only small indicators + fullscreen side by side.
                   The AI analyzer button moved to the chart's LEFT side, away from
                   the schools row (owner layout request). */}
-              <div className="no-scrollbar flex items-center justify-end gap-1.5 px-1 pb-1.5" data-quick-tools="true" dir="ltr">
+              <div className="no-scrollbar flex items-center justify-start gap-1 overflow-x-auto px-1 pb-1.5" data-quick-tools="true" dir="rtl">
                 {([
+                  ['factory', '🏭', lang === 'en' ? 'AI Bot' : 'بوت AI', Boolean(aiOpen || modal === 'ai'), () => openFactory()],
+                  ['ai', '🧠', lang === 'en' ? 'AI Analyzer' : 'محلل AI', Boolean(toolsActive.ai), () => openAi()],
+                  ['sniper', '🎯', lang === 'en' ? 'Sniper' : 'قنص', Boolean(orderFlow.sniper), () => toggleFlow('sniper')],
                   ['indicators', '∿', lang === 'en' ? 'Indicators' : 'مؤشرات', Boolean(gannCfg.showMacd || gannCfg.showRsi || Object.values(indPrefs).some(Boolean)), () => setIndLibOpen(true)],
                   ['undo', '↩', lang === 'en' ? 'Undo' : 'تراجع', false, () => setDrawingUndoToken((v) => v + 1)],
                   ['fullscreen', '⛶', lang === 'en' ? 'Full' : 'ملء', false, () => fullScreen()],
@@ -1868,7 +1845,7 @@ export default function Page() {
                     data-quick-tool={id}
                     aria-pressed={pressed}
                     onClick={onClick}
-                    className={`flex h-8 items-center justify-center gap-1 rounded-lg border px-2 text-[10px] font-bold leading-none ${pressed ? 'border-gold bg-gold/15 text-gold' : 'border-line bg-panel text-slate-300'}`}
+                    className={`flex h-8 shrink-0 items-center justify-center gap-1 rounded-lg border px-1.5 sm:px-2 text-[9px] sm:text-[10px] font-bold leading-none ${pressed ? 'border-gold bg-gold/15 text-gold' : id === 'factory' ? 'border-emerald-400/60 bg-emerald-500/10 text-emerald-200' : 'border-line bg-panel text-slate-300'}`}
                   >
                     <span translate="no" className="text-[12px] leading-none">{glyph}</span>
                     <span className="whitespace-nowrap">{label}</span>
@@ -1937,6 +1914,15 @@ export default function Page() {
                     onNetworkError={setNetworkError} retryKey={retryKey} t={t}
                  />
                   <YAxisCountdown frame={frame} />
+                  <BotFloatingCard
+                    demo={demo}
+                    lang={lang === 'en' ? 'en' : 'ar'}
+                    schoolPlan={schoolPlan}
+                    currentSymbol={symbol}
+                    livePrice={livePrice}
+                    pricesBySymbol={demoPricesByKey}
+                    onOpenFactory={openFactory}
+                  />
                   {/* AI analyzer chip now lives beside VOL (left of it in RTL),
                       inside the schools row — owner layout request. */}
                   {/* Drawing: small ✏️ button top-right, in the SAME vertical column

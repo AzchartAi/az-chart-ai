@@ -8,6 +8,7 @@ import type { MetaMap } from '@/lib/data';
 import type { AutoScanResult } from '@/lib/autoScan';
 import { fetchFundingRates } from '@/lib/funding';
 import { auditFunding } from '@/lib/fundingEngine';
+import { buildTradePlan } from '@/lib/tradePlan';
 
 interface Props {
   demo: DemoAccountApi;
@@ -77,7 +78,18 @@ export default function FactoryPanel({
 
   useEffect(() => {
     try { window.localStorage.setItem(MODE_KEY, mode); } catch { /* optional */ }
+    window.dispatchEvent(new CustomEvent('az:factory-mode', { detail: mode }));
   }, [mode]);
+
+  // The floating bot card can toggle the same mode from the chart.
+  useEffect(() => {
+    const onMode = (e: Event) => {
+      const d = (e as CustomEvent).detail;
+      if (d === 'off' || d === 'manual' || d === 'auto') setMode(d);
+    };
+    window.addEventListener('az:factory-mode', onMode);
+    return () => window.removeEventListener('az:factory-mode', onMode);
+  }, []);
 
   const reasonText = useCallback((code: string): string => {
     const map: Record<string, [string, string]> = {
@@ -100,6 +112,41 @@ export default function FactoryPanel({
   const activeFactoryCount = demo.account.orders.filter(
     (o) => o.source?.startsWith('factory:') && o.status !== 'closed',
   ).length;
+
+  // Manual-order companion: for each open manual order, the structure-based
+  // stop/target the bot would suggest from the latest bars of its symbol.
+  // Applying is always an explicit user tap (modifyOrder re-checks >=1.5R).
+  const companionRows = demo.openOrders
+    .filter((o) => !o.source)
+    .slice(0, 3)
+    .map((order) => {
+      const series = market?.series?.find((s) => s.symbol === order.symbol && s.frame === currentFrame)
+        ?? market?.series?.find((s) => s.symbol === order.symbol);
+      if (!series || !series.bars?.length || series.bars.length < 20) return { order, suggestion: null as null | { sl: number; tp1: number; canApply: boolean } };
+      try {
+        const plan = buildTradePlan({
+          school: 'quant',
+          frame: series.frame,
+          direction: order.side === 'buy' ? 'long' : 'short',
+          bars: series.bars,
+          index: series.bars.length - 1,
+          pattern: 'manual-companion',
+        });
+        // Scan fixtures can lag the live feed badly; a plan anchored far
+        // from the user's actual entry is not a usable suggestion.
+        if (Math.abs(plan.entry - order.entry) / Math.max(order.entry, 1) > 0.02) {
+          return { order, suggestion: null };
+        }
+        const tp1 = plan.targets.find((t) => t.rr >= 1.5)?.price ?? plan.targets[0]?.price ?? plan.entry;
+        const risk = Math.abs(order.entry - plan.sl);
+        const reward = Math.abs(tp1 - order.entry);
+        const validSides = order.side === 'buy' ? (plan.sl < order.entry && tp1 > order.entry) : (plan.sl > order.entry && tp1 < order.entry);
+        const canApply = validSides && risk > 0 && reward / risk >= 1.5;
+        return { order, suggestion: { sl: plan.sl, tp1, canApply } };
+      } catch {
+        return { order, suggestion: null };
+      }
+    });
 
   const scanNow = useCallback(async () => {
     if (scanning) return;
@@ -424,6 +471,45 @@ export default function FactoryPanel({
           );
         })}
       </div>
+
+      {companionRows.length > 0 && (
+        <div className="mt-2 rounded-lg border border-sky-400/30 bg-sky-400/5 px-2 py-1.5" data-manual-companion="true">
+          <p className="text-[9px] font-bold text-sky-200">
+            {ar ? 'مرافقة صفقاتك اليدوية' : 'Manual-trade companion'}
+          </p>
+          <p className="text-[8px] text-slate-500">
+            {ar ? 'اقتراح وقف/هدف من آخر بنية — التطبيق بضغطة منك فقط.' : 'Suggested stop/target from latest structure — apply is your tap only.'}
+          </p>
+          {companionRows.map(({ order, suggestion }) => (
+            <div key={order.id} data-companion-order={order.id} className="mt-1 rounded border border-line bg-ink/50 px-2 py-1 text-[9px]">
+              <span translate="no">
+                <b className={order.side === 'buy' ? 'text-emerald-300' : 'text-rose-300'}>{order.side.toUpperCase()}</b>{' '}
+                {order.symbol.toUpperCase()} · @{order.entry.toLocaleString('en-US', { maximumFractionDigits: 2 })}
+              </span>
+              {suggestion ? (
+                <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-slate-400">
+                  <span translate="no">SL {suggestion.sl.toLocaleString('en-US', { maximumFractionDigits: 2 })}</span>
+                  <span translate="no">TP1 {suggestion.tp1.toLocaleString('en-US', { maximumFractionDigits: 2 })}</span>
+                  {suggestion.canApply ? (
+                    <button
+                      type="button"
+                      data-companion-apply={order.id}
+                      onClick={() => demo.modifyOrder(order.id, { sl: suggestion.sl, tp1: suggestion.tp1 })}
+                      className="rounded border border-sky-400/50 bg-sky-400/10 px-1.5 py-0.5 text-[8px] font-bold text-sky-200"
+                    >
+                      {ar ? 'تطبيق المقترح' : 'Apply suggestion'}
+                    </button>
+                  ) : (
+                    <span className="text-slate-500">{ar ? 'لا ينطبق على دخولك الحالي' : 'Does not fit your entry'}</span>
+                  )}
+                </div>
+              ) : (
+                <span className="text-slate-500"> — {ar ? 'لا بيانات كافية بعد' : 'not enough data yet'}</span>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
 
       {blocked.length > 0 && (
         <div className="mt-2 rounded-lg border border-line bg-ink/40 px-2 py-1.5" data-factory-blocked="true">

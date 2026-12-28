@@ -123,10 +123,31 @@ export default function AiAnalysisDrawer({
   const baseVisible = (aiTab === 'past'
     ? setups.filter((setup) => setup.range === 'historical' || isCurrentFusion(setup))
     : setups.filter((setup) => setup.range !== 'historical' && !isStaleSetup(setup))).filter((setup) => matchesChain(setup));
+  // Same geometry as the pinned chart setup (entry/sl/tp1 within 0.5%) —
+  // the merged list can carry the identical trade under a different id, and
+  // showing it twice reads as two different trades (owner report).
+  const entryMidOf = (s: any): number => {
+    const lo = Number(s?.entry?.low); const hi = Number(s?.entry?.high);
+    if (Number.isFinite(lo) && Number.isFinite(hi) && hi > 0) return (lo + hi) / 2;
+    return Number(s?.entry) || 0;
+  };
+  const closePrice = (a: any, b: any): boolean => {
+    const x = Number(a); const y = Number(b);
+    return x > 0 && y > 0 && Math.abs(x - y) / Math.max(x, y) <= 0.005;
+  };
+  const isSameAsChartSetup = (s: any): boolean => Boolean(
+    chartSetup
+    && symbolKeyOf(s) === symbolKeyOf(chartSetup)
+    && normDisp(s?.timeframe ?? s?.frame) === normDisp(chartSetup?.timeframe ?? chartSetup?.frame)
+    && s?.direction === chartSetup?.direction
+    && closePrice(entryMidOf(s), entryMidOf(chartSetup))
+    && closePrice(s?.sl, chartSetup?.sl)
+    && closePrice(s?.tp1, chartSetup?.tp1),
+  );
   // Future tab: the setup actually drawn on the chart is pinned first,
   // bypassing probability/stale exclusion (owner: chart targets must appear).
   const visibleSetups = (aiTab === 'future' && chartSetup && matchesChain(chartSetup)
-    ? [chartSetup, ...baseVisible.filter((setup) => setup.id !== chartSetup.id)]
+    ? [chartSetup, ...baseVisible.filter((setup) => setup.id !== chartSetup.id && !isSameAsChartSetup(setup))]
     : baseVisible);
   const dateKeyOf = (row: any): string => {
     // Some legacy cards stamp `time` as epoch seconds, others as ISO strings.
@@ -385,7 +406,10 @@ export default function AiAnalysisDrawer({
                     className="block w-full rounded-lg border border-line bg-transparent p-3 text-right hover:border-gold"
                   >
                     {chartSetup && setup.id === chartSetup.id && (
-                      <span className="mb-1.5 inline-block rounded border border-gold/60 bg-gold/15 px-1.5 py-0.5 text-[9px] font-bold text-gold" data-ai-chart-setup="true">الصفقة الحية على الشارت</span>
+                      <>
+                        <span className="mb-1.5 inline-block rounded border border-gold/60 bg-gold/15 px-1.5 py-0.5 text-[9px] font-bold text-gold" data-ai-chart-setup="true">الصفقة الحية على الشارت</span>
+                        <span className="mb-1.5 ms-1 inline-block text-[8px] text-slate-400" data-ai-chart-setup-status="true">لسه شغالة حتى الهدف أو الوقف — التاريخ وقت التسجيل</span>
+                      </>
                     )}
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="text-[11px] font-bold text-gold">
