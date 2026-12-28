@@ -7,6 +7,9 @@ export interface DemoSignalInput {
   sl: number;
   tp1: number;
   direction: 'long' | 'short';
+  /** Optional provenance tag (manual | factory:<strategy>). */
+  source?: string;
+  strategyId?: string;
 }
 
 export interface DemoOrder {
@@ -28,6 +31,9 @@ export interface DemoOrder {
   closeReason?: 'TP' | 'SL' | 'Manual';
   trailing?: boolean;
   trailDist?: number;
+  /** Provenance set at placement (manual orders leave this undefined). */
+  source?: string;
+  strategyId?: string;
 }
 
 export interface DemoAccountState {
@@ -57,9 +63,28 @@ export function demoOrderPnl(order: DemoOrder, price: number): number {
   return move * demoEffectiveLots(order) * demoMultiplier(order.symbol);
 }
 
+/** Trustworthy live price for an order, or 0 when its symbol price is unknown. */
+export function demoPriceForOrder(
+  order: Pick<DemoOrder, 'symbol'>,
+  chartSymbol: string,
+  livePrice: number,
+  pricesBySymbol?: Record<string, number>,
+): number {
+  const p = order.symbol === chartSymbol ? livePrice : Number(pricesBySymbol?.[order.symbol]);
+  return Number.isFinite(p) && p > 0 ? p : 0;
+}
+
+export const DEMO_HALF_SPREAD_FRAC = 0.0001;
+
 export function demoMoney(value: number): string {
-  const sign = value > 0 ? '+' : '';
-  return `${sign}$${value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const sign = value > 0 ? '+' : value < 0 ? '-' : '';
+  return `${sign}$${Math.abs(value).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+/** Account balance / equity formatting without a misleading leading '+'. */
+export function demoBalance(value: number): string {
+  const sign = value < 0 ? '-' : '';
+  return `${sign}$${Math.abs(value).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
 function sanitizeOrders(orders: DemoOrder[]): DemoOrder[] {
@@ -118,7 +143,13 @@ function loadSizing(): DemoSizing {
   return { ...DEFAULT_SIZING };
 }
 
-export function useDemoAccount(livePrice: number, priceReady = true, symbol = '') {
+export function useDemoAccount(
+  livePrice: number,
+  priceReady = true,
+  symbol = '',
+  /** Live prices keyed by demo symbol key (e.g. "btc") for non-chart symbols. */
+  pricesBySymbol?: Record<string, number>,
+) {
   const [account, setAccount] = useState<DemoAccountState>({ balance: 10000, orders: [] });
   const [loaded, setLoaded] = useState(false);
   const [sizing, setSizing] = useState<DemoSizing>({ ...DEFAULT_SIZING });
@@ -166,26 +197,30 @@ export function useDemoAccount(livePrice: number, priceReady = true, symbol = ''
       let changed = false;
       let realized = 0;
       const orders = prev.orders.map((order) => {
-        // Only the displayed symbol has a trustworthy live price: touching an
-        // order of another symbol would close it at a price it never saw.
-        if (symbol && order.symbol !== symbol) return order;
+        // Each order is evaluated ONLY at its own symbol's live price: the
+        // chart price for the displayed symbol, or pricesBySymbol for others.
+        // An order with no trustworthy price is left untouched.
+        const orderPrice = order.symbol === symbol
+          ? livePrice
+          : Number(pricesBySymbol?.[order.symbol]);
+        if (!(orderPrice > 0) || !Number.isFinite(orderPrice)) return order;
         if (order.status === 'pending') {
-          const fill = order.side === 'buy' ? livePrice <= order.entry : livePrice >= order.entry;
+          const fill = order.side === 'buy' ? orderPrice <= order.entry : orderPrice >= order.entry;
           if (fill) { changed = true; return { ...order, status: 'open' as const }; }
           return order;
         }
         if (order.status === 'open') {
           if (order.trailing && order.trailDist) {
-            if (order.side === 'buy' && livePrice - order.entry > order.trailDist) {
-              const trailed = livePrice - order.trailDist;
+            if (order.side === 'buy' && orderPrice - order.entry > order.trailDist) {
+              const trailed = orderPrice - order.trailDist;
               if (trailed > order.sl) { changed = true; order = { ...order, sl: trailed }; }
-            } else if (order.side === 'sell' && order.entry - livePrice > order.trailDist) {
-              const trailed = livePrice + order.trailDist;
+            } else if (order.side === 'sell' && order.entry - orderPrice > order.trailDist) {
+              const trailed = orderPrice + order.trailDist;
               if (trailed < order.sl) { changed = true; order = { ...order, sl: trailed }; }
             }
           }
-          const hitTp = order.side === 'buy' ? livePrice >= order.tp1 : livePrice <= order.tp1;
-          const hitSl = order.side === 'buy' ? livePrice <= order.sl : livePrice >= order.sl;
+          const hitTp = order.side === 'buy' ? orderPrice >= order.tp1 : orderPrice <= order.tp1;
+          const hitSl = order.side === 'buy' ? orderPrice <= order.sl : orderPrice >= order.sl;
           if (hitTp || hitSl) {
             changed = true;
             const closePrice = hitTp ? order.tp1 : order.sl;
@@ -205,18 +240,20 @@ export function useDemoAccount(livePrice: number, priceReady = true, symbol = ''
       if (!changed) return prev;
       return { balance: prev.balance + realized, orders };
     });
-  }, [livePrice, priceReady, symbol, account.orders.length]);
+  }, [livePrice, priceReady, symbol, pricesBySymbol, account.orders.length]);
 
   const placeMarket = useCallback((side: 'buy' | 'sell', symbol: string) => {
     if (!priceReady) { flash('بانتظار تحميل السعر الحي أولاً…'); return; }
     if (!livePrice || livePrice <= 0) return;
-    const risk = livePrice * 0.012;
+    const halfSpread = livePrice * 0.0001;
+    const fillPrice = side === 'buy' ? livePrice + halfSpread : Math.max(0, livePrice - halfSpread);
+    const risk = fillPrice * 0.012;
     const effLots = sizing.mode === 'mult' ? sizing.mult * 0.01 : sizing.lot;
     const order: DemoOrder = {
       id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-      symbol, side, lot: effLots, sizeMode: sizing.mode, sizeValue: sizing.mode === 'mult' ? sizing.mult : sizing.lot, entry: livePrice,
-      sl: side === 'buy' ? livePrice - risk : livePrice + risk,
-      tp1: side === 'buy' ? livePrice + risk * 2 : livePrice - risk * 2,
+      symbol, side, lot: effLots, sizeMode: sizing.mode, sizeValue: sizing.mode === 'mult' ? sizing.mult : sizing.lot, entry: fillPrice,
+      sl: side === 'buy' ? fillPrice - risk : fillPrice + risk,
+      tp1: side === 'buy' ? fillPrice + risk * 2 : fillPrice - risk * 2,
       status: 'open', openedAt: Date.now(),
     };
     setAccount((prev) => ({ ...prev, orders: [order, ...prev.orders] }));
@@ -234,13 +271,17 @@ export function useDemoAccount(livePrice: number, priceReady = true, symbol = ''
       flash('مرفوض: العائد/المخاطرة أقل من 1:1.5 أو مستويات غير منطقية — عدّل الوقف أو الهدف أولاً');
       return;
     }
+    const halfSpread = signal.entry * 0.0001;
+    const fillEntry = signal.direction === 'long' ? signal.entry + halfSpread : Math.max(0, signal.entry - halfSpread);
     const order: DemoOrder = {
       id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       symbol, side: signal.direction === 'long' ? 'buy' : 'sell',
       lot: sizing.mode === 'mult' ? sizing.mult * 0.01 : sizing.lot,
       sizeMode: sizing.mode, sizeValue: sizing.mode === 'mult' ? sizing.mult : sizing.lot,
-      entry: signal.entry, sl: signal.sl, tp1: signal.tp1,
+      entry: fillEntry, sl: signal.sl, tp1: signal.tp1,
       status: 'pending', openedAt: Date.now(),
+      ...(signal.source ? { source: signal.source } : {}),
+      ...(signal.strategyId ? { strategyId: signal.strategyId } : {}),
     };
     setAccount((prev) => ({ ...prev, orders: [order, ...prev.orders] }));
     flash('تم تعليق أمر تجريبي عند الدخول ✓');
@@ -276,30 +317,38 @@ export function useDemoAccount(livePrice: number, priceReady = true, symbol = ''
   const closeOrder = useCallback((id: string) => {
     if (!priceReady || !livePrice) return;
     const current = accountRef.current.orders.find((o) => o.id === id);
-    if (current && symbol && current.symbol !== symbol) {
+    if (!current) return;
+    const closePrice = current.symbol === symbol
+      ? livePrice
+      : Number(pricesBySymbol?.[current.symbol]);
+    if (!(closePrice > 0) || !Number.isFinite(closePrice)) {
       flash('بدّل الشارت إلى رمز الصفقة أولًا لإغلاقها بسعرها الصحيح');
       return;
     }
     setAccount((prev) => {
       const target = prev.orders.find((o) => o.id === id);
       if (!target || target.status !== 'open') return prev;
-      const pnl = demoOrderPnl(target, livePrice);
+      const pnl = demoOrderPnl(target, closePrice);
       if (!appliedCloseIds.current.has(id)) appliedCloseIds.current.add(id);
       const orders = prev.orders.map((o) => (o.id === id
-        ? { ...o, status: 'closed' as const, closePrice: livePrice, pnl, closedAt: Date.now(), closeReason: 'Manual' as const }
+        ? { ...o, status: 'closed' as const, closePrice, pnl, closedAt: Date.now(), closeReason: 'Manual' as const }
         : o));
       flash(`تم إغلاق الصفقة · ${demoMoney(pnl)}`);
       return { balance: prev.balance + pnl, orders };
     });
-  }, [livePrice, flash, priceReady, symbol]);
+  }, [livePrice, flash, priceReady, symbol, pricesBySymbol]);
 
   const cancelOrder = useCallback((id: string) => {
     setAccount((prev) => ({ ...prev, orders: prev.orders.filter((o) => o.id !== id) }));
   }, []);
 
-  const deposit = useCallback((sign: 1 | -1, amount: number) => {
+  const deposit = useCallback((sign: 1 | -1, amount: number, lang = 'ar') => {
     const value = Math.max(0, amount || 0);
     if (!value) return;
+    if (sign < 0 && value > accountRef.current.balance) {
+      flash(lang === 'ar' ? 'مرفوض: المبلغ المطلوب سحبه أكبر من الرصيد المتاح' : 'Refused: withdrawal exceeds available balance');
+      return;
+    }
     setAccount((prev) => ({ ...prev, balance: Math.max(0, prev.balance + sign * value) }));
     flash(sign > 0 ? 'تم قبول الإيداع التجريبي ✓' : 'تم السحب التجريبي ✓');
   }, [flash]);
@@ -308,8 +357,11 @@ export function useDemoAccount(livePrice: number, priceReady = true, symbol = ''
   const pendingOrders = useMemo(() => account.orders.filter((o) => o.status === 'pending'), [account.orders]);
   const closedOrders = useMemo(() => account.orders.filter((o) => o.status === 'closed'), [account.orders]);
   const floating = useMemo(
-    () => (priceReady && livePrice > 0 ? openOrders.reduce((sum, o) => sum + demoOrderPnl(o, livePrice), 0) : 0),
-    [openOrders, livePrice, priceReady],
+    () => (priceReady && livePrice > 0 ? openOrders.reduce((sum, o) => {
+      const p = o.symbol === symbol ? livePrice : Number(pricesBySymbol?.[o.symbol]);
+      return Number.isFinite(p) && p > 0 ? sum + demoOrderPnl(o, p) : sum;
+    }, 0) : 0),
+    [openOrders, livePrice, priceReady, symbol, pricesBySymbol],
   );
   const equity = account.balance + floating;
   const perf = useMemo(() => {

@@ -5300,6 +5300,7 @@ export default function GannamoChart({
     const isElliott = kind === 'elliott' || kind === 'wave3' || kind === 'wave5';
     const twoClick = kind === 'trendline' || kind === 'ray' || kind === 'fib-retrace' || kind === 'fib-extension' || kind === 'fib-channel' || kind === 'fib-time' || kind === 'gann-box' || kind === 'long' || kind === 'short' || kind === 'position';
     if (!twoClick && !isHarmonic && !isElliott) {
+      pushDrawingHistory();
       setUserDrawings((prev) => {
         const next = [...prev, { id: `u${Date.now()}-${prev.length}`, tool: kind, points: [point], color: style?.color, width: style?.width, dash: style?.dash === true }];
         persistDrawings(next);
@@ -5337,6 +5338,7 @@ export default function GannamoChart({
     const saveTool = kind === 'position'
       ? (points[1] && points[0] && points[1].price < points[0].price ? 'long' : 'short')
       : kind;
+    pushDrawingHistory();
     setUserDrawings((prev) => {
       const next = [...prev, { id: `u${Date.now()}-${prev.length}-${Math.floor(Math.random() * 1e6)}`, tool: saveTool, points, color: style?.color, width: style?.width, dash: style?.dash === true }];
       persistDrawings(next);

@@ -476,7 +476,7 @@ function findTrend(market: MarketContextResult | null, key: string, code: string
     || (root.length > 2 && row.symbol.toUpperCase().startsWith(root)));
 }
 
-function Sparkline({ closes, positive }: { closes: number[]; positive: boolean }) {
+function Sparkline({ closes, positive, label }: { closes: number[]; positive: boolean; label?: string }) {
   const values = closes.slice(-24);
   if (values.length < 2) return <div className="pulse-spark pulse-spark-empty" aria-hidden="true" />;
   const candles = values.map((c, i) => {
@@ -489,27 +489,30 @@ function Sparkline({ closes, positive }: { closes: number[]; positive: boolean }
   const y = (v: number) => 29 - ((v - min) / span) * 26;
   const slot = 100 / candles.length;
   return (
-    <svg
-      className="pulse-spark"
-      viewBox="0 0 100 32"
-      preserveAspectRatio="none"
-      aria-hidden="true"
-      style={{ filter: `drop-shadow(0 0 5px ${positive ? 'rgba(52,211,153,.45)' : 'rgba(251,146,60,.45)'})` }}
-    >
-      {candles.map((k, i) => {
-        const up = k.c >= k.o;
-        const color = up ? '#34D399' : '#FB923C';
-        const cx = i * slot + slot / 2;
-        const bodyY = Math.min(y(k.o), y(k.c));
-        const bodyH = Math.max(1, Math.abs(y(k.o) - y(k.c)));
-        return (
-          <g key={i} stroke={color}>
-            <line x1={cx} x2={cx} y1={y(k.h)} y2={y(k.l)} strokeWidth="0.7" vectorEffect="non-scaling-stroke" />
-            <rect x={i * slot + slot * 0.22} y={bodyY} width={slot * 0.56} height={bodyH} fill={color} stroke="none" />
-          </g>
-        );
-      })}
-    </svg>
+    <div className="relative" title={label}>
+      <svg
+        className="pulse-spark"
+        viewBox="0 0 100 32"
+        preserveAspectRatio="none"
+        aria-hidden="true"
+        style={{ filter: `drop-shadow(0 0 5px ${positive ? 'rgba(52,211,153,.45)' : 'rgba(251,146,60,.45)'})` }}
+      >
+        {candles.map((k, i) => {
+          const up = k.c >= k.o;
+          const color = up ? '#34D399' : '#FB923C';
+          const cx = i * slot + slot / 2;
+          const bodyY = Math.min(y(k.o), y(k.c));
+          const bodyH = Math.max(1, Math.abs(y(k.o) - y(k.c)));
+          return (
+            <g key={i} stroke={color}>
+              <line x1={cx} x2={cx} y1={y(k.h)} y2={y(k.l)} strokeWidth="0.7" vectorEffect="non-scaling-stroke" />
+              <rect x={i * slot + slot * 0.22} y={bodyY} width={slot * 0.56} height={bodyH} fill={color} stroke="none" />
+            </g>
+          );
+        })}
+      </svg>
+      {label && <span className="pointer-events-none absolute -top-2 end-0 text-[8px] font-bold tracking-wide text-slate-500" translate="no">{label}</span>}
+    </div>
   );
 }
 

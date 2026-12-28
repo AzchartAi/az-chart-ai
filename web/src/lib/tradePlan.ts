@@ -14,6 +14,14 @@
  * The engine is deterministic and pure so it can run in the browser and in tests.
  */
 import type { BarLite } from './marketContext';
+import {
+  costInR,
+  DEFAULT_COST_MODEL,
+  factoryVerdict,
+  maxDrawdownR,
+  tStat,
+  type FactoryVerdictKind,
+} from './costs';
 
 export type Direction = 'long' | 'short';
 
@@ -77,6 +85,10 @@ export interface PlanEvaluation {
   targetsHit: number;
   /** Realised R multiple using the "exit all at last hit target" rule. */
   rMultiple: number;
+  /** Round-trip cost of this plan in R (fees+spread+slippage), always >= 0. */
+  costR?: number;
+  /** rMultiple minus costR (0 while incomplete). */
+  netRMultiple?: number;
   /** Maximum favourable excursion in R. */
   mfeR: number;
   /** Maximum adverse excursion in R (positive number). */
@@ -107,6 +119,18 @@ export interface PatternStat {
   expectancy: number;
   avgRr: number;
   qualified: boolean;
+  /** Net expectancy (R) after the default round-trip cost model. */
+  netExpectancy: number;
+  /** Mean round-trip cost across this pattern's decided trades, in R. */
+  avgCostR: number;
+  /** t-stat of the net R series. */
+  tStat: number;
+  /** Largest peak-to-trough fall of cumulative net R. */
+  maxDrawdownR: number;
+  /** Factory grading of the NET series (PASS/PAPER/REJECT). */
+  verdict: FactoryVerdictKind;
+  /** True only on PASS — the sole gate the paper autopilot may auto-place. */
+  factoryQualified: boolean;
 }
 
 export interface BacktestSummary {
@@ -127,6 +151,14 @@ export interface BacktestSummary {
   profitFactor: number;
   expectancy: number;
   avgRr: number;
+  /** Net expectancy (R) after costs — the headline number for the factory. */
+  netExpectancy: number;
+  /** Mean round-trip cost in R across decided trades. */
+  avgCostR: number;
+  /** t-stat of the net R series (decided trades, chronological). */
+  tStat: number;
+  /** Largest peak-to-trough fall of cumulative net R. */
+  maxDrawdownR: number;
 }
 
 /** Per-school reward profile. `ladder` values are R multiples tried in order. */
@@ -523,6 +555,7 @@ export function evaluatePlan(plan: TradePlan, bars: BarLite[], maxBars = 160): P
   let targetsHit = 0;
   let reachedLeg = false;
   const risk = Math.max(plan.risk, 1e-9);
+  const costR = costInR(plan.entry, risk, DEFAULT_COST_MODEL);
   let mfeR = 0;
   let maeR = 0;
   const legTarget = finite(plan.legTarget, 0);
@@ -548,6 +581,8 @@ export function evaluatePlan(plan: TradePlan, bars: BarLite[], maxBars = 160): P
         hitTp3: targetHits[2] ?? false,
         targetsHit,
         rMultiple: targetsHit > 0 ? plan.targets[targetsHit - 1].rr : -1,
+        costR: Math.round(costR * 10000) / 10000,
+        netRMultiple: Math.round(((targetsHit > 0 ? plan.targets[targetsHit - 1].rr : -1) - costR) * 10000) / 10000,
         mfeR: Math.round(mfeR * 100) / 100,
         maeR: Math.round(maeR * 100) / 100,
         barsToResult: i - plan.anchorIndex,
@@ -576,6 +611,8 @@ export function evaluatePlan(plan: TradePlan, bars: BarLite[], maxBars = 160): P
         hitTp3: targetHits[2] ?? false,
         targetsHit,
         rMultiple: plan.targets[targetsHit - 1].rr,
+        costR: Math.round(costR * 10000) / 10000,
+        netRMultiple: Math.round((plan.targets[targetsHit - 1].rr - costR) * 10000) / 10000,
         mfeR: Math.round(mfeR * 100) / 100,
         maeR: Math.round(maeR * 100) / 100,
         barsToResult: i - plan.anchorIndex,
@@ -593,6 +630,8 @@ export function evaluatePlan(plan: TradePlan, bars: BarLite[], maxBars = 160): P
     hitTp3: targetHits[2] ?? false,
     targetsHit,
     rMultiple: targetsHit > 0 ? plan.targets[targetsHit - 1].rr : 0,
+    costR: Math.round(costR * 10000) / 10000,
+    netRMultiple: 0,
     mfeR: Math.round(mfeR * 100) / 100,
     maeR: Math.round(maeR * 100) / 100,
     barsToResult: end - plan.anchorIndex,
@@ -635,6 +674,13 @@ export function summarise(evaluated: EvaluatedPlan[]): BacktestSummary {
   const medianMfeR = mfeValues.length
     ? Math.round(mfeValues[Math.floor(mfeValues.length / 2)] * 100) / 100
     : 0;
+  const netItems = completed.length ? completed : [];
+  const netSeries = netItems.map((item) => (
+    item.evaluation.netRMultiple ?? (item.evaluation.rMultiple - costInR(item.plan.entry, item.plan.risk, DEFAULT_COST_MODEL))
+  ));
+  const avgCostR = netItems.length
+    ? netItems.reduce((sum, item) => sum + (item.evaluation.costR ?? costInR(item.plan.entry, item.plan.risk, DEFAULT_COST_MODEL)), 0) / netItems.length
+    : 0;
   return {
     samples: evaluated.length,
     completed: completed.length,
@@ -650,6 +696,10 @@ export function summarise(evaluated: EvaluatedPlan[]): BacktestSummary {
     profitFactor: Math.round(pf * 100) / 100,
     expectancy: count ? Math.round((rSum / count) * 100) / 100 : 0,
     avgRr: count ? Math.round((rrSum / count) * 100) / 100 : 0,
+    netExpectancy: netSeries.length ? Math.round((netSeries.reduce((a, b) => a + b, 0) / netSeries.length) * 10000) / 10000 : 0,
+    avgCostR: Math.round(avgCostR * 10000) / 10000,
+    tStat: Math.round(tStat(netSeries) * 100) / 100,
+    maxDrawdownR: maxDrawdownR(netSeries),
   };
 }
 
@@ -663,7 +713,7 @@ export interface PatternGroup {
 /** Group evaluated plans by pattern and produce per-pattern statistics. */
 export function patternStats(
   groups: PatternGroup[],
-  options: { minSamples?: number; threshold?: number } = {},
+  options: { minSamples?: number; threshold?: number; trials?: number } = {},
 ): PatternStat[] {
   const minSamples = options.minSamples ?? 6;
   const threshold = options.threshold ?? 75;
@@ -671,6 +721,10 @@ export function patternStats(
     .map((group) => {
       const summary = summarise(group.evaluated);
       const label = group.evaluated[0]?.plan.pattern ?? group.label;
+      const netSeries = group.evaluated
+        .filter((item) => item.evaluation.completed)
+        .map((item) => item.evaluation.netRMultiple ?? (item.evaluation.rMultiple - (item.evaluation.costR ?? 0)));
+      const verdict = factoryVerdict(netSeries, { trials: options.trials, avgCostR: summary.avgCostR });
       return {
         key: group.key,
         label,
@@ -689,11 +743,19 @@ export function patternStats(
         expectancy: summary.expectancy,
         avgRr: summary.avgRr,
         qualified: summary.samples >= minSamples && summary.winRate >= threshold && summary.expectancy > 0,
+        netExpectancy: summary.netExpectancy,
+        avgCostR: summary.avgCostR,
+        tStat: summary.tStat,
+        maxDrawdownR: summary.maxDrawdownR,
+        verdict: verdict.verdict,
+        factoryQualified: verdict.verdict === 'PASS',
       };
     })
     .sort((a, b) => {
+      if (a.factoryQualified !== b.factoryQualified) return a.factoryQualified ? -1 : 1;
+      if (a.verdict !== b.verdict) return a.verdict === 'PASS' ? -1 : a.verdict === 'PAPER' && b.verdict === 'REJECT' ? -1 : 1;
       if (a.qualified !== b.qualified) return a.qualified ? -1 : 1;
-      return b.winRate - a.winRate || b.expectancy - a.expectancy || b.samples - a.samples;
+      return b.winRate - a.winRate || b.netExpectancy - a.netExpectancy || b.samples - a.samples;
     });
 }
 

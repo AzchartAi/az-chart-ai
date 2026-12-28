@@ -1,7 +1,7 @@
 'use client';
 
 import { Fragment, useState, type ReactNode } from 'react';
-import { demoMoney, demoOrderPnl, type DemoAccountApi, type DemoSignalInput } from '@/lib/useDemoAccount';
+import { demoBalance, demoMoney, demoOrderPnl, demoPriceForOrder, type DemoAccountApi, type DemoSignalInput } from '@/lib/useDemoAccount';
 
 interface Props {
   demo: DemoAccountApi;
@@ -9,10 +9,12 @@ interface Props {
   livePrice: number;
   lang: 'ar' | 'en';
   signal?: DemoSignalInput | null;
+  /** Live prices for non-chart symbols (paper autopilot multi-symbol orders). */
+  pricesBySymbol?: Record<string, number>;
 }
 
 /** Demo account management sheet content (top pill → floating window). */
-export default function DemoManagePanel({ demo, symbol, livePrice, lang, signal }: Props) {
+export default function DemoManagePanel({ demo, symbol, livePrice, lang, signal, pricesBySymbol }: Props) {
   const ar = lang === 'ar';
   const [tab, setTab] = useState<'open' | 'pending' | 'closed' | 'perf'>('open');
   const [amount, setAmount] = useState('10000');
@@ -55,6 +57,7 @@ export default function DemoManagePanel({ demo, symbol, livePrice, lang, signal 
     return (
       <div data-demo-detail={order.id} className="mt-1 space-y-0.5 rounded-lg border border-gold/25 bg-black/30 px-2 py-1.5 text-[8px]">
         {cell(ar ? 'الرمز' : 'Symbol', `${order.symbol.toUpperCase()} · ${order.side.toUpperCase()}`)}
+        {order.source && cell(ar ? 'المصدر' : 'Source', <span translate="no">{order.source}{order.strategyId ? ` · ${order.strategyId}` : ''}</span>)}
         {cell(ar ? 'الحجم' : 'Size', order.sizeMode === 'mult' ? `×${order.sizeValue}` : `${order.lot} lot`)}
         {cell(ar ? 'الدخول' : 'Entry', px(order.entry))}
         {cell(ar ? 'وقف الخسارة' : 'SL', px(order.sl))}
@@ -86,7 +89,7 @@ export default function DemoManagePanel({ demo, symbol, livePrice, lang, signal 
         </div>
         <span className="flex items-center gap-1">
           <span className="rounded border border-line px-1.5 py-0.5 text-[9px] text-slate-400" translate="no">
-            {ar ? 'الرصيد' : 'Balance'} <b className="text-slate-100">{demoMoney(account.balance)}</b>
+            {ar ? 'الرصيد' : 'Balance'} <b className="text-slate-100">{demoBalance(account.balance)}</b>
           </span>
           <button
             type="button"
@@ -251,13 +254,14 @@ export default function DemoManagePanel({ demo, symbol, livePrice, lang, signal 
         {tab === 'open' && (openOrders.length === 0
           ? <p className="text-[10px] text-slate-500">{ar ? 'لا صفقات مفتوحة بعد. استخدم زري الشراء والبيع أسفل الشارت.' : 'No open orders yet.'}</p>
           : openOrders.map((order) => {
-            const pnl = livePrice > 0 ? demoOrderPnl(order, livePrice) : 0;
+            const ownPrice = demoPriceForOrder(order, symbol, livePrice, pricesBySymbol);
+            const pnl = ownPrice > 0 ? demoOrderPnl(order, ownPrice) : 0;
             return (
               <Fragment key={order.id}>
                 <div data-demo-row={order.id} onClick={(e) => { if ((e.target as HTMLElement).closest('button')) return; toggleDetail(order.id); }} className="flex cursor-pointer items-center justify-between gap-2 rounded-lg border border-line bg-ink/50 px-2 py-1.5 text-[9px]">
                   <span translate="no">
                     <b className={order.side === 'buy' ? 'text-emerald-300' : 'text-rose-300'}>{order.side.toUpperCase()}</b>{' '}
-                    {order.symbol.toUpperCase()} · {order.sizeMode === 'mult' ? `×${order.sizeValue}` : `${order.lot} lot`} · @{order.entry.toLocaleString('en-US', { maximumFractionDigits: 2 })}
+                    {order.symbol.toUpperCase()} · {order.sizeMode === 'mult' ? `×${order.sizeValue}` : `${order.lot} lot`} · @{order.entry.toLocaleString('en-US', { maximumFractionDigits: 2 })}{order.source && <span className="ms-1 rounded border border-gold/50 bg-gold/10 px-1 text-[8px] text-gold" translate="no">{order.source}</span>}
                   </span>
                   <span className="flex items-center gap-1.5">
                     <b className={pnl >= 0 ? 'text-emerald-300' : 'text-rose-300'} translate="no">{demoMoney(pnl)}</b>
@@ -277,7 +281,7 @@ export default function DemoManagePanel({ demo, symbol, livePrice, lang, signal 
               <div data-demo-row={order.id} onClick={(e) => { if ((e.target as HTMLElement).closest('button')) return; toggleDetail(order.id); }} className="flex cursor-pointer items-center justify-between gap-2 rounded-lg border border-line bg-ink/50 px-2 py-1.5 text-[9px]">
                 <span translate="no">
                   <b className={order.side === 'buy' ? 'text-emerald-300' : 'text-rose-300'}>{order.side.toUpperCase()}</b>{' '}
-                  {order.symbol.toUpperCase()} · {order.sizeMode === 'mult' ? `×${order.sizeValue}` : `${order.lot} lot`} · @{order.entry.toLocaleString('en-US', { maximumFractionDigits: 2 })}
+                  {order.symbol.toUpperCase()} · {order.sizeMode === 'mult' ? `×${order.sizeValue}` : `${order.lot} lot`} · @{order.entry.toLocaleString('en-US', { maximumFractionDigits: 2 })}{order.source && <span className="ms-1 rounded border border-gold/50 bg-gold/10 px-1 text-[8px] text-gold" translate="no">{order.source}</span>}
                 </span>
                 <button type="button" data-demo-cancel={order.id} onClick={() => demo.cancelOrder(order.id)} className="rounded border border-line px-1.5 py-0.5 font-bold text-slate-200">✕</button>
               </div>
@@ -291,7 +295,7 @@ export default function DemoManagePanel({ demo, symbol, livePrice, lang, signal 
               <div data-demo-row={order.id} onClick={() => toggleDetail(order.id)} className="flex cursor-pointer items-center justify-between gap-2 rounded-lg border border-line bg-ink/50 px-2 py-1.5 text-[9px]">
                 <span translate="no">
                   <b className={order.side === 'buy' ? 'text-emerald-300' : 'text-rose-300'}>{order.side.toUpperCase()}</b>{' '}
-                  {order.symbol.toUpperCase()} · {order.sizeMode === 'mult' ? `×${order.sizeValue}` : `${order.lot} lot`} · @{order.entry.toLocaleString('en-US', { maximumFractionDigits: 2 })}
+                  {order.symbol.toUpperCase()} · {order.sizeMode === 'mult' ? `×${order.sizeValue}` : `${order.lot} lot`} · @{order.entry.toLocaleString('en-US', { maximumFractionDigits: 2 })}{order.source && <span className="ms-1 rounded border border-gold/50 bg-gold/10 px-1 text-[8px] text-gold" translate="no">{order.source}</span>}
                   {' '}→ {order.closePrice?.toLocaleString('en-US', { maximumFractionDigits: 2 })}
                 </span>
                 <span className="flex items-center gap-1.5">

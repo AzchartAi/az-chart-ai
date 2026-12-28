@@ -64,6 +64,8 @@ export default function SchoolPerformanceCard({ plan, onJump }: Props) {
       data-school-setups={plan.totalSetups}
       data-school-winrate={plan.winRate}
       data-school-profit-factor={plan.profitFactor}
+      data-school-net-expectancy={plan.netExpectancy ?? 0}
+      data-school-tstat={plan.tStat ?? 0}
       data-school-hit-tp3={plan.pastSetups.filter((item) => item.hitTp3).length}
       data-school-scanned-bars={plan.scannedBars}
     >
@@ -88,6 +90,7 @@ export default function SchoolPerformanceCard({ plan, onJump }: Props) {
         <span translate="no">SCANNED {plan.scannedBars} BARS</span>
         <span translate="no">FRAMES {plan.framesScanned.join(' / ')}</span>
         <span translate="no">EXPECTANCY {plan.expectancy}R</span>
+        <span translate="no">NET {(plan.netExpectancy ?? 0)}R · t {(plan.tStat ?? 0)} · DD {(plan.maxDrawdownR ?? 0)}R</span>
         <span translate="no">COMPLETED {plan.completed}</span>
         <span translate="no">PERIOD {periodText}</span>
         {frameStat && <span translate="no">THIS FRAME {frameStat.frame}: {frameStat.winRate}% · n={frameStat.setups}</span>}

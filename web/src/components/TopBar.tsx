@@ -66,6 +66,9 @@ interface Props {
   alertsEnabled?: boolean;
   islamicMode?: boolean;
   modeToggle?: ReactNode;
+  /** Desktop path to the demo account sheet (the pill itself is mobile-only). */
+  onOpenDemo?: () => void;
+  onOpenKhulio?: () => void;
   t: Translator;
 }
 
@@ -100,7 +103,7 @@ export default function TopBar({
   onToggleAdvanced, onOpenAdvancedSettings, onOpenAi, onToggleLang, onFullScreen, onTemplatesAnchor,
   user, onOpenAuth, onSignOut, onAutoScan, autoScanActive,
   onTrackPivot, onMorningBrief, onAlerts, onIslamic, onExport, onBackup,
-  alertsEnabled = false, islamicMode = false, modeToggle, t,
+  alertsEnabled = false, islamicMode = false, modeToggle, onOpenDemo, onOpenKhulio, t,
 }: Props) {
   const [moreOpen, setMoreOpen] = useState(false);
   const [templatesOpen, setTemplatesOpen] = useState(false);
@@ -175,6 +178,21 @@ export default function TopBar({
                   <button onClick={() => closeAndRun(() => onOpenAuth('demo' as AuthMode))} className={menuItemClass}>
                     <span translate="no">{lang === 'en' ? '⚡ Instant Demo' : '⚡ دخول تجريبي فوري'}</span><span translate="no">⚡</span>
                   </button>
+                </>
+              )}
+              {(onOpenDemo || onOpenKhulio) && (
+                <>
+                  <div className="four-d-menu-section" translate="no">{lang === 'en' ? 'ACCOUNT' : 'الحساب'}</div>
+                  {onOpenDemo && (
+                    <button onClick={() => closeAndRun(onOpenDemo)} className={menuItemClass} data-menu-action="demo">
+                      <span translate="no">{lang === 'en' ? '💵 Demo account' : '💵 الحساب التجريبي'}</span><span translate="no">📋</span>
+                    </button>
+                  )}
+                  {onOpenKhulio && (
+                    <button onClick={() => closeAndRun(onOpenKhulio)} className={menuItemClass} data-menu-action="khulio">
+                      <span translate="no">{lang === 'en' ? '✦ Khulio mode' : '✦ وضع خوليو'}</span><span translate="no">✦</span>
+                    </button>
+                  )}
                 </>
               )}
               <div className="four-d-menu-section" translate="no">{lang === 'en' ? 'AI & TOOLS' : 'الذكاء الاصطناعي والأدوات'}</div>

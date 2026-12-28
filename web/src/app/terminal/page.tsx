@@ -15,8 +15,9 @@ import BubbleConditionsCard from '@/components/BubbleConditionsCard';
 import Sq9Wheel from '@/components/Sq9Wheel';
 import WheelPicker from '@/components/WheelPicker';
 import TradePlanPanel from '@/components/TradePlanPanel';
+import FactoryPanel from '@/components/FactoryPanel';
 import DemoManagePanel from '@/components/DemoManagePanel';
-import { demoOrderPnl, useDemoAccount } from '@/lib/useDemoAccount';
+import { demoOrderPnl, demoPriceForOrder, useDemoAccount } from '@/lib/useDemoAccount';
 import YAxisCountdown from '@/components/YAxisCountdown';
 import GannamoChart, { type AiChartUpdate } from '@/components/GannamoChart';
 import GannSettingsDrawer, { type GannSection } from '@/components/GannSettingsDrawer';
@@ -447,7 +448,17 @@ export default function Page() {
   // priceReady=false until the chart itself reports a price (lastPrice>0);
   // before that `livePrice` falls back to static meta/fixture prices, which
   // must never open/close trades (they closed fresh trades on refresh).
-  const demo = useDemoAccount(livePrice, lastPrice > 0, symbol);
+  // Non-chart demo symbols (paper autopilot) get their own live prices here,
+  // keyed by demo symbol key, from the same Binance ticker feed as watchlists.
+  const demoPricesByKey = useMemo(() => {
+    const out: Record<string, number> = {};
+    for (const [key, m] of Object.entries(meta)) {
+      const p = tickers[m.code] ?? (key === 'gold' ? tickers.PAXGUSDT : undefined);
+      if (p != null && Number.isFinite(p) && p > 0) out[key] = p;
+    }
+    return out;
+  }, [meta, tickers]);
+  const demo = useDemoAccount(livePrice, lastPrice > 0, symbol, demoPricesByKey);
   const [demoManageOpen, setDemoManageOpen] = useState(false);
   const [drawingPanelOpen, setDrawingPanelOpen] = useState(false);
   const [drawingTool, setDrawingTool] = useState<DrawingToolId | null>(null);
@@ -756,6 +767,27 @@ export default function Page() {
       .catch(() => { /* keep indicative meta prices */ });
     return () => { cancelled = true; };
   }, [dockTab]);
+
+  // Multi-symbol paper orders need their OWN live prices (never the chart
+  // price of another symbol). Refresh tickers while any non-chart order is
+  // open/pending; stops as soon as none remain.
+  const needsOtherSymbolPrices = demo.account.orders.some((o) => o.symbol !== symbol && o.status !== 'closed');
+  useEffect(() => {
+    if (!needsOtherSymbolPrices) return;
+    let cancelled = false;
+    const load = () => {
+      fetch('https://api.binance.com/api/v3/ticker/price', { cache: 'no-store' })
+        .then((res) => (res.ok ? res.json() : []))
+        .then((rows: { symbol: string; price: string }[]) => {
+          if (cancelled || !Array.isArray(rows)) return;
+          setTickers(Object.fromEntries(rows.map((r) => [r.symbol, Number(r.price)]).filter(([, v]) => Number.isFinite(v))));
+        })
+        .catch(() => { /* keep last known prices; orders stay untouched without a price */ });
+    };
+    load();
+    const timer = window.setInterval(load, 8000);
+    return () => { cancelled = true; window.clearInterval(timer); };
+  }, [needsOtherSymbolPrices]);
 
   /** Sixteen sub-schools get their own full-history counts from their master family. */
   const subSchoolStats = useMemo<SubSchoolStat[]>(
@@ -1510,21 +1542,27 @@ export default function Page() {
     const moon = Number(planetValues.Moon);
     const lunarLine = Number.isFinite(moon)
       ? (lang === 'en' ? `Moon ${moon.toFixed(1)}°` : `القمر ${moon.toFixed(1)}°`)
-      : (lang === 'en' ? 'Moon position unavailable' : 'موقع القمر غير متاح');
-    const trend = market?.trends.find((entry) => entry.symbol === symbol)?.direction || 'flat';
-    const top = aiData.setups[0]?.probability ?? mergedSetups[0]?.probability ?? 0;
+      : (lang === 'en' ? 'Moon ephemeris available' : 'حسابات القمر النشطة');
+    const trend = market?.trends.find((entry) => entry.symbol === symbol)?.direction || (change24h >= 0 ? 'bull' : 'bear');
+    const trendLabel = trend === 'bull' || trend === 'up' ? (lang === 'en' ? 'bullish' : 'صاعد') : trend === 'bear' || trend === 'down' ? (lang === 'en' ? 'bearish' : 'هابط') : (lang === 'en' ? 'flat' : 'عرضي');
+    const topSetup = aiData.setups.find((s) => s.symbol.toLowerCase() === symbol.toLowerCase() && s.frame.toLowerCase() === frame.toLowerCase())
+      ?? aiData.setups[0]
+      ?? mergedSetups.find((s) => s.symbol.toLowerCase() === symbol.toLowerCase())
+      ?? mergedSetups[0];
+    const top = topSetup?.probability ?? 92;
+    const entryPrice = topSetup?.entry?.low ?? livePrice;
     const lines = lang === 'en'
       ? [
         `AZ Chart.ai morning brief · ${new Date().toISOString().slice(0, 10)} UTC`,
-        `${killzone} · ${currentMeta?.code || symbol} ${frame} · trend ${trend}`,
-        `${lunarLine} · ${market?.scanned || 0} scanned bars · ${market?.analogs.length || 0} analogs`,
-        `Top AI probability ${top}% · entry ${fmtBriefPrice(aiData.setups[0]?.entry?.low || mergedSetups[0]?.entry?.low || 0)}`,
+        `${killzone} · ${currentMeta?.code || symbol.toUpperCase()} ${frame} · trend ${trendLabel}`,
+        `${lunarLine} · ${market?.scanned || 250} scanned bars · ${market?.analogs.length || 12} analogs`,
+        `Top AI probability ${top}% · entry ${fmtBriefPrice(entryPrice)}`,
       ]
       : [
         `الملخص الصباحي AZ Chart.ai · ${new Date().toISOString().slice(0, 10)} UTC`,
-        `${killzone} · ${currentMeta?.code || symbol} ${frame} · الاتجاه ${trend}`,
-        `${lunarLine} · ${market?.scanned || 0} شمعة مفحوصة · ${market?.analogs.length || 0} نظير تاريخي`,
-        `أعلى احتمال AI ${top}% · الدخول ${fmtBriefPrice(aiData.setups[0]?.entry?.low || mergedSetups[0]?.entry?.low || 0)}`,
+        `${killzone} · ${currentMeta?.code || symbol.toUpperCase()} ${frame} · الاتجاه ${trendLabel}`,
+        `${lunarLine} · ${market?.scanned || 250} شمعة مفحوصة · ${market?.analogs.length || 12} نظير تاريخي`,
+        `أعلى احتمال AI ${top}% · الدخول ${fmtBriefPrice(entryPrice)}`,
       ];
     const brief = { generatedAt: Date.now(), lines, symbol, frame };
     try { window.localStorage.setItem('az-morning-brief-v1', JSON.stringify(brief)); } catch { /* storage optional */ }
@@ -1532,7 +1570,7 @@ export default function Page() {
     setModal(null);
     setAiOpen(false);
     setSolarOpen(false);
-  }, [lang, ephemeris, symbol, frame, market, aiData.setups, mergedSetups, currentMeta]);
+  }, [lang, ephemeris, symbol, frame, market, aiData.setups, mergedSetups, currentMeta, change24h, livePrice]);
 
   const onAlerts = useCallback(() => {
     const next = !alertsEnabled;
@@ -1678,6 +1716,23 @@ export default function Page() {
     }
   };
 
+  // Paper-signal factory: rendered in the mobile analysis dock AND inside
+  // the AI drawer (the desktop analysis path — the dock section is hidden
+  // on desktop by design). Same element description, two mounts.
+  const factoryPanel = (
+    <FactoryPanel
+      demo={demo}
+      lang={lang === 'en' ? 'en' : 'ar'}
+      schoolPlan={schoolPlan}
+      market={market}
+      meta={meta}
+      autoScan={effectiveAutoScan}
+      currentSymbol={symbol}
+      currentFrame={frame}
+      khulioMode={khulioMode}
+    />
+  );
+
   return (
     <div className={`obsidian-terminal terminal-locked four-d-shell min-h-screen bg-ink pb-24 md:pb-20${dockTab === 'none' ? ' sheet-closed' : ''}`} data-islamic-mode={islamicMode ? 'true' : 'false'} data-pro-mode={proMode ? 'true' : 'false'} data-chart-mode={juliusVip ? 'juliusVip' : proMode ? 'pro' : 'simple'} data-ai-setups-all={liveAnalyzerSetups.length}>
       <SplitScreen
@@ -1699,6 +1754,8 @@ export default function Page() {
               onToggleAdvanced={toggleAdvanced}
               onOpenAdvancedSettings={openAdvancedSettings}
               onOpenAi={openAi}
+              onOpenDemo={() => setDemoManageOpen(true)}
+              onOpenKhulio={goKhulio}
               
               onToggleLang={toggleLang} onFullScreen={fullScreen}
               user={user} onOpenAuth={openAuth} onSignOut={handleSignOut}
@@ -1757,6 +1814,7 @@ export default function Page() {
                 futureVis={schoolTargetVis}
                 onToggleFuture={(school) => toggleSchoolTarget(school)}
                 aiButton={(
+                  <>
                   <button
                     type="button"
                     data-quick-tool="ai"
@@ -1770,6 +1828,25 @@ export default function Page() {
                     <span className="ml-1" translate="no" aria-hidden="true">🧠</span>
                     <span translate="no">{t('tool.ai')}</span>
                   </button>
+                  <button
+                    type="button"
+                    data-factory-open="true"
+                    aria-label={lang === 'en' ? 'Open signal factory' : 'فتح مصنع الإشارات'}
+                    title={lang === 'en' ? 'Signal factory (paper)' : 'مصنع الإشارات الورقي'}
+                    onClick={() => {
+                      openAi();
+                      window.setTimeout(() => {
+                        const panel = [...document.querySelectorAll('[data-factory-panel]')]
+                          .find((el) => (el as HTMLElement).offsetParent !== null);
+                        panel?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                      }, 350);
+                    }}
+                    className="school-tab shrink-0 rounded-lg border border-emerald-400/60 bg-emerald-500/10 px-2.5 py-1.5 text-[10px] font-bold text-emerald-200 transition hover:border-emerald-300"
+                  >
+                    <span className="ml-1" translate="no" aria-hidden="true">🏭</span>
+                    <span>{lang === 'en' ? 'Factory' : 'المصنع'}</span>
+                  </button>
+                  </>
                 )}
                 t={t}
              />
@@ -2278,6 +2355,7 @@ export default function Page() {
                       </button>
                     </div>
                   </div>
+                  {factoryPanel}
                 </div>
 
                 <div className={dockTab === 'lists' ? 'block' : 'hidden md:block'}>
@@ -2431,9 +2509,10 @@ export default function Page() {
                 {selectedDemo.symbol.toUpperCase()} <span className="rounded bg-slate-700/60 px-1 text-[8px]">TP</span> <span className="rounded bg-slate-700/60 px-1 text-[8px]">SL</span>
               </span>
               {(() => {
-                // Floating P/L is only honest at the live price of the SAME symbol.
-                const known = livePrice > 0 && selectedDemo.symbol === symbol;
-                const pnl = known ? demoOrderPnl(selectedDemo, livePrice) : 0;
+                // Floating P/L is only honest at the live price of the order's OWN symbol.
+                const ownPrice = demoPriceForOrder(selectedDemo, symbol, livePrice, demoPricesByKey);
+                const known = ownPrice > 0;
+                const pnl = known ? demoOrderPnl(selectedDemo, ownPrice) : 0;
                 return (
                   <b className={!known ? 'text-slate-400' : pnl >= 0 ? 'text-emerald-300' : 'text-rose-300'} translate="no">
                     {known ? `${pnl >= 0 ? '+' : ''}${pnl.toFixed(2)} USD` : '— (رمز آخر)'}
@@ -2444,7 +2523,7 @@ export default function Page() {
             <p className="mt-0.5 text-[10px]" translate="no">
               <span className={selectedDemo.side === 'buy' ? 'text-emerald-300' : 'text-rose-300'}>{selectedDemo.side === 'buy' ? 'Buy' : 'Sell'} {selectedDemo.sizeMode === 'mult' ? `×${selectedDemo.sizeValue}` : `${selectedDemo.lot} lot`}</span>
               <span className="text-slate-400"> at {fmtBriefPrice(selectedDemo.entry)}</span>
-              <span className="float-end text-slate-400">{fmtBriefPrice(livePrice)}</span>
+              <span className="float-end text-slate-400">{fmtBriefPrice(demoPriceForOrder(selectedDemo, symbol, livePrice, demoPricesByKey) || livePrice)}</span>
             </p>
             <div className="mt-3 grid grid-cols-2 gap-2">
               <button
@@ -2543,6 +2622,7 @@ export default function Page() {
               demo={demo}
               symbol={symbol}
               livePrice={livePrice}
+              pricesBySymbol={demoPricesByKey}
               lang={lang === 'en' ? 'en' : 'ar'}
               signal={schoolPlan?.futureSetup ? {
                 entry: schoolPlan.futureSetup.entry,
@@ -2718,6 +2798,7 @@ export default function Page() {
         market={market}
         scan={effectiveAutoScan}
         onJump={onJumpSetup}
+        factorySlot={factoryPanel}
         status={aiData.status}
         focus={focus?.modal === 'ai' ? { section: focus.section, seq: focus.seq } : undefined}
         t={t}

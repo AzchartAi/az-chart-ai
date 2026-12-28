@@ -163,6 +163,18 @@ export default function TradePlanPanel({ plans, fused, symbol, frame, lang, live
                   <span className={`rounded border px-1.5 py-0.5 text-[9px] ${plan.futureQualified ? 'border-emerald-500/50 text-emerald-300' : 'border-amber-500/50 text-amber-300'}`} translate="no">
                     {plan.futureQualified ? `≥ ${QUALIFY_THRESHOLD}% ✓` : lang === 'ar' ? `أقل من ${QUALIFY_THRESHOLD}%` : `< ${QUALIFY_THRESHOLD}%`}
                   </span>
+                  {(() => {
+                    const best = plan.patterns.some((p) => p.factoryQualified)
+                      ? 'PASS'
+                      : plan.patterns.some((p) => p.verdict === 'PAPER')
+                        ? 'PAPER'
+                        : 'REJECT';
+                    return (
+                      <span data-factory-verdict={plan.school} className={`rounded border px-1.5 py-0.5 text-[9px] font-bold ${best === 'PASS' ? 'border-emerald-500/60 bg-emerald-500/10 text-emerald-300' : best === 'PAPER' ? 'border-amber-500/60 bg-amber-500/10 text-amber-300' : 'border-rose-500/40 text-rose-300'}`} translate="no">
+                        {lang === 'ar' ? 'مصنع' : 'Factory'} {best}
+                      </span>
+                    );
+                  })()}
                 </span>
                 <span className="flex items-center gap-1.5 text-[9px] text-slate-400" translate="no">
                   <span>TP1 <b className="text-emerald-300">{plan.winRate}%</b></span>
@@ -186,6 +198,8 @@ export default function TradePlanPanel({ plans, fused, symbol, frame, lang, live
                 {(plan.levelRates[3] ?? 0) > 0 && <span>TP4 {plan.levelRates[3]}%</span>}
                 <span>{lang === 'ar' ? 'ساق' : 'Leg'} {plan.legRate}% · {plan.medianMfeR}R</span>
                 <span>PF {plan.profitFactor.toFixed(2)}</span><span>Exp {plan.expectancy}R</span>
+                <span data-school-net-exp={plan.school} className={(plan.netExpectancy ?? 0) > 0 ? 'text-emerald-300' : 'text-rose-300'}>Net {(plan.netExpectancy ?? 0).toFixed(2)}R</span>
+                <span>t {(plan.tStat ?? 0).toFixed(1)} · DD {(plan.maxDrawdownR ?? 0).toFixed(0)}R</span>
               </div>
 
               {open && (

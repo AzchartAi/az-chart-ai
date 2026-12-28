@@ -64,7 +64,7 @@ canvas { display: block; }
 
 .obsidian-root {
   min-height: 100vh;
-  overflow-x: hidden;
+  overflow-x: clip;
   color: #cbd5e1;
   background:
     radial-gradient(1100px 620px at 78% 6%, rgba(180, 83, 9, .22), transparent 65%),
@@ -1728,7 +1728,64 @@ canvas { display: block; }
 .obsidian-hero h1 { font-size: clamp(34px, 3.6vw, 56px); line-height: 1.28; }
 .obsidian-hero h1 .hero-complement { margin-top: 6px; line-height: 1.32; }
 .obsidian-install { white-space: nowrap; }
-.obsidian-actions-pill { gap: 6px; padding: 4px 8px; }
+.obsidian-actions-pill {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 6px;
+  margin-inline-start: auto;
+  flex: 0 0 auto;
+  padding: 5px 8px;
+  border-radius: 999px;
+}
+.obsidian-actions-pill .obsidian-install,
+.obsidian-actions-pill .obsidian-lang,
+.obsidian-actions-pill .obsidian-pill-account,
+.obsidian-actions-pill .obsidian-pill-demo,
+.obsidian-actions-pill .obsidian-pill-signout {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex: 0 0 auto;
+  min-height: 32px;
+  margin: 0;
+  padding: 0 11px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+}
+.obsidian-actions-pill .obsidian-install {
+  border: 1px solid rgba(245, 158, 11, .34);
+  background: rgba(245, 158, 11, .08);
+  color: #FDE68A;
+}
+.obsidian-actions-pill .obsidian-pill-account {
+  border: 1px solid rgba(245, 158, 11, .28);
+  background: rgba(14, 18, 26, .65);
+  color: #e2e8f0;
+}
+.obsidian-actions-pill .obsidian-pill-demo,
+.obsidian-actions-pill .obsidian-pill-signout {
+  border: 1px solid rgba(52, 211, 153, .4);
+  background: rgba(16, 185, 129, .12);
+  color: #a7f3d0;
+}
+.obsidian-actions-pill .obsidian-pill-divider {
+  width: 1px;
+  height: 18px;
+  flex: 0 0 auto;
+  background: rgba(245, 158, 11, .25);
+}
+.obsidian-actions-pill .obsidian-badge {
+  padding: 3px 7px;
+  font-size: 9px;
+  line-height: 1;
+  white-space: nowrap;
+}
+.obsidian-actions-pill .obsidian-lang { min-width: 38px; padding: 0 9px; }
 
 @media (max-width: 767px) {
   .school-stat { padding: 9px; }

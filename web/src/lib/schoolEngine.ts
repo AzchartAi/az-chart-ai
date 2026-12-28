@@ -70,6 +70,11 @@ export interface SchoolPlan {
   profitFactor: number;
   expectancy: number;
   avgRr: number;
+  /** Net-expectancy fields (after round-trip costs); 0 until measured. */
+  netExpectancy: number;
+  avgCostR: number;
+  tStat: number;
+  maxDrawdownR: number;
   dominantPattern: string;
   byFrame: SchoolFrameStat[];
   pastSetups: SchoolSetup[];
@@ -158,6 +163,10 @@ function combinePlans(
   base.profitFactor = Math.round((usable.reduce((sum, plan) => sum + plan.profitFactor, 0) / usable.length) * 100) / 100;
   base.expectancy = Math.round((usable.reduce((sum, plan) => sum + plan.expectancy, 0) / usable.length) * 100) / 100;
   base.avgRr = Math.round((usable.reduce((sum, plan) => sum + plan.avgRr, 0) / usable.length) * 100) / 100;
+  base.netExpectancy = Math.round((usable.reduce((sum, plan) => sum + (plan.netExpectancy ?? 0) * plan.completed, 0) / completed) * 10000) / 10000;
+  base.avgCostR = Math.round((usable.reduce((sum, plan) => sum + (plan.avgCostR ?? 0) * plan.completed, 0) / completed) * 10000) / 10000;
+  base.tStat = Math.round((usable.reduce((sum, plan) => sum + (plan.tStat ?? 0), 0) / usable.length) * 100) / 100;
+  base.maxDrawdownR = Math.round(Math.max(...usable.map((plan) => plan.maxDrawdownR ?? 0)) * 100) / 100;
   // Aggregate per-frame stats weighted by sample count: one row per frame
   // (not one row per school × frame), so consumers never see duplicates.
   const byFrameMap = new Map<string, { frame: string; setups: number; weightedWin: number; dominant: string; bestSetups: number }>();
@@ -528,6 +537,10 @@ function emptyPlan(school: SchoolId, symbol: string, frame: string): SchoolPlan 
     profitFactor: 0,
     expectancy: 0,
     avgRr: 0,
+    netExpectancy: 0,
+    avgCostR: 0,
+    tStat: 0,
+    maxDrawdownR: 0,
     dominantPattern: PATTERN_NAMES[school][0],
     byFrame: [],
     pastSetups: [],
@@ -560,6 +573,12 @@ function bestPattern(patterns: PatternStat[], fallback: string): PatternStat | n
     expectancy: 0,
     avgRr: 0,
     qualified: false,
+    netExpectancy: 0,
+    avgCostR: 0,
+    tStat: 0,
+    maxDrawdownR: 0,
+    verdict: 'REJECT',
+    factoryQualified: false,
   } : null);
 }
 
@@ -703,6 +722,10 @@ function auditSchoolUncached(
   plan.profitFactor = summary.profitFactor;
   plan.expectancy = summary.expectancy;
   plan.avgRr = summary.avgRr;
+  plan.netExpectancy = summary.netExpectancy;
+  plan.avgCostR = summary.avgCostR;
+  plan.tStat = summary.tStat;
+  plan.maxDrawdownR = summary.maxDrawdownR;
   plan.patterns = patterns;
   plan.qualifiedPatterns = patterns.filter((pattern) => pattern.qualified);
   plan.dominantPattern = plan.qualifiedPatterns[0]?.label ?? patterns[0]?.label ?? PATTERN_NAMES[id][0];

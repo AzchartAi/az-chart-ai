@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { DEFAULT_AI_CONFIG, displayFrame, validInstitutionalSchool, type AiConfig, type AiSetup } from '@/lib/aiConfluence';
 import type { AutoScanResult } from '@/lib/autoScan';
 import type { MarketContextResult } from '@/lib/marketContext';
@@ -32,6 +32,8 @@ interface Props {
   chartSetup?: AiSetup | null;
   /** One jump callback is used for both fused cards and Stage 1 signal rows. */
   onJump?: (setup: AiSetup) => void;
+  /** Paper-signal factory panel (desktop analysis path). */
+  factorySlot?: ReactNode;
 }
 
 const TIER_LABELS: Record<AiSetup['tier'], string> = {
@@ -74,7 +76,7 @@ const priceText = (value: number) => (Number.isFinite(value)
   : '—');
 
 export default function AiAnalysisDrawer({
-  open, onClose, onBack, t, setups, config, onConfig, onRescan, market, status, focus, onJump, frameStats, livePrice, livePrices, currentSymbolKey, historyMeta, chartSetup,
+  open, onClose, onBack, t, setups, config, onConfig, onRescan, market, status, focus, onJump, frameStats, livePrice, livePrices, currentSymbolKey, historyMeta, chartSetup, factorySlot,
 }: Props) {
   const scanned = market?.scanned ?? 0;
   const analogs = market?.analogs?.length ?? 0;
@@ -259,6 +261,7 @@ export default function AiAnalysisDrawer({
             <span>{t('ai.scanned')}: <b className="text-gold" data-ai-scanned={scanned}>{scanned}</b></span>
             <span>{t('ai.analogs')}: <b className="text-gold" data-ai-analogs={analogs}>{analogs}</b></span>
           </div>
+          {factorySlot}
           {status && <p className="text-[10px] leading-4 text-slate-500">{status}</p>}
 
           <Group title={t('tool.ai')} dataKey="ai-setups" section="ai-setups">
