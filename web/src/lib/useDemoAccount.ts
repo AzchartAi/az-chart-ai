@@ -7,9 +7,12 @@ export interface DemoSignalInput {
   sl: number;
   tp1: number;
   direction: 'long' | 'short';
-  /** Optional provenance tag (manual | factory:<strategy>). */
+  /** Optional provenance tag (manual | factory:<strategy> | batch:<verdict>). */
   source?: string;
   strategyId?: string;
+  /** Optional explicit lot size (the All-At-Once batch sizes each 5%-margin
+   *  position itself; other callers fall back to the account sizing). */
+  lots?: number;
 }
 
 export interface DemoOrder {
@@ -260,7 +263,8 @@ export function useDemoAccount(
     flash(side === 'buy' ? 'تم فتح شراء تجريبي ✓' : 'تم فتح بيع تجريبي ✓');
   }, [livePrice, sizing, flash, priceReady]);
 
-  const placePending = useCallback((symbol: string, signal: DemoSignalInput) => {
+  /** Returns the new order id, or '' when the risk gate refused the signal. */
+  const placePending = useCallback((symbol: string, signal: DemoSignalInput): string => {
     // Risk gate (owner rule): sane sides + TP1 at least 1.5R, else refuse.
     const risk = Math.abs(signal.entry - signal.sl);
     const reward = Math.abs(signal.tp1 - signal.entry);
@@ -269,15 +273,19 @@ export function useDemoAccount(
       : (signal.sl > signal.entry && signal.tp1 < signal.entry);
     if (!(signal.entry > 0) || !validSides || !(risk > 0) || !(reward > 0) || reward / risk < 1.5) {
       flash('مرفوض: العائد/المخاطرة أقل من 1:1.5 أو مستويات غير منطقية — عدّل الوقف أو الهدف أولاً');
-      return;
+      return '';
     }
+    const customLots = Number(signal.lots);
+    const overrideLots = Number.isFinite(customLots) && customLots > 0 ? Math.min(1000, customLots) : null;
+    const lot = overrideLots != null ? overrideLots : (sizing.mode === 'mult' ? sizing.mult * 0.01 : sizing.lot);
     const halfSpread = signal.entry * 0.0001;
     const fillEntry = signal.direction === 'long' ? signal.entry + halfSpread : Math.max(0, signal.entry - halfSpread);
     const order: DemoOrder = {
       id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       symbol, side: signal.direction === 'long' ? 'buy' : 'sell',
-      lot: sizing.mode === 'mult' ? sizing.mult * 0.01 : sizing.lot,
-      sizeMode: sizing.mode, sizeValue: sizing.mode === 'mult' ? sizing.mult : sizing.lot,
+      lot,
+      sizeMode: overrideLots != null ? 'lot' : sizing.mode,
+      sizeValue: overrideLots != null ? overrideLots : (sizing.mode === 'mult' ? sizing.mult : sizing.lot),
       entry: fillEntry, sl: signal.sl, tp1: signal.tp1,
       status: 'pending', openedAt: Date.now(),
       ...(signal.source ? { source: signal.source } : {}),
@@ -285,6 +293,7 @@ export function useDemoAccount(
     };
     setAccount((prev) => ({ ...prev, orders: [order, ...prev.orders] }));
     flash('تم تعليق أمر تجريبي عند الدخول ✓');
+    return order.id;
   }, [sizing, flash]);
 
   const modifyOrder = useCallback((id: string, patch: { sl?: number; tp1?: number; trailing?: boolean }): boolean => {

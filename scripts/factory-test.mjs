@@ -11,6 +11,18 @@ import {
   tStat,
 } from '../web/src/lib/costs.ts';
 import { currentFundingSignal, detectFundingCandidates } from '../web/src/lib/funding.ts';
+import {
+  MARGIN_LOSS_CAP,
+  MAX_SAME_DIRECTION,
+  MIN_AUTO_ROUNDS,
+  ROUND_LOSS_SKIP_FRAC,
+  batchLots,
+  batchQualification,
+  batchLeverage,
+  loudnessOf,
+  planBatch,
+  summarizeBatchRounds,
+} from '../web/src/lib/allAtOnce.ts';
 
 const failures = [];
 function check(name, cond, detail = '') {
@@ -81,6 +93,134 @@ const futureOnly = detectFundingCandidates(
 check('funding settled after the bars is never used (no look-ahead)', futureOnly.length === 0);
 check('short history below minPoints yields no candidates',
   detectFundingCandidates(bars.slice(0, 40), fundingSeries([0.003, 0.004])).length === 0);
+
+// --- All-At-Once batch layer -------------------------------------------------
+check('loudnessOf: 10% move at 4x = 0.4', approx(loudnessOf(0.1, 4), 0.4), String(loudnessOf(0.1, 4)));
+check('loudnessOf guards bad leverage', loudnessOf(0.1, 0) === 0 && loudnessOf(NaN, 4) === 0);
+check('batchLeverage: 10% stop -> 2.5x (stop = exactly -25% of margin)',
+  approx(batchLeverage(100, 90), 2.5), String(batchLeverage(100, 90)));
+check('batchLeverage: 0.1% stop clamps to 40x (then costs only 4% of margin)',
+  batchLeverage(100, 99.9) === 40, String(batchLeverage(100, 99.9)));
+check('batchLeverage: identical levels -> 0 (unusable)', batchLeverage(100, 100) === 0);
+check('batchLots: $10k balance, entry 100, 2.5x, mult 10 -> 1.25 lots',
+  approx(batchLots(10000, 100, 2.5, 10), 1.25), String(batchLots(10000, 100, 2.5, 10)));
+check('batchLots guards bad inputs', batchLots(0, 100, 2, 1) === 0 && batchLots(10000, 0, 2, 1) === 0);
+
+const mk = (symbol, direction, entry, sl, tp1, move, verdict = 'PASS', strategyId = `s:${symbol}`) => ({
+  id: `${strategyId}:${Math.round(entry)}`, symbol, frame: '15m', strategyId, label: 'test',
+  direction, entry, sl, tp1, rr: Math.abs(tp1 - entry) / Math.abs(entry - sl), verdict,
+});
+const moveMap = (map) => (symbol) => (map[symbol] != null ? { move: map[symbol], frame: '15m' } : null);
+const lotOpts = (map, extra = {}) => ({
+  moveOf: moveMap(map),
+  balance: 10000,
+  multiplier: () => 10,
+  ...extra,
+});
+
+const batchDedup = planBatch([
+  mk('btc', 'long', 100, 98, 104, 0.02),
+  mk('btc', 'long', 101, 98, 106, 0.02, 'PASS', 's2:btc'),
+], lotOpts({ btc: 0.02 }));
+check('planBatch dedups one trade per symbol', batchDedup.trades.length === 1, JSON.stringify(batchDedup.trades.length));
+
+const capMap = { a: 0.05, b: 0.04, c: 0.03, d: 0.02, e: 0.01 };
+const batchCap = planBatch([
+  mk('a', 'long', 100, 98, 104, 0.05),
+  mk('b', 'long', 100, 98, 104, 0.04),
+  mk('c', 'long', 100, 98, 104, 0.03),
+  mk('d', 'long', 100, 98, 104, 0.02),
+  mk('e', 'long', 100, 98, 104, 0.01),
+], lotOpts(capMap));
+check(`planBatch caps at ${MAX_SAME_DIRECTION} per direction and keeps the loudest`,
+  batchCap.trades.length === MAX_SAME_DIRECTION
+  && ['a', 'b', 'c'].every((s) => batchCap.trades.some((t) => t.symbol === s)),
+  JSON.stringify(batchCap.trades.map((t) => t.symbol)));
+
+const batchMixed = planBatch([
+  mk('a', 'long', 100, 98, 104, 0.05),
+  mk('b', 'long', 100, 98, 104, 0.04),
+  mk('c', 'long', 100, 98, 104, 0.03),
+  mk('d', 'long', 100, 98, 104, 0.02),
+  mk('e', 'short', 100, 102, 95, 0.05),
+  mk('f', 'short', 100, 102, 95, 0.04),
+  mk('g', 'short', 100, 102, 95, 0.03),
+  mk('h', 'short', 100, 102, 95, 0.02),
+  mk('i', 'short', 100, 102, 95, 0.01),
+], lotOpts({ ...capMap, e: 0.05, f: 0.04, g: 0.03, h: 0.02, i: 0.01 }));
+check('planBatch mixed directions: 3 longs + 3 shorts max',
+  batchMixed.trades.length === 6
+  && batchMixed.trades.filter((t) => t.direction === 'long').length === 3
+  && batchMixed.trades.filter((t) => t.direction === 'short').length === 3,
+  JSON.stringify(batchMixed.trades.map((t) => `${t.symbol}:${t.direction}`)));
+
+check('planBatch excludes MANUAL/REJECT verdicts and broken sides',
+  planBatch([mk('x', 'long', 100, 98, 104, 0.02, 'MANUAL')], lotOpts({ x: 0.02 })).skipped === 'NO_CANDIDATES'
+  && planBatch([mk('x', 'short', 100, 98, 104, 0.02)], lotOpts({ x: 0.02 })).skipped === 'NO_CANDIDATES'
+  && planBatch([mk('x', 'long', 100, 99, 100.1, 0.02)], lotOpts({ x: 0.02 })).skipped === 'NO_CANDIDATES');
+
+check('planBatch skips while a previous batch is still active (never stacks)',
+  planBatch([mk('btc', 'long', 100, 98, 104, 0.02)], lotOpts({ btc: 0.02 }, { activeBatchOrders: 2 })).skipped === 'WAIT_BATCH_SETTLE');
+check('planBatch reports the risk-recovery cooldown',
+  planBatch([mk('btc', 'long', 100, 98, 104, 0.02)], lotOpts({ btc: 0.02 }, { cooldownActive: true })).skipped === 'ROUND_LOSS_COOLDOWN');
+
+// Property: with leverage derived from the stop, a stop can never cost more
+// than MARGIN_LOSS_CAP of margin — the exact rule the viral writeup broke
+// with flat 40x (0.625% stops = noise) and 20 correlated trades.
+const propertyCandidates = [
+  mk('btc', 'long', 100, 99.9, 105, 0.02), mk('eth', 'long', 50, 49, 53, 0.01),
+  mk('sol', 'long', 200, 180, 240, 0.03), mk('xrp', 'short', 100, 102, 95, 0.02),
+  mk('ada', 'short', 100, 101, 94, 0.04),
+];
+const propertyPlan = planBatch(propertyCandidates, lotOpts({ btc: 0.02, eth: 0.01, sol: 0.03, xrp: 0.02, ada: 0.04 }));
+check('derived leverage keeps every stop at <= 25% of margin',
+  propertyPlan.trades.length === 5
+  && propertyPlan.trades.every((t) => (Math.abs(t.entry - t.sl) / t.entry) * t.leverage <= MARGIN_LOSS_CAP + 1e-9),
+  JSON.stringify(propertyPlan.trades.map((t) => `${t.symbol}:${t.leverage.toFixed(2)}x`)));
+
+// Round bookkeeping: 1R = 25% of one 5%-margin slot of balanceAt.
+const round = {
+  id: 'round-1', at: 1, frame: '15m', balanceAt: 10000,
+  orders: [
+    { orderId: 'o1', symbol: 'btc', strategyId: 's:btc', direction: 'long', verdict: 'PASS' },
+    { orderId: 'o2', symbol: 'eth', strategyId: 's:eth', direction: 'short', verdict: 'PASS' },
+  ],
+};
+const summaryDone = summarizeBatchRounds([round], [
+  { id: 'o1', status: 'closed', pnl: 50 },
+  { id: 'o2', status: 'closed', pnl: -25 },
+]);
+check('round stats: +50/-25 on $10k -> meanR 0.10, +0.25% of balance',
+  summaryDone.doneCount === 1
+  && approx(summaryDone.rounds[0].meanR, 0.1)
+  && approx(summaryDone.rounds[0].lossPct, 0.0025),
+  JSON.stringify(summaryDone.rounds[0]));
+const summaryOpen = summarizeBatchRounds([round], [
+  { id: 'o1', status: 'closed', pnl: 50 },
+  { id: 'o2', status: 'open', pnl: 0 },
+]);
+check('round with an open order is not done yet',
+  summaryOpen.doneCount === 0 && summaryOpen.rounds[0].openCount === 1 && summaryOpen.rounds[0].done === false);
+const badRound = {
+  id: 'round-2', at: 2, frame: '15m', balanceAt: 10000,
+  orders: [{ orderId: 'o3', symbol: 'btc', strategyId: 's:btc', direction: 'long', verdict: 'PASS' }],
+};
+const summaryBad = summarizeBatchRounds([round, badRound], [
+  { id: 'o1', status: 'closed', pnl: 50 },
+  { id: 'o2', status: 'closed', pnl: -25 },
+  { id: 'o3', status: 'closed', pnl: -900 },
+]);
+check(`a round that loses > ${ROUND_LOSS_SKIP_FRAC * 100}% is visible to the cooldown`,
+  summaryBad.lastDone.id === 'round-2' && summaryBad.lastDone.lossPct < -ROUND_LOSS_SKIP_FRAC,
+  JSON.stringify(summaryBad.lastDone && { id: summaryBad.lastDone.id, lossPct: summaryBad.lastDone.lossPct }));
+
+check('batch qualification: empty round log REJECT/NO_TRADES',
+  batchQualification([]).verdict === 'REJECT' && batchQualification([]).reasons.includes('NO_TRADES'));
+check(`batch qualification: ${MIN_AUTO_ROUNDS - 1} weak positive rounds stay PAPER (no auto)`,
+  batchQualification(Array.from({ length: MIN_AUTO_ROUNDS - 1 }, () => 0.2)).verdict === 'PAPER');
+check('batch qualification: 15 strong rounds reach PASS (auto unlocked)',
+  batchQualification(Array.from({ length: 15 }, (_, i) => (i % 2 ? 1 : 2))).verdict === 'PASS',
+  JSON.stringify(batchQualification(Array.from({ length: 15 }, (_, i) => (i % 2 ? 1 : 2)))));
 
 console.log(failures.length ? `\n${failures.length} FAILURE(S): ${failures.join(', ')}` : '\nALL FACTORY TESTS PASS');
 process.exit(failures.length ? 1 : 0);

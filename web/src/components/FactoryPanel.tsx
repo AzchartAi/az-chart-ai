@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { DemoAccountApi } from '@/lib/useDemoAccount';
+import { demoMultiplier } from '@/lib/useDemoAccount';
 import type { SchoolPlan } from '@/lib/schoolEngine';
 import type { MarketContextResult } from '@/lib/marketContext';
 import type { MetaMap } from '@/lib/data';
@@ -9,6 +10,19 @@ import type { AutoScanResult } from '@/lib/autoScan';
 import { fetchFundingRates } from '@/lib/funding';
 import { auditFunding } from '@/lib/fundingEngine';
 import { buildTradePlan } from '@/lib/tradePlan';
+import {
+  MIN_AUTO_ROUNDS,
+  ROUND_LOSS_SKIP_FRAC,
+  batchQualification,
+  loadBatchCooldown,
+  loadBatchRounds,
+  planBatch,
+  saveBatchRounds,
+  storeBatchCooldown,
+  summarizeBatchRounds,
+  type BatchCandidate,
+  type BatchRound,
+} from '@/lib/allAtOnce';
 
 interface Props {
   demo: DemoAccountApi;
@@ -72,6 +86,9 @@ export default function FactoryPanel({
   const [lastScan, setLastScan] = useState(0);
   const [notice, setNotice] = useState('');
   const [fundingUnavailable, setFundingUnavailable] = useState(0);
+  const [batchRounds, setBatchRounds] = useState<BatchRound[]>([]);
+  const [cooldown, setCooldown] = useState(false);
+  const cooldownRoundRef = useRef('');
   const placedRef = useRef<Set<string>>(new Set());
   const demoRef = useRef(demo);
   demoRef.current = demo;
@@ -91,6 +108,19 @@ export default function FactoryPanel({
     return () => window.removeEventListener('az:factory-mode', onMode);
   }, []);
 
+  // All-At-Once batch state (bot-only layer, local device storage). The panel
+  // mounts twice (mobile dock + AI drawer); both copies stay in sync through
+  // the same storage + event the floating bot card listens to.
+  useEffect(() => {
+    const syncFromStorage = () => {
+      setBatchRounds(loadBatchRounds());
+      setCooldown(loadBatchCooldown());
+    };
+    syncFromStorage();
+    window.addEventListener('az:batch-rounds', syncFromStorage);
+    return () => window.removeEventListener('az:batch-rounds', syncFromStorage);
+  }, []);
+
   const reasonText = useCallback((code: string): string => {
     const map: Record<string, [string, string]> = {
       NET_POSITIVE: ['صافي موجب بعد التكاليف', 'Net positive after costs'],
@@ -104,6 +134,9 @@ export default function FactoryPanel({
       NO_LIVE_SIGNAL: ['لا إشارة حية الآن', 'No live signal right now'],
       FUNDING_UNAVAILABLE: ['بيانات الفاندينج غير متاحة لهذا الرمز', 'Funding data unavailable for this symbol'],
       RR_LT_1_5: ['العائد/المخاطرة أقل من 1:1.5', 'Reward/risk under 1:1.5'],
+      NO_CANDIDATES: ['لا مرشحين مؤهلين (PASS/PAPER) للدفعة الآن', 'No qualified (PASS/PAPER) batch candidates right now'],
+      WAIT_BATCH_SETTLE: ['دفعة سابقة لسه نشطة — الدفعات لا تتكدس فوق بعض', 'A previous batch is still active — batches never stack'],
+      ROUND_LOSS_COOLDOWN: ['استرداد مخاطرة: آخر جولة خسرت أكثر من 8% — الدفعة الجاية تتخطى مرة واحدة', 'Risk recovery: last round lost over 8% — the next batch is skipped once'],
     };
     const hit = map[code];
     return hit ? (ar ? hit[0] : hit[1]) : code;
@@ -112,6 +145,111 @@ export default function FactoryPanel({
   const activeFactoryCount = demo.account.orders.filter(
     (o) => o.source?.startsWith('factory:') && o.status !== 'closed',
   ).length;
+
+  // --- All-At-Once batch layer (bot-only; separate caps from the singles) ---
+  const activeBatchCount = demo.account.orders.filter(
+    (o) => o.source?.startsWith('batch:') && o.status !== 'closed',
+  ).length;
+
+  // Loudness window = the chart's selected frame; fall back to the symbol's
+  // own series frame when that exact frame is absent.
+  const moveOf = useCallback((symbolKey: string, frame: string) => {
+    const series = market?.series?.find((s) => s.symbol === symbolKey && s.frame === frame)
+      ?? market?.series?.find((s) => s.symbol === symbolKey);
+    const bars = series?.bars;
+    if (!bars || bars.length < 2) return null;
+    const prev = Number(bars[bars.length - 2]?.c);
+    const last = Number(bars[bars.length - 1]?.c);
+    if (!(prev > 0) || !(last > 0) || !Number.isFinite(prev) || !Number.isFinite(last)) return null;
+    return { move: last / prev - 1, frame: series.frame };
+  }, [market]);
+
+  const batchCandidates: BatchCandidate[] = proposals
+    .filter((p) => p.verdict === 'PASS' || p.verdict === 'PAPER')
+    .map((p) => ({
+      id: p.id, symbol: p.symbol, frame: p.frame, strategyId: p.strategyId, label: p.label,
+      direction: p.direction, entry: p.entry, sl: p.sl, tp1: p.tp1, rr: p.rr,
+      verdict: (p.verdict === 'PASS' ? 'PASS' : 'PAPER') as BatchCandidate['verdict'],
+    }));
+
+  const batchPlan = planBatch(batchCandidates, {
+    moveOf,
+    balance: demo.account.balance,
+    multiplier: demoMultiplier,
+    activeBatchOrders: activeBatchCount,
+    cooldownActive: cooldown,
+  });
+
+  const batchSummary = summarizeBatchRounds(batchRounds, demo.account.orders);
+  const batchQual = batchQualification(batchSummary.meanRPerRound);
+
+  // A completed round that lost > 8% arms a one-batch cooldown.
+  useEffect(() => {
+    const last = batchSummary.lastDone;
+    if (!last || last.lossPct >= -ROUND_LOSS_SKIP_FRAC) return;
+    if (cooldownRoundRef.current === last.id) return;
+    cooldownRoundRef.current = last.id;
+    setCooldown(true);
+    storeBatchCooldown(true);
+  }, [batchSummary.lastDone]);
+
+  // Announce batch-state changes (round placed / cooldown armed) so the
+  // second panel mount and the floating bot card re-read the shared storage.
+  useEffect(() => {
+    window.dispatchEvent(new CustomEvent('az:batch-rounds'));
+  }, [batchRounds, cooldown]);
+
+  /** Consume the one-batch skip armed after a >8% round loss. */
+  const releaseCooldown = useCallback((auto: boolean): void => {
+    setCooldown(false);
+    storeBatchCooldown(false);
+    if (!auto) {
+      setNotice(ar ? '⏸ استرداد مخاطرة: آخر جولة خسرت أكثر من 8% — تم تخطي هذه الدفعة مرة واحدة.' : '⏸ Risk recovery: last round lost over 8% — this batch was skipped once.');
+    }
+  }, [ar]);
+
+  const placeBatch = useCallback((auto: boolean): void => {
+    const api = demoRef.current;
+    if (cooldown) {
+      releaseCooldown(auto);
+      return;
+    }
+    if (batchPlan.skipped) {
+      if (!auto) setNotice(reasonText(batchPlan.skipped));
+      return;
+    }
+    const trades = auto ? batchPlan.trades.filter((t) => t.verdict === 'PASS') : batchPlan.trades;
+    if (!trades.length) {
+      if (!auto) setNotice(ar ? 'لا صفقات مؤهلة للدفعة الآن.' : 'No qualified batch trades right now.');
+      return;
+    }
+    const balanceAt = api.account.balance;
+    const placed: BatchRound['orders'] = [];
+    for (const t of trades) {
+      const duplicate = api.account.orders.some(
+        (o) => o.strategyId === t.strategyId && o.symbol === t.symbol && o.status !== 'closed',
+      );
+      if (duplicate) continue;
+      const orderId = api.placePending(t.symbol, {
+        entry: t.entry, sl: t.sl, tp1: t.tp1, direction: t.direction, lots: t.lots,
+        source: `batch:${t.verdict.toLowerCase()}`, strategyId: t.strategyId,
+      });
+      if (orderId) {
+        placed.push({ orderId, symbol: t.symbol, strategyId: t.strategyId, direction: t.direction, verdict: t.verdict });
+      }
+    }
+    if (!placed.length) {
+      if (!auto) setNotice(ar ? 'كل صفقات الدفعة موجودة بالفعل كأوامر نشطة.' : 'All batch trades already exist as active orders.');
+      return;
+    }
+    const round: BatchRound = { id: `round-${Date.now()}`, at: Date.now(), frame: currentFrame, balanceAt, orders: placed };
+    setBatchRounds((prev) => {
+      const next = [round, ...prev].slice(0, 50);
+      saveBatchRounds(next);
+      return next;
+    });
+    setNotice(ar ? `تم تنفيذ دفعة مجمعة: ${placed.length} صفقة ورقية ✓` : `Batch placed: ${placed.length} paper trades ✓`);
+  }, [ar, batchPlan, cooldown, currentFrame, reasonText, releaseCooldown]);
 
   // Manual-order companion: for each open manual order, the structure-based
   // stop/target the bot would suggest from the latest bars of its symbol.
@@ -348,7 +486,25 @@ export default function FactoryPanel({
       if (placedRef.current.has(p.id)) continue;
       placeProposal(p);
     }
-  }, [mode, proposals, placeProposal]);
+    // Batch layer: same PASS-only rule, plus the batch system itself must
+    // have EARNED PASS on its own recorded rounds — PAPER-only until then.
+    // A cooldown consumes exactly one skipped batch in auto mode too, so the
+    // batch layer can never freeze permanently after a losing round.
+    if (cooldown && batchCandidates.length > 0) {
+      releaseCooldown(true);
+    }
+    const batchKey = `batch:${batchPlan.trades.map((t) => t.id).join('|')}`;
+    if (
+      batchPlan.trades.some((t) => t.verdict === 'PASS')
+      && batchQual.verdict === 'PASS'
+      && activeBatchCount === 0
+      && !cooldown
+      && !placedRef.current.has(batchKey)
+    ) {
+      placedRef.current.add(batchKey);
+      placeBatch(true);
+    }
+  }, [mode, proposals, placeProposal, batchPlan, batchCandidates.length, batchQual, activeBatchCount, cooldown, placeBatch, releaseCooldown]);
 
   const killSwitch = () => {
     setMode('off');
@@ -470,6 +626,105 @@ export default function FactoryPanel({
             </div>
           );
         })}
+      </div>
+
+      {/* All-At-Once batch layer: the loudness-batched bot mode. A separate
+          system from the singles above — its own caps, round log and
+          qualification — so the two never share the 3-order factory cap. */}
+      <div className="mt-2 rounded-xl border border-sky-400/30 bg-sky-400/5 p-2" data-batch-section="true">
+        <div className="flex items-center justify-between gap-2">
+          <strong className="text-[11px] text-sky-200">
+            ⚡ {ar ? 'دفعة مجمعة (كلها مرة واحدة)' : 'All-At-Once batch'}
+          </strong>
+          <span
+            data-batch-qual="true"
+            translate="no"
+            className={`shrink-0 rounded border px-1.5 py-0.5 text-[8px] font-bold ${batchQual.verdict === 'PASS' ? 'border-emerald-500/50 text-emerald-300' : batchQual.verdict === 'REJECT' ? 'border-rose-500/50 text-rose-300' : 'border-amber-500/50 text-amber-300'}`}
+          >
+            {batchSummary.doneCount}/{MIN_AUTO_ROUNDS} {ar ? 'جولة' : 'rounds'} · {batchQual.verdict}
+          </span>
+        </div>
+        <p className="mt-1 text-[8px] leading-4 text-slate-400">
+          {ar
+            ? 'ترتيب حسب «الأصوات» |Δ|×الرافعة على فريم الشاشة · مرشحو PASS/PAPER المؤهلون فقط · 5% هامش لكل صفقة · الرافعة مشتقة من الوقف فالوقف أبدًا لا يتجاوز −25% من الهامش · أقصى 3 لكل اتجاه · أسوأ جولة نظرية −7.5%.'
+            : 'Ranked by loudness |Δ|×leverage on the chart frame · gate-qualified PASS/PAPER only · 5% margin each · leverage derived from the stop so a stop never costs over 25% of margin · max 3 per direction · worst theoretical round −7.5%.'}
+        </p>
+        {batchPlan.ranked.length > 0 && (
+          <div className="mt-1.5 flex flex-wrap gap-1" data-batch-ranked="true">
+            {batchPlan.ranked.slice(0, 6).map((r) => (
+              <span key={`${r.symbol}-${r.frame}`} className="rounded border border-line bg-ink/50 px-1.5 py-0.5 text-[8px]" translate="no">
+                {r.symbol.toUpperCase()} {r.movePct >= 0 ? '▲' : '▼'}{Math.abs(r.movePct).toFixed(2)}% · L{r.loudness.toFixed(1)}
+              </span>
+            ))}
+          </div>
+        )}
+        {cooldown && (
+          <p className="mt-1.5 rounded border border-amber-500/40 bg-amber-500/10 px-2 py-1 text-[9px] text-amber-200" data-batch-cooldown="true">
+            {ar ? '⏸ استرداد مخاطرة: آخر جولة خسرت أكثر من 8% — الدفعة القادمة ستُتخطى مرة واحدة.' : '⏸ Risk recovery: last round lost over 8% — the next batch is skipped once.'}
+          </p>
+        )}
+        {batchPlan.skipped ? (
+          <p className="mt-1.5 text-[9px] text-slate-500" data-batch-skipped="true">{reasonText(batchPlan.skipped)}</p>
+        ) : batchPlan.trades.length > 0 ? (
+          <div className="mt-1.5 space-y-1" data-batch-trades="true">
+            {batchPlan.trades.map((t) => (
+              <div key={t.id} data-batch-trade={t.symbol} className="rounded border border-line bg-ink/50 px-2 py-1 text-[9px]">
+                <div className="flex items-center justify-between gap-2" translate="no">
+                  <b className={t.direction === 'long' ? 'text-emerald-300' : 'text-rose-300'}>
+                    {t.direction.toUpperCase()} {t.symbol.toUpperCase()}
+                  </b>
+                  <span className="text-slate-400">{t.label} · {t.verdict}</span>
+                </div>
+                <div className="mt-0.5 flex flex-wrap gap-x-2 text-slate-400" translate="no">
+                  <span>@ {px(t.entry)}</span>
+                  <span>SL {px(t.sl)}</span>
+                  <span>TP1 {px(t.tp1)}</span>
+                  <span>{t.leverage.toFixed(1)}x</span>
+                  <span>{t.lots} lots</span>
+                  <span>{t.rr.toFixed(2)}R</span>
+                </div>
+              </div>
+            ))}
+            <button
+              type="button"
+              data-batch-execute="true"
+              onClick={() => placeBatch(false)}
+              className="min-h-9 w-full rounded-lg border border-sky-400/50 bg-sky-400/10 px-2 text-[10px] font-bold text-sky-200"
+            >
+              {ar ? `نفّذ الدفعة الورقية (${batchPlan.trades.length} صفقة)` : `Place paper batch (${batchPlan.trades.length})`}
+            </button>
+            {mode === 'auto' && (
+              <p className="text-[8px] text-slate-500" data-batch-auto-state="true">
+                {batchQual.verdict === 'PASS'
+                  ? (ar ? 'التلقائي مفعّل: دفعات PASS ستُنفَّذ آليًا.' : 'Auto live: PASS batches are placed automatically.')
+                  : (ar ? `التلقائي مقفول حتى PASS — سجل الجولات ${batchSummary.doneCount}/${MIN_AUTO_ROUNDS}.` : `Auto locked until PASS — round log ${batchSummary.doneCount}/${MIN_AUTO_ROUNDS}.`)}
+              </p>
+            )}
+          </div>
+        ) : (
+          <p className="mt-1.5 text-[9px] text-slate-500" data-batch-empty="true">
+            {ar ? 'لا مرشحين مؤهلين للدفعة — شغّل «مسح المصنع الآن» أولًا.' : 'No qualified batch candidates — run “Scan factory now” first.'}
+          </p>
+        )}
+        {batchSummary.rounds.length > 0 && (
+          <div className="mt-1.5" data-batch-rounds="true">
+            <p className="text-[8px] font-bold text-slate-400">{ar ? 'سجل الجولات' : 'Round log'}</p>
+            {batchSummary.rounds.slice(0, 3).map((r) => (
+              <p key={r.id} data-batch-round={r.id} className="text-[8px] text-slate-500">
+                <span translate="no">
+                  {new Date(r.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} · {r.orders.length} {ar ? 'صفقة' : 'trades'} · {r.frame} ·{' '}
+                </span>
+                {r.done ? (
+                  <span translate="no" className={r.realized >= 0 ? 'text-emerald-300' : 'text-rose-300'}>
+                    {(r.lossPct * 100).toFixed(2)}% · {r.meanR.toFixed(2)}R
+                  </span>
+                ) : (
+                  <span translate="no">{ar ? `${r.openCount} لسه مفتوحة` : `${r.openCount} still open`}</span>
+                )}
+              </p>
+            ))}
+          </div>
+        )}
       </div>
 
       {companionRows.length > 0 && (

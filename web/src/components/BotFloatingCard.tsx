@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { demoMoney, demoOrderPnl, demoPriceForOrder, type DemoAccountApi } from '@/lib/useDemoAccount';
 import type { SchoolPlan } from '@/lib/schoolEngine';
+import { batchQualification, loadBatchRounds, summarizeBatchRounds } from '@/lib/allAtOnce';
 
 interface Props {
   demo: DemoAccountApi;
@@ -53,8 +54,24 @@ export default function BotFloatingCard({
     window.dispatchEvent(new CustomEvent('az:factory-mode', { detail: next }));
   };
 
-  const factoryOrders = demo.account.orders.filter((o) => o.source?.startsWith('factory:'));
+  const factoryOrders = demo.account.orders.filter(
+    (o) => o.source?.startsWith('factory:') || o.source?.startsWith('batch:'),
+  );
   const liveOrder = factoryOrders.find((o) => o.status === 'open') ?? factoryOrders.find((o) => o.status === 'pending');
+
+  // All-At-Once batch round state, mirrored from the factory panel storage.
+  const [batchInfo, setBatchInfo] = useState<{ done: number; meanR: number; verdict: string } | null>(null);
+  useEffect(() => {
+    const read = () => {
+      const summary = summarizeBatchRounds(loadBatchRounds(), demo.account.orders);
+      if (!summary.doneCount) { setBatchInfo(null); return; }
+      const mean = summary.meanRPerRound.reduce((a, b) => a + b, 0) / summary.doneCount;
+      setBatchInfo({ done: summary.doneCount, meanR: mean, verdict: batchQualification(summary.meanRPerRound).verdict });
+    };
+    read();
+    window.addEventListener('az:batch-rounds', read);
+    return () => window.removeEventListener('az:batch-rounds', read);
+  }, [demo.account.orders]);
   const price = liveOrder ? demoPriceForOrder(liveOrder, currentSymbol, livePrice, pricesBySymbol) : 0;
 
   let progress: number | null = null;
@@ -195,6 +212,12 @@ export default function BotFloatingCard({
               {ar ? 'فتح اللوحة' : 'Open panel'}
             </button>
           </div>
+
+          {batchInfo && (
+            <p className="mt-1.5 text-[8px] text-slate-400" data-bot-batch="true" translate="no">
+              ⚡ {ar ? 'دفعات' : 'batches'}: {batchInfo.done} · {batchInfo.meanR.toFixed(2)}R · {batchInfo.verdict}
+            </p>
+          )}
         </>
       )}
     </section>
