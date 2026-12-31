@@ -1909,12 +1909,6 @@ export default function Page() {
                 ))}
               </div>
               </div>
-              <aside className="hidden" data-sidebar="left">
-                <div className="sticky top-14 rounded-xl border border-line bg-panel p-2">
-                  <h2 className="mb-2 px-1 text-[10px] font-bold text-gold">{t('nav.strategiesPanel')}</h2>
-                  <StrategyControls active={activeControls} onToggle={toggleControl} onSettings={openSettingsFor} onAutoDraw={runAi} t={t} compact />
-                </div>
-              </aside>
               <section className="flex min-h-0 flex-1 flex-col overflow-hidden bg-panel shadow-2xl md:rounded-xl md:border md:border-line">
                 <div className="hidden items-center justify-between border-b border-line px-4 py-2 md:flex" dir="rtl">
                   <div className="flex items-center gap-2 text-xs">
@@ -2322,14 +2316,6 @@ export default function Page() {
                   </span>
                 </div>
               </section>
-
-              <aside className="hidden" id="analysis-panel" data-sidebar="right" data-ai-top={aiData.setups[0]?.probability || 0}>
-                <div className="rounded-xl border border-line bg-panel p-4">
-                  <h2 className="mb-2 text-[11px] font-bold text-gold">{t('nav.strategiesPanel')}</h2>
-                  <StrategyControls active={activeControls} onToggle={toggleControl} onSettings={openSettingsFor} onAutoDraw={runAi} t={t} compact />
-                  <p className="mt-2 text-[9px] leading-4 text-slate-500">{t('hint.style')}</p>
-                </div>
-              </aside>
             </main>
           </>
         )}
