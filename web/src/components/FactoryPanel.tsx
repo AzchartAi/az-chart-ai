@@ -23,6 +23,21 @@ import {
   type BatchCandidate,
   type BatchRound,
 } from '@/lib/allAtOnce';
+import {
+  hardRiskGate,
+  scoreTrade,
+  type ScoringSignal,
+  type ScoringResult,
+} from '@/lib/hybridScoring';
+import { detectRegime } from '@/lib/marketRegime';
+import { recordDecision, loadJournal, type JournalEntry } from '@/lib/decisionJournal';
+import {
+  DEFAULT_NOTIFY_SETTINGS,
+  dispatchAlert,
+  loadNotifySettings,
+  saveNotifySettings,
+  type NotifySettings,
+} from '@/lib/notify';
 
 interface Props {
   demo: DemoAccountApi;
@@ -90,6 +105,48 @@ export default function FactoryPanel({
   const [cooldown, setCooldown] = useState(false);
   const cooldownRoundRef = useRef('');
   const placedRef = useRef<Set<string>>(new Set());
+  const journalRecordedRef = useRef<Set<string>>(new Set());
+  const [journal, setJournal] = useState<JournalEntry[]>([]);
+  const [notifyOpen, setNotifyOpen] = useState(false);
+  const [notifySettings, setNotifySettings] = useState<NotifySettings>(DEFAULT_NOTIFY_SETTINGS);
+  const [notifyTest, setNotifyTest] = useState<{ busy: boolean; result: string }>({ busy: false, result: '' });
+  const notifySettingsRef = useRef(notifySettings);
+  notifySettingsRef.current = notifySettings;
+  /** Fire-and-forget alert through every configured channel. */
+  const pushAlert = useCallback((title: string, text: string, payload?: unknown) => {
+    const s = notifySettingsRef.current;
+    if (!s.telegramToken && !s.webhookUrl && !s.browserEnabled) return;
+    void dispatchAlert(s, title, text, payload);
+  }, []);
+
+  const updateNotify = useCallback((patch: Partial<NotifySettings>) => {
+    setNotifySettings((prev) => {
+      const next = { ...prev, ...patch };
+      saveNotifySettings(next);
+      return next;
+    });
+  }, []);
+
+  const sendNotifyTest = useCallback(async () => {
+    setNotifyTest({ busy: true, result: '' });
+    const s = notifySettingsRef.current;
+    const results = await dispatchAlert(
+      s,
+      ar ? '✅ اختبار تنبيهات AZ Chart' : '✅ AZ Chart alert test',
+      ar ? 'لو وصلتك الرسالة دي، الربط شغال — تنبيهات المصنع هتوصل هنا.' : 'If you received this, the channel works — factory alerts will arrive here.',
+      { kind: 'test' },
+    );
+    if (!results.length) {
+      setNotifyTest({ busy: false, result: ar ? 'ضيف Bot Token + Chat ID أو Webhook أو فعّل المتصفح أولًا.' : 'Add Bot Token + Chat ID or a Webhook, or enable browser alerts first.' });
+      return;
+    }
+    const ok = results.filter((r) => r.ok).map((r) => r.channel).join(', ');
+    const bad = results.filter((r) => !r.ok).map((r) => `${r.channel}:${r.detail}`).join(' · ');
+    setNotifyTest({
+      busy: false,
+      result: `${ok ? `✓ ${ok}` : ''}${bad ? ` ✗ ${bad}` : ''}`.trim(),
+    });
+  }, [ar]);
   const demoRef = useRef(demo);
   demoRef.current = demo;
 
@@ -120,6 +177,34 @@ export default function FactoryPanel({
     window.addEventListener('az:batch-rounds', syncFromStorage);
     return () => window.removeEventListener('az:batch-rounds', syncFromStorage);
   }, []);
+
+  // Decision journal + alert channels: load once, stay in sync via events.
+  useEffect(() => {
+    const syncJournal = () => setJournal(loadJournal());
+    syncJournal();
+    setNotifySettings(loadNotifySettings());
+    window.addEventListener('az:decision-journal', syncJournal);
+    return () => window.removeEventListener('az:decision-journal', syncJournal);
+  }, []);
+
+  // Record one journal row per proposal id the first time it is scored.
+  useEffect(() => {
+    for (const p of proposals) {
+      if (journalRecordedRef.current.has(p.id)) continue;
+      const scored = scoreMap.get(p.id);
+      if (!scored) continue; // wait until bars/scoring are available
+      journalRecordedRef.current.add(p.id);
+      recordDecision({
+        dedupeKey: p.id,
+        symbol: p.symbol, frame: p.frame, strategyId: p.strategyId, direction: p.direction,
+        entry: p.entry, sl: p.sl, tp1: p.tp1,
+        score: scored.score, decision: scored.decision, regime: scored.regime,
+        reasons: scored.reasons, contributing: scored.contributing,
+      });
+    }
+    // scoreMap is rebuilt each render; proposals is the stable trigger.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [proposals]);
 
   const reasonText = useCallback((code: string): string => {
     const map: Record<string, [string, string]> = {
@@ -164,8 +249,44 @@ export default function FactoryPanel({
     return { move: last / prev - 1, frame: series.frame };
   }, [market]);
 
+  // --- hybrid scoring bridge (must precede batch planning) ------------------
+  const assetClassOf = (symbolKey: string): 'crypto' | 'forex' | 'stocks' => {
+    const s = market?.series?.find((x) => x.symbol === symbolKey);
+    const cls = s?.assetClass;
+    if (cls === 'Gold/Metals') return 'forex';
+    if (cls === 'US Indices') return 'stocks';
+    return 'crypto';
+  };
+  const barsOf = (symbolKey: string, frame: string) => {
+    const s = market?.series?.find((x) => x.symbol === symbolKey && x.frame === frame)
+      ?? market?.series?.find((x) => x.symbol === symbolKey);
+    return s?.bars?.slice(-60) ?? [];
+  };
+  const scoreProposal = (p: { symbol: string; frame?: string; direction: 'long' | 'short'; entry: number; sl: number; tp1: number; strategyId?: string }): ScoringResult | null => {
+    const bars = barsOf(p.symbol, p.frame || currentFrame).map((b) => ({ c: b.c, h: b.h, l: b.l, v: b.v }));
+    if (!bars.length) return null;
+    const signal: ScoringSignal = {
+      symbol: p.symbol, assetClass: assetClassOf(p.symbol), direction: p.direction,
+      entry: p.entry, sl: p.sl, tp1: p.tp1, frame: p.frame || currentFrame,
+      strategyId: p.strategyId, bars,
+    };
+    const gate = hardRiskGate(signal);
+    if (!gate.ok) return null;
+    return scoreTrade(signal);
+  };
+  // One score per proposal id, recomputed each render (cheap indicator math).
+  const scoreMap = new Map<string, ScoringResult | null>();
+  for (const p of proposals) scoreMap.set(p.id, scoreProposal(p));
+
   const batchCandidates: BatchCandidate[] = proposals
     .filter((p) => p.verdict === 'PASS' || p.verdict === 'PAPER')
+    // Adaptive gate: <60 ignored entirely; 60-79 review-only (manual tap);
+    // 80+ auto-eligible. When bars are missing the score is null and the
+    // legacy verdict gate applies, so scans never hard-fail on data gaps.
+    .filter((p) => {
+      const s = scoreMap.get(p.id);
+      return !s || s.score >= 60;
+    })
     .map((p) => ({
       id: p.id, symbol: p.symbol, frame: p.frame, strategyId: p.strategyId, label: p.label,
       direction: p.direction, entry: p.entry, sl: p.sl, tp1: p.tp1, rr: p.rr,
@@ -179,6 +300,17 @@ export default function FactoryPanel({
     activeBatchOrders: activeBatchCount,
     cooldownActive: cooldown,
   });
+  // Mean adaptive score of the trades this batch would place.
+  const batchMeanScore = batchPlan.trades.length
+    ? Math.round((batchPlan.trades.reduce((a, t) => a + (scoreMap.get(t.id)?.score ?? 0), 0) / batchPlan.trades.length) * 10) / 10
+    : 0;
+  // Qualified proposals the adaptive gate (<60) kept out of the batch, so the
+  // empty state can explain WHY instead of looking broken.
+  const scoreBlockedCount = proposals.filter((p) => {
+    if (p.verdict !== 'PASS' && p.verdict !== 'PAPER') return false;
+    const s = scoreMap.get(p.id);
+    return !!s && s.score < 60;
+  }).length;
 
   const batchSummary = summarizeBatchRounds(batchRounds, demo.account.orders);
   const batchQual = batchQualification(batchSummary.meanRPerRound);
@@ -249,7 +381,12 @@ export default function FactoryPanel({
       return next;
     });
     setNotice(ar ? `تم تنفيذ دفعة مجمعة: ${placed.length} صفقة ورقية ✓` : `Batch placed: ${placed.length} paper trades ✓`);
-  }, [ar, batchPlan, cooldown, currentFrame, reasonText, releaseCooldown]);
+    pushAlert(
+      ar ? '⚡ دفعة مجمعة جديدة' : '⚡ New All-At-Once batch',
+      `${placed.length} ${ar ? 'صفقة ورقية' : 'paper trades'} · ${currentFrame} · ${ar ? 'متوسط التقييم' : 'mean score'} ${batchMeanScore}/100`,
+      { kind: 'batch', count: placed.length, frame: currentFrame, meanScore: batchMeanScore },
+    );
+  }, [ar, batchPlan, cooldown, currentFrame, reasonText, releaseCooldown, pushAlert, batchMeanScore]);
 
   // Manual-order companion: for each open manual order, the structure-based
   // stop/target the bot would suggest from the latest bars of its symbol.
@@ -471,19 +608,33 @@ export default function FactoryPanel({
       setNotice(ar ? 'يوجد أمر نشط من نفس الاستراتيجية لهذا الرمز.' : 'An active order from this strategy/symbol already exists.');
       return;
     }
-    api.placePending(p.symbol, {
+    const orderId = api.placePending(p.symbol, {
       entry: p.entry, sl: p.sl, tp1: p.tp1, direction: p.direction,
       source: `factory:${p.verdict.toLowerCase()}`, strategyId: p.strategyId,
     });
-    placedRef.current.add(p.id);
-  }, [ar]);
+    if (orderId) {
+      placedRef.current.add(p.id);
+      const sc = scoreMap.get(p.id);
+      pushAlert(
+        ar ? '⚡ إشارة مصنع جديدة' : '⚡ New factory signal',
+        `${p.direction.toUpperCase()} ${p.symbol.toUpperCase()} @ ${p.entry} · ${p.frame}`
+          + (sc ? ` · ${ar ? 'تقييم' : 'score'} ${sc.score}/100 (${sc.regime})` : '')
+          + ` · R:R ${p.rr.toFixed(2)}`,
+        { kind: 'factory', symbol: p.symbol, direction: p.direction, score: sc?.score ?? null },
+      );
+    }
+  }, [ar, scoreMap, pushAlert]);
 
-  // Automatic placement: PASS verdicts ONLY, and only in auto mode.
+  // Automatic placement: PASS verdicts AND adaptive score >= 80 (auto tier).
+  // Score 60-79 stays review-only (manual tap); <60 is ignored. When bars are
+  // missing the score is null and the legacy PASS gate applies.
   useEffect(() => {
     if (mode !== 'auto') return;
     for (const p of proposals) {
       if (p.verdict !== 'PASS') continue;
       if (placedRef.current.has(p.id)) continue;
+      const sc = scoreMap.get(p.id);
+      if (sc && sc.decision !== 'auto') continue;
       placeProposal(p);
     }
     // Batch layer: same PASS-only rule, plus the batch system itself must
@@ -497,6 +648,7 @@ export default function FactoryPanel({
     if (
       batchPlan.trades.some((t) => t.verdict === 'PASS')
       && batchQual.verdict === 'PASS'
+      && batchMeanScore >= 80
       && activeBatchCount === 0
       && !cooldown
       && !placedRef.current.has(batchKey)
@@ -504,7 +656,7 @@ export default function FactoryPanel({
       placedRef.current.add(batchKey);
       placeBatch(true);
     }
-  }, [mode, proposals, placeProposal, batchPlan, batchCandidates.length, batchQual, activeBatchCount, cooldown, placeBatch, releaseCooldown]);
+  }, [mode, proposals, placeProposal, scoreMap, batchPlan, batchMeanScore, batchCandidates.length, batchQual, activeBatchCount, cooldown, placeBatch, releaseCooldown]);
 
   const killSwitch = () => {
     setMode('off');
@@ -586,7 +738,12 @@ export default function FactoryPanel({
           const already = demo.account.orders.some(
             (o) => o.strategyId === p.strategyId && o.symbol === p.symbol && o.status !== 'closed',
           );
-          const canAuto = mode === 'auto' && p.verdict === 'PASS';
+          const sc = scoreMap.get(p.id) ?? null;
+          const scoreTone = !sc ? 'border-slate-500/40 text-slate-400'
+            : sc.decision === 'auto' ? 'border-emerald-500/50 text-emerald-300'
+            : sc.decision === 'review' ? 'border-amber-500/50 text-amber-300'
+            : 'border-rose-500/50 text-rose-300';
+          const canAuto = mode === 'auto' && p.verdict === 'PASS' && (!sc || sc.decision === 'auto');
           return (
             <div key={p.id} data-factory-proposal={p.id} className="rounded-lg border border-line bg-ink/50 px-2 py-1.5 text-[9px]">
               <div className="flex items-center justify-between gap-2">
@@ -594,18 +751,36 @@ export default function FactoryPanel({
                   <b className={p.direction === 'long' ? 'text-emerald-300' : 'text-rose-300'}>{p.direction.toUpperCase()}</b>{' '}
                   <b>{p.symbol.toUpperCase()}</b> · {p.frame} · {p.label}
                 </span>
-                <span
-                  className={`rounded border px-1.5 py-0.5 font-bold ${p.verdict === 'PASS' ? 'border-emerald-500/50 text-emerald-300' : p.verdict === 'PAPER' ? 'border-amber-500/50 text-amber-300' : 'border-sky-500/50 text-sky-300'}`}
-                  translate="no"
-                >
-                  {p.verdict}
+                <span className="flex shrink-0 items-center gap-1">
+                  {sc && (
+                    <span
+                      data-score-badge={p.id}
+                      className={`rounded border px-1.5 py-0.5 font-bold ${scoreTone}`}
+                      title={sc.contributing.join(', ')}
+                      translate="no"
+                    >
+                      {sc.score} · {sc.regime === 'trending' ? '📈' : sc.regime === 'mean-reverting' ? '↔️' : '🌊'}
+                    </span>
+                  )}
+                  <span
+                    className={`rounded border px-1.5 py-0.5 font-bold ${p.verdict === 'PASS' ? 'border-emerald-500/50 text-emerald-300' : p.verdict === 'PAPER' ? 'border-amber-500/50 text-amber-300' : 'border-sky-500/50 text-sky-300'}`}
+                    translate="no"
+                  >
+                    {p.verdict}
+                  </span>
                 </span>
               </div>
               <div className="mt-0.5 flex flex-wrap gap-x-2 text-slate-400" translate="no">
                 <span>@ {px(p.entry)}</span><span>SL {px(p.sl)}</span><span>TP1 {px(p.tp1)}</span><span>{p.rr.toFixed(2)}R</span>
                 {p.netExpectancy != null && <span>Net {p.netExpectancy}R</span>}
                 {p.tStat != null && <span>t {p.tStat}</span>}
+                {sc && <span className="text-slate-500">ADX {sc.regimeAdx} · ATR {(sc.regimeAtr * 100).toFixed(2)}%</span>}
               </div>
+              {sc && sc.contributing.length > 0 && (
+                <p className="mt-0.5 text-[8px] text-slate-500" data-score-factors={p.id} translate="no">
+                  ✓ {sc.contributing.slice(0, 5).join(' · ')}
+                </p>
+              )}
               <p className="mt-0.5 text-slate-500">{p.reasons.map(reasonText).join(' · ')}</p>
               <div className="mt-1 flex gap-1.5">
                 {already ? (
@@ -664,7 +839,16 @@ export default function FactoryPanel({
           </p>
         )}
         {batchPlan.skipped ? (
-          <p className="mt-1.5 text-[9px] text-slate-500" data-batch-skipped="true">{reasonText(batchPlan.skipped)}</p>
+          <div className="mt-1.5 space-y-1">
+            <p className="text-[9px] text-slate-500" data-batch-skipped="true">{reasonText(batchPlan.skipped)}</p>
+            {scoreBlockedCount > 0 && (
+              <p className="rounded border border-violet-500/30 bg-violet-500/10 px-2 py-1 text-[8px] text-violet-200" data-batch-score-blocked="true">
+                {ar
+                  ? `🔎 ${scoreBlockedCount} مرشح مؤهل من المصنع لكن تقييمه التكيفي تحت 60 — تجاهله المحرك حاليًا (السوق/الفريم لا يدعمان الدخول).`
+                  : `🔎 ${scoreBlockedCount} factory-qualified candidate(s) scored under 60 — the adaptive engine is ignoring them for now (regime/timeframe does not support entry).`}
+              </p>
+            )}
+          </div>
         ) : batchPlan.trades.length > 0 ? (
           <div className="mt-1.5 space-y-1" data-batch-trades="true">
             {batchPlan.trades.map((t) => (
@@ -726,6 +910,121 @@ export default function FactoryPanel({
           </div>
         )}
       </div>
+
+      {/* Alert channels: Telegram / webhook / browser. Stored locally. */}
+      <div className="mt-2 rounded-xl border border-emerald-400/30 bg-emerald-400/5 p-2" data-notify-section="true">
+        <button
+          type="button"
+          data-notify-toggle="true"
+          onClick={() => setNotifyOpen((v) => !v)}
+          className="flex w-full items-center justify-between gap-2 text-start"
+        >
+          <strong className="text-[11px] text-emerald-200">
+            🔔 {ar ? 'قنوات التنبيه (تيليجرام / ويب هوك / متصفح)' : 'Alert channels (Telegram / webhook / browser)'}
+          </strong>
+          <span className="text-[10px] text-slate-400">{notifyOpen ? '▲' : '▼'}</span>
+        </button>
+        {notifyOpen && (
+          <div className="mt-1.5 space-y-1.5" data-notify-form="true">
+            <label className="block">
+              <span className="text-[8px] text-slate-400">{ar ? 'Telegram Bot Token (من @BotFather)' : 'Telegram Bot Token (from @BotFather)'}</span>
+              <input
+                data-notify-token="true"
+                type="password"
+                dir="ltr"
+                value={notifySettings.telegramToken}
+                onChange={(e) => updateNotify({ telegramToken: e.target.value })}
+                placeholder="123456:ABC-..."
+                className="mt-0.5 w-full rounded border border-line bg-ink/70 px-2 py-1.5 text-[10px] text-slate-200 outline-none"
+              />
+            </label>
+            <label className="block">
+              <span className="text-[8px] text-slate-400">{ar ? 'Telegram Chat ID (مثل 123456789 أو -100… للقنوات)' : 'Telegram Chat ID (e.g. 123456789 or -100… for channels)'}</span>
+              <input
+                data-notify-chat="true"
+                type="text"
+                dir="ltr"
+                value={notifySettings.telegramChatId}
+                onChange={(e) => updateNotify({ telegramChatId: e.target.value })}
+                placeholder="123456789"
+                className="mt-0.5 w-full rounded border border-line bg-ink/70 px-2 py-1.5 text-[10px] text-slate-200 outline-none"
+              />
+            </label>
+            <label className="block">
+              <span className="text-[8px] text-slate-400">{ar ? 'Webhook URL (اختياري — يستقبل JSON)' : 'Webhook URL (optional — receives JSON)'}</span>
+              <input
+                data-notify-webhook="true"
+                type="url"
+                dir="ltr"
+                value={notifySettings.webhookUrl}
+                onChange={(e) => updateNotify({ webhookUrl: e.target.value })}
+                placeholder="https://example.com/hook"
+                className="mt-0.5 w-full rounded border border-line bg-ink/70 px-2 py-1.5 text-[10px] text-slate-200 outline-none"
+              />
+            </label>
+            <label className="flex items-center gap-2 text-[9px] text-slate-300">
+              <input
+                type="checkbox"
+                data-notify-browser="true"
+                checked={notifySettings.browserEnabled}
+                onChange={(e) => updateNotify({ browserEnabled: e.target.checked })}
+              />
+              {ar ? 'إشعارات المتصفح (تطلب إذنًا عند أول إرسال)' : 'Browser notifications (asks permission on first send)'}
+            </label>
+            <button
+              type="button"
+              data-notify-test="true"
+              disabled={notifyTest.busy}
+              onClick={() => void sendNotifyTest()}
+              className="min-h-9 w-full rounded-lg border border-emerald-500/50 bg-emerald-500/10 px-2 text-[10px] font-bold text-emerald-200 disabled:opacity-50"
+            >
+              {notifyTest.busy ? (ar ? 'جارٍ الإرسال…' : 'Sending…') : (ar ? 'إرسال رسالة تجريبية' : 'Send test alert')}
+            </button>
+            {notifyTest.result && (
+              <p data-notify-result="true" className="rounded border border-line bg-ink/60 px-2 py-1 text-[8px] text-slate-300" translate="no">
+                {notifyTest.result}
+              </p>
+            )}
+            <p className="text-[8px] leading-4 text-slate-500">
+              {ar
+                ? 'تُحفظ المفاتيح على جهازك فقط (localStorage) وتُرسل مباشرة من متصفحك إلى تيليجرام — لا يمر خادمنا بأي بيانات.'
+                : 'Keys are stored on your device only (localStorage) and sent directly from your browser to Telegram — no server of ours touches them.'}
+            </p>
+          </div>
+        )}
+      </div>
+
+      {/* Enhanced decision journal: why each signal was accepted/rejected. */}
+      {journal.length > 0 && (
+        <div className="mt-2 rounded-xl border border-violet-400/30 bg-violet-400/5 p-2" data-journal-section="true">
+          <div className="flex items-center justify-between gap-2">
+            <strong className="text-[11px] text-violet-200">
+              📓 {ar ? 'سجل القرارات المفصل' : 'Decision journal'}
+            </strong>
+            <span className="text-[8px] text-slate-400" translate="no">
+              {journal.length} · {journal.filter((j) => j.decision === 'auto').length} auto · {journal.filter((j) => j.decision === 'review').length} review · {journal.filter((j) => j.decision === 'reject').length} no
+            </span>
+          </div>
+          <div className="mt-1 space-y-1" data-journal-list="true">
+            {journal.slice(0, 6).map((j) => (
+              <div key={j.id} data-journal-row={j.id} className="rounded border border-line bg-ink/50 px-2 py-1 text-[8px]">
+                <div className="flex items-center justify-between gap-2" translate="no">
+                  <b className={j.direction === 'long' ? 'text-emerald-300' : 'text-rose-300'}>
+                    {j.direction.toUpperCase()} {j.symbol.toUpperCase()}
+                  </b>
+                  <span className={`rounded border px-1 font-bold ${j.decision === 'auto' ? 'border-emerald-500/50 text-emerald-300' : j.decision === 'review' ? 'border-amber-500/50 text-amber-300' : 'border-rose-500/50 text-rose-300'}`}>
+                    {j.score} · {j.decision}
+                  </span>
+                </div>
+                <p className="mt-0.5 text-slate-500" translate="no">
+                  {j.regime} · {new Date(j.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                  {j.contributing.length > 0 ? ` · ✓ ${j.contributing.slice(0, 4).join(', ')}` : ''}
+                </p>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {companionRows.length > 0 && (
         <div className="mt-2 rounded-lg border border-sky-400/30 bg-sky-400/5 px-2 py-1.5" data-manual-companion="true">

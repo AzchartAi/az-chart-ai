@@ -265,14 +265,29 @@ export function useDemoAccount(
 
   /** Returns the new order id, or '' when the risk gate refused the signal. */
   const placePending = useCallback((symbol: string, signal: DemoSignalInput): string => {
-    // Risk gate (owner rule): sane sides + TP1 at least 1.5R, else refuse.
+    // Hard risk gate (owner rule): sane sides + TP1 at least 1.5R + stop
+    // distance never more than 25% of the notional margin (lev=1 demo sizing).
     const risk = Math.abs(signal.entry - signal.sl);
     const reward = Math.abs(signal.tp1 - signal.entry);
     const validSides = signal.direction === 'long'
       ? (signal.sl < signal.entry && signal.tp1 > signal.entry)
       : (signal.sl > signal.entry && signal.tp1 < signal.entry);
-    if (!(signal.entry > 0) || !validSides || !(risk > 0) || !(reward > 0) || reward / risk < 1.5) {
-      flash('مرفوض: العائد/المخاطرة أقل من 1:1.5 أو مستويات غير منطقية — عدّل الوقف أو الهدف أولاً');
+    const stopDistFrac = risk / signal.entry;
+    if (
+      !(signal.entry > 0) || !validSides || !(risk > 0) || !(reward > 0)
+      || reward / risk < 1.5
+      || !(stopDistFrac <= 0.25)
+    ) {
+      flash('مرفوض: العائد/المخاطرة أقل من 1:1.5 أو الوقف يتجاوز 25% من الهامش أو مستويات غير منطقية — عدّل الوقف أو الهدف أولاً');
+      return '';
+    }
+    // Duplicate guard: the same strategy must never stack a second active
+    // order on the same symbol (mounts twice: mobile dock + AI drawer).
+    const dup = accountRef.current.orders.some(
+      (o) => o.strategyId === signal.strategyId && o.symbol === symbol && o.status !== 'closed',
+    );
+    if (dup && signal.strategyId) {
+      flash('مرفوض: يوجد أمر نشط بالفعل لنفس الاستراتيجية على هذا الرمز');
       return '';
     }
     const customLots = Number(signal.lots);
