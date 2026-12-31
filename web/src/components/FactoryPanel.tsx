@@ -6,7 +6,14 @@ import { demoMultiplier, type DemoOrder } from '@/lib/useDemoAccount';
 import type { SchoolPlan } from '@/lib/schoolEngine';
 import type { MarketContextResult } from '@/lib/marketContext';
 import type { MetaMap } from '@/lib/data';
-import type { AutoScanResult } from '@/lib/autoScan';
+import { runAutoScan, type AutoScanResult } from '@/lib/autoScan';
+import {
+  FACTORY_LIVE_SYMBOLS,
+  findLiveSeries,
+  gateLiveProposal,
+  loadFactoryLive,
+  type LiveFactoryFeed,
+} from '@/lib/factoryLive';
 import { fetchFundingRates } from '@/lib/funding';
 import { auditFunding } from '@/lib/fundingEngine';
 import { buildTradePlan } from '@/lib/tradePlan';
@@ -99,7 +106,7 @@ function batchSig(rounds: BatchRound[], cooldown: boolean): string {
 }
 
 export default function FactoryPanel({
-  demo, lang, schoolPlan, market, meta, autoScan, currentSymbol, currentFrame, khulioMode,
+  demo, lang, schoolPlan, meta, currentSymbol, currentFrame, khulioMode,
 }: Props) {
   const ar = lang === 'ar';
   const [mode, setMode] = useState<FactoryMode>(() => {
@@ -126,6 +133,12 @@ export default function FactoryPanel({
   const [notifyTest, setNotifyTest] = useState<{ busy: boolean; result: string }>({ busy: false, result: '' });
   const [presetId, setPresetId] = useState<string>(() => loadFactoryPreset());
   const [learningApply, setLearningApply] = useState<boolean>(() => loadLearningApply());
+  // Live Binance feed for the 9 crypto symbols (all scan frames). Static
+  // fixtures are NEVER used for factory scoring/scanning — if live data fails,
+  // the factory says so and refuses to score or auto-place.
+  const [liveFeed, setLiveFeed] = useState<LiveFactoryFeed | null>(null);
+  const [liveLoading, setLiveLoading] = useState(true);
+  const liveMarket = liveFeed?.ok ? liveFeed.market : null;
   // Inline manual-edit ticket: user can correct levels/size before approving.
   const [editId, setEditId] = useState<string | null>(null);
   const [editDraft, setEditDraft] = useState<{ entry: string; sl: string; tp1: string; lots: string }>({ entry: '', sl: '', tp1: '', lots: '' });
@@ -295,6 +308,9 @@ export default function FactoryPanel({
       NO_CANDIDATES: ['لا مرشحين مؤهلين (PASS/PAPER) للدفعة الآن', 'No qualified (PASS/PAPER) batch candidates right now'],
       WAIT_BATCH_SETTLE: ['دفعة سابقة لسه نشطة — الدفعات لا تتكدس فوق بعض', 'A previous batch is still active — batches never stack'],
       ROUND_LOSS_COOLDOWN: ['استرداد مخاطرة: آخر جولة خسرت أكثر من 8% — الدفعة الجاية تتخطى مرة واحدة', 'Risk recovery: last round lost over 8% — the next batch is skipped once'],
+      LIVE_DATA_UNAVAILABLE: ['لا بيانات حية لهذا الرمز — المصنع لا يستخدم بيانات قديمة', 'No live data for this symbol — factory does not use stale fixtures'],
+      STALE_DATA: ['بيانات السوق متأخرة عن الوقت الحالي — محجوب', 'Market data is stale — blocked'],
+      STALE_PRICE: ['سعر الدخول بعيد عن السعر الحي — مستوى قديم محجوب', 'Entry price is far from the live price — stale level blocked'],
     };
     const hit = map[code];
     return hit ? (ar ? hit[0] : hit[1]) : code;
@@ -317,36 +333,56 @@ export default function FactoryPanel({
   );
   const hiddenByPreset = proposals.length - scopedProposals.length;
 
+  // Refresh the live feed on mount and every 60s (module cache coalesces the
+  // two panel mounts into one request batch).
+  useEffect(() => {
+    let alive = true;
+    const refresh = async () => {
+      try {
+        const feed = await loadFactoryLive();
+        if (!alive) return;
+        setLiveFeed(feed);
+      } catch {
+        if (alive) setLiveFeed(null);
+      } finally {
+        if (alive) setLiveLoading(false);
+      }
+    };
+    void refresh();
+    const timer = window.setInterval(() => { void refresh(); }, 60_000);
+    return () => { alive = false; window.clearInterval(timer); };
+  }, []);
+
   // Loudness window = the chart's selected frame; fall back to the symbol's
-  // own series frame when that exact frame is absent.
+  // own series frame when that exact frame is absent. Live data only.
   const moveOf = useCallback((symbolKey: string, frame: string) => {
-    const series = market?.series?.find((s) => s.symbol === symbolKey && s.frame === frame)
-      ?? market?.series?.find((s) => s.symbol === symbolKey);
+    const series = findLiveSeries(liveMarket, symbolKey, frame);
     const bars = series?.bars;
     if (!bars || bars.length < 2) return null;
     const prev = Number(bars[bars.length - 2]?.c);
     const last = Number(bars[bars.length - 1]?.c);
     if (!(prev > 0) || !(last > 0) || !Number.isFinite(prev) || !Number.isFinite(last)) return null;
     return { move: last / prev - 1, frame: series.frame };
-  }, [market]);
+  }, [liveMarket]);
 
   // --- hybrid scoring bridge (must precede batch planning) ------------------
   // Memoized so unrelated state changes (notices, toggles, analytics) do not
   // re-run the 12-dimension scoring and batch planner on every render.
   const { scoreMap, batchPlan, batchMeanScore, scoreBlockedCount } = useMemo(() => {
     const assetClassOf = (symbolKey: string): 'crypto' | 'forex' | 'stocks' => {
-      const s = market?.series?.find((x) => x.symbol === symbolKey);
+      const s = findLiveSeries(liveMarket, symbolKey);
       const cls = s?.assetClass;
       if (cls === 'Gold/Metals') return 'forex';
       if (cls === 'US Indices') return 'stocks';
       return 'crypto';
     };
     const barsOf = (symbolKey: string, frame: string) => {
-      const s = market?.series?.find((x) => x.symbol === symbolKey && x.frame === frame)
-        ?? market?.series?.find((x) => x.symbol === symbolKey);
+      const s = findLiveSeries(liveMarket, symbolKey, frame);
       return s?.bars?.slice(-60) ?? [];
     };
     const scoreProposal = (p: { symbol: string; frame?: string; direction: 'long' | 'short'; entry: number; sl: number; tp1: number; strategyId?: string }): ScoringResult | null => {
+      const liveGate = gateLiveProposal(liveMarket, p);
+      if (!liveGate.ok) return null;
       const bars = barsOf(p.symbol, p.frame || currentFrame).map((b) => ({ c: b.c, h: b.h, l: b.l, v: b.v }));
       if (!bars.length) return null;
       const signal: ScoringSignal = {
@@ -414,7 +450,7 @@ export default function FactoryPanel({
       return !!s && s.score < 60;
     }).length;
     return { scoreMap, batchPlan, batchMeanScore, scoreBlockedCount };
-  }, [scopedProposals, market, currentFrame, demo.account.balance, activeBatchCount, cooldown, moveOf, learningApply, journal]);
+  }, [scopedProposals, liveMarket, currentFrame, demo.account.balance, activeBatchCount, cooldown, moveOf, learningApply, journal]);
 
   const batchSummary = useMemo(
     () => summarizeBatchRounds(batchRounds, demo.account.orders),
@@ -509,8 +545,7 @@ export default function FactoryPanel({
     .filter((o) => !o.source)
     .slice(0, 3)
     .map((order) => {
-      const series = market?.series?.find((s) => s.symbol === order.symbol && s.frame === currentFrame)
-        ?? market?.series?.find((s) => s.symbol === order.symbol);
+      const series = findLiveSeries(liveMarket, order.symbol, currentFrame);
       if (!series || !series.bars?.length || series.bars.length < 20) return { order, suggestion: null as null | { sl: number; tp1: number; canApply: boolean } };
       try {
         const plan = buildTradePlan({
@@ -540,10 +575,31 @@ export default function FactoryPanel({
   const scanNow = useCallback(async () => {
     if (scanning) return;
     setScanning(true);
+    setLiveLoading(true);
     const found: FactoryProposal[] = [];
     const blockedItems: BlockedItem[] = [];
     let unavailable = 0;
     try {
+      // Freshness gate: the scan requires a fresh live Binance snapshot. No
+      // fallback to stale static fixtures when the feed is unavailable.
+      const feed = await loadFactoryLive();
+      setLiveFeed(feed);
+      setLiveLoading(false);
+      const scanMarket = feed.ok ? feed.market : null;
+      if (!scanMarket) {
+        setNotice(ar
+          ? 'بيانات Binance الحية غير متاحة — المسح متوقف ولن نستخدم بيانات قديمة.'
+          : 'Live Binance data unavailable — scan stopped; stale fixtures are not used.');
+        return;
+      }
+      const gatePush = (proposal: FactoryProposal) => {
+        const gate = gateLiveProposal(scanMarket, proposal);
+        if (!gate.ok) {
+          blockedItems.push({ label: `${proposal.symbol.toUpperCase()} · ${proposal.label}`, reason: gate.reason });
+          return;
+        }
+        found.push(proposal);
+      };
       // 1) Current chart school future setup — graded by its pattern verdict.
       const future = schoolPlan?.futureSetup;
       if (future && schoolPlan) {
@@ -561,7 +617,7 @@ export default function FactoryPanel({
             reason: (pattern?.verdict === 'REJECT' ? (pattern.netExpectancy <= 0 ? 'NET_NEGATIVE' : 'T_BELOW_LUCK_BAR') : 'NO_TRADES'),
           });
         } else {
-          found.push({
+          gatePush({
             id: `${strategyId}:${Math.round(future.entry * 1000)}`,
             symbol: currentSymbol,
             frame: currentFrame,
@@ -581,11 +637,11 @@ export default function FactoryPanel({
       }
 
       // 2) Funding extremes across the crypto universe (skipped in Khulio mode).
-      if (!khulioMode && market?.series?.length) {
+      if (!khulioMode && scanMarket.series.length) {
         type SeriesRow = MarketContextResult['series'][number];
         const frameRank = (frame: string) => (frame === '1h' ? 0 : frame === '4h' ? 1 : 2);
         const bestBySymbol = new Map<string, SeriesRow>();
-        for (const series of market.series) {
+        for (const series of scanMarket.series) {
           if (series.assetClass !== 'Crypto') continue;
           const code = meta[series.symbol]?.code?.toUpperCase() || '';
           if (!/^[A-Z0-9]+USDT$/.test(code)) continue;
@@ -632,7 +688,7 @@ export default function FactoryPanel({
             blockedItems.push({ label: `${item.code} · Funding`, reason: audit.verdict.netExpectancy <= 0 ? 'NET_NEGATIVE' : 'T_BELOW_LUCK_BAR' });
             continue;
           }
-          found.push({
+          gatePush({
             id: `funding:${item.key}:${Math.round(plan.entry * 1000)}`,
             symbol: item.key,
             frame: item.frame,
@@ -651,9 +707,11 @@ export default function FactoryPanel({
         }
       }
 
-      // 3) Auto-scan signals are proposals only: manual paper approval, never automatic.
-      if (!khulioMode && autoScan?.signals?.length) {
-        for (const signal of autoScan.signals.slice(0, 6)) {
+      // 3) Auto-scan signals from the live snapshot only (9 crypto symbols):
+      // proposals for manual paper approval, never automatic placement.
+      if (!khulioMode) {
+        const liveScan = runAutoScan(scanMarket);
+        for (const signal of liveScan.signals.slice(0, 6)) {
           const entry = signal.entry ? (signal.entry.low + signal.entry.high) / 2 : signal.price;
           const sl = signal.sl ?? 0;
           const tp1 = signal.tp1 ?? 0;
@@ -662,7 +720,7 @@ export default function FactoryPanel({
           if (!(rr >= 1.5)) continue;
           const key = String(signal.symbolKey || signal.symbol || '').toLowerCase();
           if (!key) continue;
-          found.push({
+          gatePush({
             id: `autoscan:${key}:${signal.school}:${Math.round(entry * 1000)}`,
             symbol: key,
             frame: signal.frame,
@@ -694,7 +752,7 @@ export default function FactoryPanel({
     } finally {
       setScanning(false);
     }
-  }, [ar, autoScan, currentFrame, currentSymbol, khulioMode, market, meta, schoolPlan, scanning]);
+  }, [ar, currentFrame, currentSymbol, khulioMode, meta, schoolPlan, scanning]);
 
   const scanRef = useRef(scanNow);
   scanRef.current = scanNow;
@@ -889,6 +947,14 @@ export default function FactoryPanel({
 
   const px = (v: number) => v.toLocaleString('en-US', { maximumFractionDigits: 2 });
 
+  const liveState = liveLoading
+    ? 'loading'
+    : !liveFeed?.ok
+      ? 'error'
+      : liveFeed.freshSymbols.length >= FACTORY_LIVE_SYMBOLS.length
+        ? 'ok'
+        : 'partial';
+
   return (
     <section className="mt-2 rounded-xl border border-gold/30 bg-card/60 p-2.5" data-factory-panel="true">
       <div className="flex items-center justify-between gap-2">
@@ -904,6 +970,43 @@ export default function FactoryPanel({
           ? 'مسح مركز فقط: مؤهلة PASS · ورق بموافقة · مسح يدوي فقط. التنفيذ تجريبي، والمصنع يعمل والمتصفح مفتوح.'
           : 'Strict gate: PASS auto · PAPER manual approval · scan signals manual only. Paper execution; runs while the page is open.'}
       </p>
+
+      {/* Live-data truth strip: all scoring/placement runs on fresh Binance
+          klines for the 9 crypto symbols; stale fixtures are never used. */}
+      <div
+        data-live-feed={liveState}
+        data-live-asof={liveFeed?.asOf || 0}
+        className={`mt-1.5 flex flex-wrap items-center justify-between gap-1 rounded-lg border px-2 py-1 text-[8px] font-bold ${
+          liveState === 'ok'
+            ? 'border-emerald-400/40 bg-emerald-400/10 text-emerald-200'
+            : liveState === 'loading'
+              ? 'border-line bg-ink/40 text-slate-300'
+              : liveState === 'partial'
+                ? 'border-amber-400/40 bg-amber-400/10 text-amber-200'
+                : 'border-rose-400/40 bg-rose-400/10 text-rose-200'
+        }`}
+      >
+        <span>
+          {liveState === 'loading'
+            ? (ar ? '⏳ جلب بيانات Binance الحية…' : '⏳ Loading live Binance data…')
+            : liveState === 'ok'
+              ? (ar
+                ? `🟢 بيانات Binance حية · ${liveFeed!.freshSymbols.length}/${FACTORY_LIVE_SYMBOLS.length} رموز`
+                : `🟢 Live Binance data · ${liveFeed!.freshSymbols.length}/${FACTORY_LIVE_SYMBOLS.length} symbols`)
+              : liveState === 'partial'
+                ? (ar
+                  ? `🟡 بيانات حية جزئية · ${liveFeed!.freshSymbols.length}/${FACTORY_LIVE_SYMBOLS.length} رموز — الناقص محجوب`
+                  : `🟡 Partial live data · ${liveFeed!.freshSymbols.length}/${FACTORY_LIVE_SYMBOLS.length} symbols — missing blocked`)
+                : (ar
+                  ? '🔴 بيانات Binance الحية غير متاحة — المسح والتقييم التلقائي متوقفان (لا بيانات قديمة)'
+                  : '🔴 Live Binance data unavailable — scan & auto scoring disabled (no stale fixtures)')}
+        </span>
+        {liveFeed?.asOf ? (
+          <span className="tabular-nums text-slate-400" translate="no">
+            {new Date(liveFeed.asOf).toLocaleString(ar ? 'ar-EG' : 'en-US', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' })}
+          </span>
+        ) : null}
+      </div>
 
       <div className="mt-2 flex gap-1.5" role="group" aria-label={ar ? 'وضع المصنع' : 'Factory mode'}>
         {modeButton('off', ar ? 'مغلق' : 'Off')}

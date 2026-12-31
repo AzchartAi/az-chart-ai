@@ -177,6 +177,12 @@ function computeAnalogs(seriesList: MarketSeries[]): MarketContextResult['analog
   return out.slice(0, 8);
 }
 
+/** Build a market context (trends + analogs) from any series list. */
+export function buildMarketContext(series: MarketSeries[]): MarketContextResult {
+  const trends = series.map(computeTrend).filter((trend): trend is MarketTrend => trend !== null);
+  return { series, trends, analogs: computeAnalogs(series), scanned: series.length };
+}
+
 async function fetchJson<T>(url: string): Promise<T | null> {
   try {
     const response = await fetch(url, { cache: 'force-cache' });
