@@ -30,7 +30,8 @@ import {
   type ScoringResult,
 } from '@/lib/hybridScoring';
 import { detectRegime } from '@/lib/marketRegime';
-import { recordDecision, loadJournal, type JournalEntry } from '@/lib/decisionJournal';
+import { recordDecision, loadJournal, linkJournalOrder, type JournalEntry } from '@/lib/decisionJournal';
+import BotAnalytics from './BotAnalytics';
 import {
   DEFAULT_NOTIFY_SETTINGS,
   dispatchAlert,
@@ -123,6 +124,9 @@ export default function FactoryPanel({
   const [notifySettings, setNotifySettings] = useState<NotifySettings>(DEFAULT_NOTIFY_SETTINGS);
   const [notifyTest, setNotifyTest] = useState<{ busy: boolean; result: string }>({ busy: false, result: '' });
   const [presetId, setPresetId] = useState<string>(() => loadFactoryPreset());
+  // Inline manual-edit ticket: user can correct levels/size before approving.
+  const [editId, setEditId] = useState<string | null>(null);
+  const [editDraft, setEditDraft] = useState<{ entry: string; sl: string; tp1: string; lots: string }>({ entry: '', sl: '', tp1: '', lots: '' });
   const notifySettingsRef = useRef(notifySettings);
   notifySettingsRef.current = notifySettings;
   /** Fire-and-forget alert through every configured channel. */
@@ -409,6 +413,7 @@ export default function FactoryPanel({
         source: `batch:${t.verdict.toLowerCase()}`, strategyId: t.strategyId,
       });
       if (orderId) {
+        linkJournalOrder(t.id, orderId, { lots: t.lots });
         placed.push({ orderId, symbol: t.symbol, strategyId: t.strategyId, direction: t.direction, verdict: t.verdict });
       }
     }
@@ -671,7 +676,10 @@ export default function FactoryPanel({
     };
   }, [mode]);
 
-  const placeProposal = useCallback((p: FactoryProposal) => {
+  const placeProposal = useCallback((
+    p: FactoryProposal,
+    override?: { entry: number; sl: number; tp1: number; lots?: number },
+  ) => {
     const api = demoRef.current;
     const active = api.account.orders.filter((o) => o.source?.startsWith('factory:') && o.status !== 'closed').length;
     if (active >= MAX_ACTIVE_FACTORY_ORDERS) {
@@ -685,22 +693,52 @@ export default function FactoryPanel({
       setNotice(ar ? 'يوجد أمر نشط من نفس الاستراتيجية لهذا الرمز.' : 'An active order from this strategy/symbol already exists.');
       return;
     }
+    const entry = override?.entry ?? p.entry;
+    const sl = override?.sl ?? p.sl;
+    const tp1 = override?.tp1 ?? p.tp1;
     const orderId = api.placePending(p.symbol, {
-      entry: p.entry, sl: p.sl, tp1: p.tp1, direction: p.direction,
+      entry, sl, tp1, direction: p.direction, lots: override?.lots,
       source: `factory:${p.verdict.toLowerCase()}`, strategyId: p.strategyId,
     });
     if (orderId) {
       placedRef.current.add(p.id);
+      linkJournalOrder(p.id, orderId, { lots: override?.lots, overridden: !!override });
+      setEditId(null);
       const sc = scoreMap.get(p.id);
       pushAlert(
         ar ? '⚡ إشارة مصنع جديدة' : '⚡ New factory signal',
-        `${p.direction.toUpperCase()} ${p.symbol.toUpperCase()} @ ${p.entry} · ${p.frame}`
+        `${p.direction.toUpperCase()} ${p.symbol.toUpperCase()} @ ${entry} · ${p.frame}`
           + (sc ? ` · ${ar ? 'تقييم' : 'score'} ${sc.score}/100 (${sc.regime})` : '')
-          + ` · R:R ${p.rr.toFixed(2)}`,
-        { kind: 'factory', symbol: p.symbol, direction: p.direction, score: sc?.score ?? null },
+          + ` · R:R ${(Math.abs(tp1 - entry) / Math.max(1e-9, Math.abs(entry - sl))).toFixed(2)}`
+          + (override ? (ar ? ' · معدّلة يدويًا' : ' · manually edited') : ''),
+        { kind: 'factory', symbol: p.symbol, direction: p.direction, score: sc?.score ?? null, edited: !!override },
       );
     }
   }, [ar, scoreMap, pushAlert]);
+
+  const startEdit = useCallback((p: FactoryProposal) => {
+    setEditId(p.id);
+    setEditDraft({ entry: String(p.entry), sl: String(p.sl), tp1: String(p.tp1), lots: '' });
+  }, []);
+
+  const confirmEdit = useCallback((p: FactoryProposal) => {
+    const entry = Number(editDraft.entry);
+    const sl = Number(editDraft.sl);
+    const tp1 = Number(editDraft.tp1);
+    const lotsRaw = Number(editDraft.lots);
+    if (!(entry > 0) || !(sl > 0) || !(tp1 > 0)) {
+      setNotice(ar ? 'أدخل أرقامًا صحيحة للدخول والوقف والهدف.' : 'Enter valid entry, stop and target numbers.');
+      return;
+    }
+    const risk = Math.abs(entry - sl);
+    const reward = Math.abs(tp1 - entry);
+    const validSides = p.direction === 'long' ? sl < entry && tp1 > entry : sl > entry && tp1 < entry;
+    if (!validSides || risk <= 0 || reward / risk < 1.5 || risk / entry > 0.25) {
+      setNotice(ar ? 'المستويات غير منطقية أو R:R أقل من 1.5 أو الوقف يتجاوز 25%.' : 'Invalid sides, R:R < 1.5, or stop wider than 25%.');
+      return;
+    }
+    placeProposal(p, { entry, sl, tp1, lots: Number.isFinite(lotsRaw) && lotsRaw > 0 ? lotsRaw : undefined });
+  }, [editDraft, ar, placeProposal]);
 
   // Automatic placement: PASS verdicts AND adaptive score >= 80 (auto tier).
   // Score 60-79 stays review-only (manual tap); <60 is ignored. When bars are
@@ -911,20 +949,83 @@ export default function FactoryPanel({
                 </p>
               )}
               <p className="mt-0.5 text-slate-500">{p.reasons.map(reasonText).join(' · ')}</p>
-              <div className="mt-1 flex gap-1.5">
+
+              {editId === p.id && !already && (
+                <div className="mt-1.5 rounded-lg border border-gold/30 bg-ink/60 p-1.5" data-edit-ticket={p.id}>
+                  <div className="grid grid-cols-4 gap-1">
+                    {([
+                      ['entry', ar ? 'دخول' : 'Entry'],
+                      ['sl', ar ? 'وقف' : 'SL'],
+                      ['tp1', ar ? 'هدف' : 'TP'],
+                      ['lots', ar ? 'لوت' : 'Lots'],
+                    ] as const).map(([key, label]) => (
+                      <label key={key} className="block">
+                        <span className="block text-[7px] text-slate-500">{label}</span>
+                        <input
+                          inputMode="decimal"
+                          value={editDraft[key]}
+                          onChange={(e) => setEditDraft((d) => ({ ...d, [key]: e.target.value }))}
+                          className="w-full rounded border border-line bg-panel px-1 py-1 text-[9px] text-slate-100 outline-none"
+                        />
+                      </label>
+                    ))}
+                  </div>
+                  {(() => {
+                    const e = Number(editDraft.entry), s = Number(editDraft.sl), t = Number(editDraft.tp1);
+                    const rr = e > 0 && s > 0 && t > 0 ? Math.abs(t - e) / Math.max(1e-9, Math.abs(e - s)) : 0;
+                    const stopPct = e > 0 && s > 0 ? (Math.abs(e - s) / e) * 100 : 0;
+                    const ok = rr >= 1.5 && stopPct <= 25;
+                    return (
+                      <p className={`mt-1 text-[8px] font-bold ${ok ? 'text-emerald-300' : 'text-rose-300'}`} translate="no">
+                        R:R {rr ? rr.toFixed(2) : '—'} · {ar ? 'وقف' : 'stop'} {stopPct ? stopPct.toFixed(1) : '—'}% {ok ? '✓' : '✗'}
+                      </p>
+                    );
+                  })()}
+                  <div className="mt-1 flex gap-1">
+                    <button
+                      type="button"
+                      data-edit-confirm={p.id}
+                      onClick={() => confirmEdit(p)}
+                      className="min-h-8 flex-1 rounded-lg border border-emerald-500/50 bg-emerald-500/15 px-2 text-[10px] font-bold text-emerald-200"
+                    >
+                      {ar ? 'اعتماد المستويات المعدّلة' : 'Approve edited levels'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEditId(null)}
+                      className="min-h-8 rounded-lg border border-line px-2 text-[10px] text-slate-400"
+                    >
+                      {ar ? 'إلغاء' : 'Cancel'}
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              <div className="mt-1 flex items-center gap-1.5">
                 {already ? (
                   <span className="text-[9px] text-emerald-300">{ar ? 'يوجد أمر نشط من هذه الإشارة ✓' : 'Active order exists for this signal ✓'}</span>
                 ) : canAuto ? (
-                  <span className="text-[9px] text-gold">{ar ? 'تلقائي ورق — سيتم التعليق عند اكتمال الشروط' : 'Auto paper — will place when conditions hold'}</span>
-                ) : (
-                  <button
-                    type="button"
-                    data-factory-approve={p.id}
-                    onClick={() => placeProposal(p)}
-                    className="min-h-8 flex-1 rounded-lg border border-gold/50 bg-gold/10 px-2 text-[10px] font-bold text-gold"
-                  >
-                    {ar ? 'موافقة ورقية — علّق أمرًا' : 'Approve paper — place pending'}
-                  </button>
+                  <span className="flex-1 text-[9px] text-gold">{ar ? 'تلقائي ورق — سيتم التعليق عند اكتمال الشروط' : 'Auto paper — will place when conditions hold'}</span>
+                ) : editId === p.id ? null : (
+                  <>
+                    <button
+                      type="button"
+                      data-factory-approve={p.id}
+                      onClick={() => placeProposal(p)}
+                      className="min-h-8 flex-1 rounded-lg border border-gold/50 bg-gold/10 px-2 text-[10px] font-bold text-gold"
+                    >
+                      {ar ? 'موافقة ورقية' : 'Approve paper'}
+                    </button>
+                    <button
+                      type="button"
+                      data-factory-edit={p.id}
+                      onClick={() => startEdit(p)}
+                      aria-label={ar ? 'تعديل المستويات قبل الموافقة' : 'Edit levels before approval'}
+                      className="grid h-8 w-9 shrink-0 place-items-center rounded-lg border border-sky-400/40 bg-sky-400/10 text-[12px] text-sky-200"
+                    >
+                      ✏️
+                    </button>
+                  </>
                 )}
               </div>
             </div>
@@ -1122,6 +1223,9 @@ export default function FactoryPanel({
           </div>
         )}
       </div>
+
+      {/* Outcome analytics + Bayesian learning from the paper trade ledger. */}
+      <BotAnalytics orders={demo.account.orders} lang={lang} />
 
       {/* Enhanced decision journal: why each signal was accepted/rejected. */}
       {journal.length > 0 && (
