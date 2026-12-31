@@ -222,5 +222,25 @@ check('batch qualification: 15 strong rounds reach PASS (auto unlocked)',
   batchQualification(Array.from({ length: 15 }, (_, i) => (i % 2 ? 1 : 2))).verdict === 'PASS',
   JSON.stringify(batchQualification(Array.from({ length: 15 }, (_, i) => (i % 2 ? 1 : 2)))));
 
+// --- Phase-1 hardening: wide-stop rejection + orphaned rounds --------------
+const wideStopPlan = planBatch([
+  mk('wide', 'long', 100, 60, 170, 0.05), // 40% stop -> would clamp lev=1 and lose >25% margin
+], lotOpts({ wide: 0.05 }));
+check('planBatch rejects a stop wider than 25% (derived-lev invariant)',
+  wideStopPlan.trades.length === 0 && wideStopPlan.skipped === 'NO_CANDIDATES',
+  JSON.stringify(wideStopPlan.trades.length));
+
+const ghostRound = {
+  id: 'round-ghost', at: 3, frame: '15m', balanceAt: 10000,
+  orders: [{ orderId: 'missing-1', symbol: 'btc', strategyId: 's:btc', direction: 'long', verdict: 'PAPER' }],
+};
+const ghostSummary = summarizeBatchRounds([ghostRound], []);
+check('a round whose orders vanished is orphaned and done (not open forever)',
+  ghostSummary.doneCount === 1
+  && ghostSummary.rounds[0].orphaned === true
+  && ghostSummary.rounds[0].openCount === 0
+  && ghostSummary.rounds[0].missingCount === 1,
+  JSON.stringify({ done: ghostSummary.doneCount, v: ghostSummary.rounds[0] }));
+
 console.log(failures.length ? `\n${failures.length} FAILURE(S): ${failures.join(', ')}` : '\nALL FACTORY TESTS PASS');
 process.exit(failures.length ? 1 : 0);

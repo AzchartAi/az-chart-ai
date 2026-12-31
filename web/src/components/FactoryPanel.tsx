@@ -91,6 +91,11 @@ function rrOf(entry: number, sl: number, tp1: number): number {
   return risk > 0 ? Math.abs(tp1 - entry) / risk : 0;
 }
 
+/** Cheap content fingerprint so storage sync never setState-loops on equal data. */
+function batchSig(rounds: BatchRound[], cooldown: boolean): string {
+  return `${cooldown ? 1 : 0}|${rounds.map((r) => `${r.id}:${r.orders.length}`).join(',')}`;
+}
+
 export default function FactoryPanel({
   demo, lang, schoolPlan, market, meta, autoScan, currentSymbol, currentFrame, khulioMode,
 }: Props) {
@@ -110,6 +115,7 @@ export default function FactoryPanel({
   const [batchRounds, setBatchRounds] = useState<BatchRound[]>([]);
   const [cooldown, setCooldown] = useState(false);
   const cooldownRoundRef = useRef('');
+  const batchSigRef = useRef<string>('');
   const placedRef = useRef<Set<string>>(new Set());
   const journalRecordedRef = useRef<Set<string>>(new Set());
   const [journal, setJournal] = useState<JournalEntry[]>([]);
@@ -182,12 +188,23 @@ export default function FactoryPanel({
   // the same storage + event the floating bot card listens to.
   useEffect(() => {
     const syncFromStorage = () => {
-      setBatchRounds(loadBatchRounds());
-      setCooldown(loadBatchCooldown());
+      const nextRounds = loadBatchRounds();
+      const nextCooldown = loadBatchCooldown();
+      const sig = batchSig(nextRounds, nextCooldown);
+      // Idempotent: an equal storage read must NOT create a new state reference,
+      // otherwise event -> setState(new array) -> broadcast -> event loops forever.
+      if (sig === batchSigRef.current) return;
+      batchSigRef.current = sig;
+      setBatchRounds(nextRounds);
+      setCooldown(nextCooldown);
     };
     syncFromStorage();
     window.addEventListener('az:batch-rounds', syncFromStorage);
-    return () => window.removeEventListener('az:batch-rounds', syncFromStorage);
+    window.addEventListener('storage', syncFromStorage);
+    return () => {
+      window.removeEventListener('az:batch-rounds', syncFromStorage);
+      window.removeEventListener('storage', syncFromStorage);
+    };
   }, []);
 
   // Decision journal + alert channels: load once, stay in sync via events.
@@ -301,12 +318,12 @@ export default function FactoryPanel({
 
   const batchCandidates: BatchCandidate[] = scopedProposals
     .filter((p) => p.verdict === 'PASS' || p.verdict === 'PAPER')
-    // Adaptive gate: <60 ignored entirely; 60-79 review-only (manual tap);
-    // 80+ auto-eligible. When bars are missing the score is null and the
-    // legacy verdict gate applies, so scans never hard-fail on data gaps.
+    // Adaptive gate: a real score is REQUIRED. null means missing bars OR a
+    // failed hard risk gate — both must stay out of the batch (previously a
+    // null score fell through and let a hard-gate rejection reach the UI).
     .filter((p) => {
       const s = scoreMap.get(p.id);
-      return !s || s.score >= 60;
+      return !!s && s.score >= 60;
     })
     .map((p) => ({
       id: p.id, symbol: p.symbol, frame: p.frame, strategyId: p.strategyId, label: p.label,
@@ -336,6 +353,14 @@ export default function FactoryPanel({
   const batchSummary = summarizeBatchRounds(batchRounds, demo.account.orders);
   const batchQual = batchQualification(batchSummary.meanRPerRound);
 
+  // Broadcast a batch-state change exactly once per user/system action. We do
+  // NOT broadcast on every state change (that created an ~840 events/s storm);
+  // the storage listener is signature-guarded so equal reads never loop.
+  const emitBatchChange = useCallback((rounds: BatchRound[], cooldown: boolean) => {
+    batchSigRef.current = batchSig(rounds, cooldown);
+    try { window.dispatchEvent(new CustomEvent('az:batch-rounds')); } catch { /* noop */ }
+  }, []);
+
   // A completed round that lost > 8% arms a one-batch cooldown.
   useEffect(() => {
     const last = batchSummary.lastDone;
@@ -344,22 +369,18 @@ export default function FactoryPanel({
     cooldownRoundRef.current = last.id;
     setCooldown(true);
     storeBatchCooldown(true);
-  }, [batchSummary.lastDone]);
-
-  // Announce batch-state changes (round placed / cooldown armed) so the
-  // second panel mount and the floating bot card re-read the shared storage.
-  useEffect(() => {
-    window.dispatchEvent(new CustomEvent('az:batch-rounds'));
-  }, [batchRounds, cooldown]);
+    emitBatchChange(batchRounds, true);
+  }, [batchSummary.lastDone, batchRounds, emitBatchChange]);
 
   /** Consume the one-batch skip armed after a >8% round loss. */
   const releaseCooldown = useCallback((auto: boolean): void => {
     setCooldown(false);
     storeBatchCooldown(false);
+    emitBatchChange(batchRounds, false);
     if (!auto) {
       setNotice(ar ? '⏸ استرداد مخاطرة: آخر جولة خسرت أكثر من 8% — تم تخطي هذه الدفعة مرة واحدة.' : '⏸ Risk recovery: last round lost over 8% — this batch was skipped once.');
     }
-  }, [ar]);
+  }, [ar, batchRounds, emitBatchChange]);
 
   const placeBatch = useCallback((auto: boolean): void => {
     const api = demoRef.current;
@@ -395,19 +416,21 @@ export default function FactoryPanel({
       if (!auto) setNotice(ar ? 'كل صفقات الدفعة موجودة بالفعل كأوامر نشطة.' : 'All batch trades already exist as active orders.');
       return;
     }
-    const round: BatchRound = { id: `round-${Date.now()}`, at: Date.now(), frame: currentFrame, balanceAt, orders: placed };
-    setBatchRounds((prev) => {
-      const next = [round, ...prev].slice(0, 50);
-      saveBatchRounds(next);
-      return next;
-    });
-    setNotice(ar ? `تم تنفيذ دفعة مجمعة: ${placed.length} صفقة ورقية ✓` : `Batch placed: ${placed.length} paper trades ✓`);
+    const round: BatchRound = {
+      id: `round-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      at: Date.now(), frame: currentFrame, balanceAt, orders: placed,
+    };
+    const nextRounds = [round, ...batchRounds].slice(0, 50);
+    saveBatchRounds(nextRounds);
+    setBatchRounds(nextRounds);
+    emitBatchChange(nextRounds, cooldown);
+    setNotice(ar ? `تم إنشاء ${placed.length} أوامر معلقة للدفعة المجمعة — ستُملأ عند السعر ✓` : `Batch created: ${placed.length} pending paper orders — they fill at price ✓`);
     pushAlert(
       ar ? '⚡ دفعة مجمعة جديدة' : '⚡ New All-At-Once batch',
       `${placed.length} ${ar ? 'صفقة ورقية' : 'paper trades'} · ${currentFrame} · ${ar ? 'متوسط التقييم' : 'mean score'} ${batchMeanScore}/100`,
       { kind: 'batch', count: placed.length, frame: currentFrame, meanScore: batchMeanScore },
     );
-  }, [ar, batchPlan, cooldown, currentFrame, reasonText, releaseCooldown, pushAlert, batchMeanScore]);
+  }, [ar, batchPlan, cooldown, batchRounds, currentFrame, reasonText, releaseCooldown, pushAlert, batchMeanScore, emitBatchChange]);
 
   // Manual-order companion: for each open manual order, the structure-based
   // stop/target the bot would suggest from the latest bars of its symbol.
@@ -606,13 +629,46 @@ export default function FactoryPanel({
   const scanRef = useRef(scanNow);
   scanRef.current = scanNow;
 
-  // Periodic rescan while the autopilot is armed (page must stay open: this is
-  // a static-export terminal with no server loop — stated honestly in the UI).
+  // Periodic rescan while armed (page must stay open: static export, no server
+  // loop — stated honestly in the UI). The panel mounts twice (persistent dock +
+  // AI drawer); a Web Lock elects ONE recurring scanner per origin so the two
+  // mounts (and extra tabs) do not double the funding/klines request load.
+  // Every armed instance still runs one immediate scan when opened so its own
+  // proposal list is populated; only the 60s interval is leader-only.
   useEffect(() => {
     if (mode === 'off') return;
+    let timer: number | undefined;
+    let cancelled = false;
+    let abortLeader: (() => void) | undefined;
+
     void scanRef.current();
-    const timer = window.setInterval(() => { void scanRef.current(); }, SCAN_INTERVAL_MS);
-    return () => window.clearInterval(timer);
+
+    const startInterval = () => {
+      if (timer != null) return;
+      timer = window.setInterval(() => { void scanRef.current(); }, SCAN_INTERVAL_MS);
+    };
+
+    const locks = typeof navigator !== 'undefined' ? (navigator as Navigator & { locks?: LockManager }).locks : undefined;
+    if (locks && typeof locks.request === 'function') {
+      const ctrl = new AbortController();
+      abortLeader = () => ctrl.abort();
+      locks.request('az-factory-scan-leader-v1', { signal: ctrl.signal }, async (lock) => {
+        if (cancelled || !lock) return;
+        startInterval();
+        // Hold the exclusive lock until this effect cleans up (abort resolves).
+        await new Promise<void>((resolve) => {
+          ctrl.signal.addEventListener('abort', () => resolve(), { once: true });
+        });
+      }).catch(() => { /* lock aborted/unavailable: this instance scans once only */ });
+    } else {
+      startInterval();
+    }
+
+    return () => {
+      cancelled = true;
+      if (timer != null) window.clearInterval(timer);
+      abortLeader?.();
+    };
   }, [mode]);
 
   const placeProposal = useCallback((p: FactoryProposal) => {
@@ -655,29 +711,35 @@ export default function FactoryPanel({
       if (p.verdict !== 'PASS') continue;
       if (placedRef.current.has(p.id)) continue;
       const sc = scoreMap.get(p.id);
-      if (sc && sc.decision !== 'auto') continue;
+      // Strict gate: a missing score OR a hard-gate rejection (both null) must
+      // never auto-place — previously null fell through to placeProposal.
+      if (!sc || sc.decision !== 'auto') continue;
       placeProposal(p);
     }
-    // Batch layer: same PASS-only rule, plus the batch system itself must
-    // have EARNED PASS on its own recorded rounds — PAPER-only until then.
-    // A cooldown consumes exactly one skipped batch in auto mode too, so the
-    // batch layer can never freeze permanently after a losing round.
-    if (cooldown && batchCandidates.length > 0) {
-      releaseCooldown(true);
-    }
+    // Batch layer: PASS-only + the batch system must have EARNED PASS on its
+    // own rounds + mean adaptive score >= 80.
     const batchKey = `batch:${batchPlan.trades.map((t) => t.id).join('|')}`;
-    if (
+    const batchWouldPlace =
       batchPlan.trades.some((t) => t.verdict === 'PASS')
       && batchQual.verdict === 'PASS'
       && batchMeanScore >= 80
       && activeBatchCount === 0
-      && !cooldown
-      && !placedRef.current.has(batchKey)
-    ) {
+      && !placedRef.current.has(batchKey);
+
+    if (cooldown) {
+      // Block exactly the next batch that WOULD fire: mark its key consumed,
+      // clear the flag, and do not place it. A changed plan gets a new key.
+      if (batchWouldPlace) {
+        placedRef.current.add(batchKey);
+        releaseCooldown(true);
+      }
+      return;
+    }
+    if (batchWouldPlace) {
       placedRef.current.add(batchKey);
       placeBatch(true);
     }
-  }, [mode, scopedProposals, placeProposal, scoreMap, batchPlan, batchMeanScore, batchCandidates.length, batchQual, activeBatchCount, cooldown, placeBatch, releaseCooldown]);
+  }, [mode, scopedProposals, placeProposal, scoreMap, batchPlan, batchMeanScore, batchQual, activeBatchCount, cooldown, placeBatch, releaseCooldown]);
 
   const killSwitch = () => {
     setMode('off');

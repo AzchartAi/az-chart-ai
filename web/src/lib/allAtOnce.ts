@@ -130,8 +130,14 @@ function eligible(c: BatchCandidate): boolean {
   const validSides = c.direction === 'long'
     ? (c.sl < c.entry && c.tp1 > c.entry)
     : (c.sl > c.entry && c.tp1 < c.entry);
+  const stopDist = c.entry > 0 ? Math.abs(c.entry - c.sl) / c.entry : Infinity;
+  // Reject stops so wide that leverage clamps to 1x yet the stop still costs
+  // more than MARGIN_LOSS_CAP of margin (dist > 25% price). The derived-leverage
+  // invariant stopDist*leverage <= 0.25 must hold for every batch trade.
+  const stopAffordable = Number.isFinite(stopDist) && stopDist > 0 && stopDist <= MARGIN_LOSS_CAP;
   return (c.verdict === 'PASS' || c.verdict === 'PAPER')
     && validSides
+    && stopAffordable
     && c.entry > 0 && c.sl > 0 && c.tp1 > 0
     && Number.isFinite(c.entry) && Number.isFinite(c.sl) && Number.isFinite(c.tp1)
     && c.rr >= 1.5;
@@ -211,11 +217,15 @@ export interface BatchRound {
 export interface BatchRoundView extends BatchRound {
   done: boolean;
   openCount: number;
+  /** Round orders no longer present in the account (cancelled/deleted/reset). */
+  missingCount: number;
   realized: number;
   /** Fraction of the balance-at-placement (+ win / − loss). */
   lossPct: number;
   /** Mean net R over the round's closed trades (1R = 25% of one margin slot). */
   meanR: number;
+  /** True when every order vanished (account reset) — kept for UI cleanup. */
+  orphaned: boolean;
 }
 
 export interface BatchSummary {
@@ -231,22 +241,32 @@ export interface BatchSummary {
 export function viewRound(round: BatchRound, orders: BatchOrderLike[]): BatchRoundView {
   const byId = new Map(orders.map((o) => [o.id, o]));
   let openCount = 0;
+  let missingCount = 0;
   let realized = 0;
   let rSum = 0;
   let counted = 0;
   for (const ro of round.orders) {
     const o = byId.get(ro.orderId);
-    if (!o || o.status === 'pending' || o.status === 'open') { openCount += 1; continue; }
+    if (!o) {
+      // Cancelled/deleted/account-reset order: not an open position. Count it
+      // separately so a round can settle instead of staying "open" forever.
+      missingCount += 1;
+      continue;
+    }
+    if (o.status === 'pending' || o.status === 'open') { openCount += 1; continue; }
     const pnl = Number(o.pnl) || 0;
     realized += pnl;
     const riskUnit = Math.max(1e-9, round.balanceAt * BATCH_MARGIN_FRAC * MARGIN_LOSS_CAP);
     rSum += pnl / riskUnit;
     counted += 1;
   }
+  const resolvedCount = counted + missingCount;
   return {
     ...round,
     done: round.orders.length > 0 && openCount === 0,
     openCount,
+    missingCount,
+    orphaned: round.orders.length > 0 && resolvedCount === round.orders.length && counted === 0,
     realized,
     lossPct: round.balanceAt > 0 ? realized / round.balanceAt : 0,
     meanR: counted ? Math.round((rSum / counted) * 1e4) / 1e4 : 0,

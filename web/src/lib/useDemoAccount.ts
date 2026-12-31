@@ -46,6 +46,22 @@ export interface DemoAccountState {
 
 const KEY = 'az-demo-v1';
 
+/**
+ * Synchronous same-tick duplicate coalescer. The factory panel mounts twice and
+ * both auto effects can fire before React flushes the account state, so the
+ * account-level check alone is not atomic across that race. A short-lived
+ * module key blocks the second identical request in the same JS turn/window.
+ */
+const inflightOrderKeys = new Map<string, number>();
+function claimOrderKey(key: string, ttlMs = 4000): boolean {
+  const now = Date.now();
+  for (const [k, exp] of inflightOrderKeys) if (exp < now) inflightOrderKeys.delete(k);
+  const exp = inflightOrderKeys.get(key);
+  if (exp && exp > now) return false;
+  inflightOrderKeys.set(key, now + ttlMs);
+  return true;
+}
+
 export function demoMultiplier(symbol: string): number {
   const s = symbol.toLowerCase();
   if (s.includes('gold') || s.includes('xau')) return 100;
@@ -288,6 +304,13 @@ export function useDemoAccount(
     );
     if (dup && signal.strategyId) {
       flash('مرفوض: يوجد أمر نشط بالفعل لنفس الاستراتيجية على هذا الرمز');
+      return '';
+    }
+    // Atomic same-tick guard across the two panel mounts / double effects.
+    const dedupeKey = signal.strategyId
+      ? `s:${signal.strategyId}|${symbol}|${signal.direction}`
+      : `l:${symbol}|${signal.direction}|${Math.round(signal.entry * 100)}|${Math.round(signal.sl * 100)}`;
+    if (!claimOrderKey(dedupeKey)) {
       return '';
     }
     const customLots = Number(signal.lots);
