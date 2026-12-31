@@ -389,6 +389,28 @@ export function useDemoAccount(
     setAccount((prev) => ({ ...prev, orders: prev.orders.filter((o) => o.id !== id) }));
   }, []);
 
+  /** Cancel a batch of pending orders atomically; returns the removed orders so the UI can offer Undo. */
+  const cancelOrders = useCallback((ids: string[]): DemoOrder[] => {
+    const wanted = new Set(ids);
+    const removed: DemoOrder[] = [];
+    for (const o of accountRef.current.orders) {
+      if (wanted.has(o.id) && o.status === 'pending') removed.push(o);
+    }
+    if (!removed.length) return [];
+    setAccount((prev) => ({ ...prev, orders: prev.orders.filter((o) => !wanted.has(o.id) || o.status !== 'pending') }));
+    return removed;
+  }, []);
+
+  /** Restore previously cancelled pending orders (Undo); skips ids that already exist. */
+  const restoreOrders = useCallback((orders: DemoOrder[]): number => {
+    if (!orders.length) return 0;
+    const existing = new Set(accountRef.current.orders.map((o) => o.id));
+    const add = orders.filter((o) => o.status === 'pending' && !existing.has(o.id));
+    if (!add.length) return 0;
+    setAccount((prev) => ({ ...prev, orders: [...add, ...prev.orders] }));
+    return add.length;
+  }, []);
+
   const deposit = useCallback((sign: 1 | -1, amount: number, lang = 'ar') => {
     const value = Math.max(0, amount || 0);
     if (!value) return;
@@ -420,7 +442,7 @@ export function useDemoAccount(
   return {
     account, openOrders, pendingOrders, closedOrders, floating, equity, perf, priceReady,
     lot, setLot, mult, setMult, sizeMode, setSizeMode, sizing, notice, flash,
-    placeMarket, placePending, closeOrder, cancelOrder, deposit, modifyOrder,
+    placeMarket, placePending, closeOrder, cancelOrder, cancelOrders, restoreOrders, deposit, modifyOrder,
   };
 }
 

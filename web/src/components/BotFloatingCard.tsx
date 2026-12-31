@@ -130,7 +130,7 @@ export default function BotFloatingCard({
                 <span>TP1 {px(liveOrder.tp1)}</span>
                 {price > 0 && <span className="text-slate-200">{px(price)}</span>}
               </div>
-              {progress != null && (
+              {liveOrder.status === 'open' && progress != null && (
                 <div className="mt-1.5" data-bot-progress="true">
                   <div className="h-1.5 overflow-hidden rounded-full bg-rose-500/30">
                     <div
@@ -144,15 +144,15 @@ export default function BotFloatingCard({
                   </div>
                 </div>
               )}
-              {price > 0 && (
+              {liveOrder.status === 'open' && price > 0 && (
                 <p className={`mt-1 font-bold ${demoOrderPnl(liveOrder, price) >= 0 ? 'text-emerald-300' : 'text-rose-300'}`} translate="no">
                   {demoMoney(demoOrderPnl(liveOrder, price))}
                 </p>
               )}
-              <p className="mt-0.5 text-[8px] text-slate-500">
+              <p className="mt-0.5 text-[8px] text-slate-500" data-bot-order-status={liveOrder.status}>
                 {liveOrder.status === 'open'
-                  ? (ar ? 'صفقة ورق حية من البوت' : 'Live paper trade from bot')
-                  : (ar ? 'أمر معلق ورقي من البوت' : 'Pending paper order from bot')}
+                  ? (ar ? 'منفّذة ورقية · مفتوحة الآن' : 'Executed paper · now open')
+                  : (ar ? 'معلّقة ورقية · لم تُنفَّذ بعد (تنتظر السعر)' : 'Pending paper · not executed yet (waiting for price)')}
               </p>
             </div>
           ) : future ? (

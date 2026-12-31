@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { DemoAccountApi } from '@/lib/useDemoAccount';
-import { demoMultiplier } from '@/lib/useDemoAccount';
+import { demoMultiplier, type DemoOrder } from '@/lib/useDemoAccount';
 import type { SchoolPlan } from '@/lib/schoolEngine';
 import type { MarketContextResult } from '@/lib/marketContext';
 import type { MetaMap } from '@/lib/data';
@@ -30,7 +30,8 @@ import {
   type ScoringResult,
 } from '@/lib/hybridScoring';
 import { detectRegime } from '@/lib/marketRegime';
-import { recordDecision, loadJournal, linkJournalOrder, type JournalEntry } from '@/lib/decisionJournal';
+import { recordDecision, loadJournal, linkJournalOrder, markJournalOverridden, type JournalEntry } from '@/lib/decisionJournal';
+import { learnedAdjustment, loadLearningApply, schoolOf } from '@/lib/learning';
 import BotAnalytics from './BotAnalytics';
 import {
   DEFAULT_NOTIFY_SETTINGS,
@@ -124,9 +125,12 @@ export default function FactoryPanel({
   const [notifySettings, setNotifySettings] = useState<NotifySettings>(DEFAULT_NOTIFY_SETTINGS);
   const [notifyTest, setNotifyTest] = useState<{ busy: boolean; result: string }>({ busy: false, result: '' });
   const [presetId, setPresetId] = useState<string>(() => loadFactoryPreset());
+  const [learningApply, setLearningApply] = useState<boolean>(() => loadLearningApply());
   // Inline manual-edit ticket: user can correct levels/size before approving.
   const [editId, setEditId] = useState<string | null>(null);
   const [editDraft, setEditDraft] = useState<{ entry: string; sl: string; tp1: string; lots: string }>({ entry: '', sl: '', tp1: '', lots: '' });
+  const [confirmCancelPending, setConfirmCancelPending] = useState(false);
+  const [undoCancel, setUndoCancel] = useState<DemoOrder[]>([]);
   const notifySettingsRef = useRef(notifySettings);
   notifySettingsRef.current = notifySettings;
   /** Fire-and-forget alert through every configured channel. */
@@ -140,13 +144,16 @@ export default function FactoryPanel({
     setNotifySettings((prev) => {
       const next = { ...prev, ...patch };
       saveNotifySettings(next);
-      return next;
+      // Keep the other panel mount (and other tabs via storage) in sync.
+      try { window.dispatchEvent(new CustomEvent('az:notify-settings', { detail: next })); } catch { /* noop */ }
+      return JSON.stringify(prev) === JSON.stringify(next) ? prev : next;
     });
   }, []);
 
   const choosePreset = useCallback((id: string) => {
     setPresetId(id);
     saveFactoryPreset(id);
+    try { window.dispatchEvent(new CustomEvent('az:factory-preset', { detail: id })); } catch { /* noop */ }
   }, []);
 
   const sendNotifyTest = useCallback(async () => {
@@ -211,13 +218,45 @@ export default function FactoryPanel({
     };
   }, []);
 
-  // Decision journal + alert channels: load once, stay in sync via events.
+  // Decision journal + alert channels + preset: load once, stay in sync
+  // across the two panel mounts and browser tabs.
   useEffect(() => {
     const syncJournal = () => setJournal(loadJournal());
+    const syncNotify = (e?: Event) => {
+      const d = (e as CustomEvent | undefined)?.detail;
+      if (d && typeof d === 'object') {
+        setNotifySettings((prev) => (JSON.stringify(prev) === JSON.stringify(d) ? prev : d as NotifySettings));
+      } else {
+        setNotifySettings(loadNotifySettings());
+      }
+    };
+    const syncPreset = (e?: Event) => {
+      const d = (e as CustomEvent | undefined)?.detail;
+      const next = typeof d === 'string' ? d : loadFactoryPreset();
+      setPresetId((prev) => (prev === next ? prev : next));
+    };
+    const syncLearning = () => setLearningApply(loadLearningApply());
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === null || e.key === 'az-notify-settings-v1') syncNotify();
+      if (e.key === null || e.key === 'az-factory-preset-v1') syncPreset();
+      if (e.key === null || e.key === 'az-learning-apply-v1') syncLearning();
+    };
     syncJournal();
-    setNotifySettings(loadNotifySettings());
+    syncNotify();
+    syncPreset();
+    syncLearning();
     window.addEventListener('az:decision-journal', syncJournal);
-    return () => window.removeEventListener('az:decision-journal', syncJournal);
+    window.addEventListener('az:notify-settings', syncNotify);
+    window.addEventListener('az:factory-preset', syncPreset);
+    window.addEventListener('az:learning-settings', syncLearning);
+    window.addEventListener('storage', onStorage);
+    return () => {
+      window.removeEventListener('az:decision-journal', syncJournal);
+      window.removeEventListener('az:notify-settings', syncNotify);
+      window.removeEventListener('az:factory-preset', syncPreset);
+      window.removeEventListener('az:learning-settings', syncLearning);
+      window.removeEventListener('storage', onStorage);
+    };
   }, []);
 
   // Record one journal row per visible proposal id the first time it is scored.
@@ -292,70 +331,96 @@ export default function FactoryPanel({
   }, [market]);
 
   // --- hybrid scoring bridge (must precede batch planning) ------------------
-  const assetClassOf = (symbolKey: string): 'crypto' | 'forex' | 'stocks' => {
-    const s = market?.series?.find((x) => x.symbol === symbolKey);
-    const cls = s?.assetClass;
-    if (cls === 'Gold/Metals') return 'forex';
-    if (cls === 'US Indices') return 'stocks';
-    return 'crypto';
-  };
-  const barsOf = (symbolKey: string, frame: string) => {
-    const s = market?.series?.find((x) => x.symbol === symbolKey && x.frame === frame)
-      ?? market?.series?.find((x) => x.symbol === symbolKey);
-    return s?.bars?.slice(-60) ?? [];
-  };
-  const scoreProposal = (p: { symbol: string; frame?: string; direction: 'long' | 'short'; entry: number; sl: number; tp1: number; strategyId?: string }): ScoringResult | null => {
-    const bars = barsOf(p.symbol, p.frame || currentFrame).map((b) => ({ c: b.c, h: b.h, l: b.l, v: b.v }));
-    if (!bars.length) return null;
-    const signal: ScoringSignal = {
-      symbol: p.symbol, assetClass: assetClassOf(p.symbol), direction: p.direction,
-      entry: p.entry, sl: p.sl, tp1: p.tp1, frame: p.frame || currentFrame,
-      strategyId: p.strategyId, bars,
+  // Memoized so unrelated state changes (notices, toggles, analytics) do not
+  // re-run the 12-dimension scoring and batch planner on every render.
+  const { scoreMap, batchPlan, batchMeanScore, scoreBlockedCount } = useMemo(() => {
+    const assetClassOf = (symbolKey: string): 'crypto' | 'forex' | 'stocks' => {
+      const s = market?.series?.find((x) => x.symbol === symbolKey);
+      const cls = s?.assetClass;
+      if (cls === 'Gold/Metals') return 'forex';
+      if (cls === 'US Indices') return 'stocks';
+      return 'crypto';
     };
-    const gate = hardRiskGate(signal);
-    if (!gate.ok) return null;
-    return scoreTrade(signal);
-  };
-  // One score per visible (preset-scoped) proposal id; cheap indicator math.
-  const scoreMap = new Map<string, ScoringResult | null>();
-  for (const p of scopedProposals) scoreMap.set(p.id, scoreProposal(p));
+    const barsOf = (symbolKey: string, frame: string) => {
+      const s = market?.series?.find((x) => x.symbol === symbolKey && x.frame === frame)
+        ?? market?.series?.find((x) => x.symbol === symbolKey);
+      return s?.bars?.slice(-60) ?? [];
+    };
+    const scoreProposal = (p: { symbol: string; frame?: string; direction: 'long' | 'short'; entry: number; sl: number; tp1: number; strategyId?: string }): ScoringResult | null => {
+      const bars = barsOf(p.symbol, p.frame || currentFrame).map((b) => ({ c: b.c, h: b.h, l: b.l, v: b.v }));
+      if (!bars.length) return null;
+      const signal: ScoringSignal = {
+        symbol: p.symbol, assetClass: assetClassOf(p.symbol), direction: p.direction,
+        entry: p.entry, sl: p.sl, tp1: p.tp1, frame: p.frame || currentFrame,
+        strategyId: p.strategyId, bars,
+      };
+      const gate = hardRiskGate(signal);
+      if (!gate.ok) return null;
+      let result = scoreTrade(signal);
+      // Optional Bayesian learning nudge: bounded ±10, requires >=5 settled
+      // outcomes in this school×regime cell. Hard risk gates already passed
+      // above and are never touched by the adjustment.
+      if (learningApply) {
+        const adj = learnedAdjustment(journal, schoolOf(p.strategyId), result.regime);
+        if (adj.active && adj.adjust !== 0) {
+          const score = Math.round(Math.max(0, Math.min(100, result.score + adj.adjust)) * 10) / 10;
+          const decision = score >= 80 ? 'auto' : score >= 60 ? 'review' : 'reject';
+          result = {
+            ...result,
+            score,
+            decision,
+            reasons: [...result.reasons, 'LEARNED_ADJ'],
+            contributing: [...result.contributing, `${adj.adjust > 0 ? '+' : ''}${adj.adjust} تعلم`],
+          };
+        }
+      }
+      return result;
+    };
+    // One score per visible (preset-scoped) proposal id; cheap indicator math.
+    const scoreMap = new Map<string, ScoringResult | null>();
+    for (const p of scopedProposals) scoreMap.set(p.id, scoreProposal(p));
 
-  const batchCandidates: BatchCandidate[] = scopedProposals
-    .filter((p) => p.verdict === 'PASS' || p.verdict === 'PAPER')
-    // Adaptive gate: a real score is REQUIRED. null means missing bars OR a
-    // failed hard risk gate — both must stay out of the batch (previously a
-    // null score fell through and let a hard-gate rejection reach the UI).
-    .filter((p) => {
+    const batchCandidates: BatchCandidate[] = scopedProposals
+      .filter((p) => p.verdict === 'PASS' || p.verdict === 'PAPER')
+      // Adaptive gate: a real score is REQUIRED. null means missing bars OR a
+      // failed hard risk gate — both must stay out of the batch (previously a
+      // null score fell through and let a hard-gate rejection reach the UI).
+      .filter((p) => {
+        const s = scoreMap.get(p.id);
+        return !!s && s.score >= 60;
+      })
+      .map((p) => ({
+        id: p.id, symbol: p.symbol, frame: p.frame, strategyId: p.strategyId, label: p.label,
+        direction: p.direction, entry: p.entry, sl: p.sl, tp1: p.tp1, rr: p.rr,
+        verdict: (p.verdict === 'PASS' ? 'PASS' : 'PAPER') as BatchCandidate['verdict'],
+      }));
+
+    const batchPlan = planBatch(batchCandidates, {
+      moveOf,
+      balance: demo.account.balance,
+      multiplier: demoMultiplier,
+      activeBatchOrders: activeBatchCount,
+      cooldownActive: cooldown,
+    });
+    // Mean adaptive score of the trades this batch would place.
+    const batchMeanScore = batchPlan.trades.length
+      ? Math.round((batchPlan.trades.reduce((a, t) => a + (scoreMap.get(t.id)?.score ?? 0), 0) / batchPlan.trades.length) * 10) / 10
+      : 0;
+    // Qualified proposals the adaptive gate (<60) kept out of the batch, so the
+    // empty state can explain WHY instead of looking broken.
+    const scoreBlockedCount = scopedProposals.filter((p) => {
+      if (p.verdict !== 'PASS' && p.verdict !== 'PAPER') return false;
       const s = scoreMap.get(p.id);
-      return !!s && s.score >= 60;
-    })
-    .map((p) => ({
-      id: p.id, symbol: p.symbol, frame: p.frame, strategyId: p.strategyId, label: p.label,
-      direction: p.direction, entry: p.entry, sl: p.sl, tp1: p.tp1, rr: p.rr,
-      verdict: (p.verdict === 'PASS' ? 'PASS' : 'PAPER') as BatchCandidate['verdict'],
-    }));
+      return !!s && s.score < 60;
+    }).length;
+    return { scoreMap, batchPlan, batchMeanScore, scoreBlockedCount };
+  }, [scopedProposals, market, currentFrame, demo.account.balance, activeBatchCount, cooldown, moveOf, learningApply, journal]);
 
-  const batchPlan = planBatch(batchCandidates, {
-    moveOf,
-    balance: demo.account.balance,
-    multiplier: demoMultiplier,
-    activeBatchOrders: activeBatchCount,
-    cooldownActive: cooldown,
-  });
-  // Mean adaptive score of the trades this batch would place.
-  const batchMeanScore = batchPlan.trades.length
-    ? Math.round((batchPlan.trades.reduce((a, t) => a + (scoreMap.get(t.id)?.score ?? 0), 0) / batchPlan.trades.length) * 10) / 10
-    : 0;
-  // Qualified proposals the adaptive gate (<60) kept out of the batch, so the
-  // empty state can explain WHY instead of looking broken.
-  const scoreBlockedCount = scopedProposals.filter((p) => {
-    if (p.verdict !== 'PASS' && p.verdict !== 'PAPER') return false;
-    const s = scoreMap.get(p.id);
-    return !!s && s.score < 60;
-  }).length;
-
-  const batchSummary = summarizeBatchRounds(batchRounds, demo.account.orders);
-  const batchQual = batchQualification(batchSummary.meanRPerRound);
+  const batchSummary = useMemo(
+    () => summarizeBatchRounds(batchRounds, demo.account.orders),
+    [batchRounds, demo.account.orders],
+  );
+  const batchQual = useMemo(() => batchQualification(batchSummary.meanRPerRound), [batchSummary]);
 
   // Broadcast a batch-state change exactly once per user/system action. We do
   // NOT broadcast on every state change (that created an ~840 events/s storm);
@@ -702,7 +767,9 @@ export default function FactoryPanel({
     });
     if (orderId) {
       placedRef.current.add(p.id);
-      linkJournalOrder(p.id, orderId, { lots: override?.lots, overridden: !!override });
+      linkJournalOrder(p.id, orderId, {
+        lots: override?.lots, overridden: !!override, entry, sl, tp1,
+      });
       setEditId(null);
       const sc = scoreMap.get(p.id);
       pushAlert(
@@ -781,7 +848,30 @@ export default function FactoryPanel({
 
   const killSwitch = () => {
     setMode('off');
-    setNotice(ar ? 'تم إيقاف المصنع — لم يتم إلغاء أي أوامر معلقة قائمة.' : 'Factory stopped — existing pending orders were NOT cancelled.');
+    setNotice(ar ? 'تم إيقاف البوت فقط — الأوامر المعلقة القائمة لم تُلغَ.' : 'Bot stopped only — existing pending orders were NOT cancelled.');
+  };
+
+  const pendingBotOrders = demo.account.orders.filter(
+    (o) => o.status === 'pending' && (o.source?.startsWith('factory:') || o.source?.startsWith('batch:')),
+  );
+
+  const cancelPendingBotOrders = () => {
+    const removed = demo.cancelOrders(pendingBotOrders.map((o) => o.id));
+    setConfirmCancelPending(false);
+    if (!removed.length) {
+      setNotice(ar ? 'لا توجد أوامر معلقة للبوت لإلغائها.' : 'No pending bot orders to cancel.');
+      return;
+    }
+    setUndoCancel(removed);
+    setNotice(ar ? `تم إلغاء ${removed.length} أمر معلّق — يمكنك التراجع.` : `Cancelled ${removed.length} pending order(s) — you can undo.`);
+  };
+
+  const undoCancelPending = () => {
+    const restored = demo.restoreOrders(undoCancel);
+    setUndoCancel([]);
+    setNotice(restored
+      ? (ar ? `تمت استعادة ${restored} أمر معلّق ✓` : `Restored ${restored} pending order(s) ✓`)
+      : (ar ? 'تعذّرت الاستعادة — ربما عاد أحدها موجودًا.' : 'Nothing restored — an order may already exist.'));
   };
 
   const modeButton = (id: FactoryMode, label: string) => (
@@ -831,17 +921,66 @@ export default function FactoryPanel({
         >
           {scanning ? (ar ? 'جارٍ المسح…' : 'Scanning…') : (ar ? 'مسح المصنع الآن' : 'Scan factory now')}
         </button>
-        {mode !== 'off' && (
+        <button
+          type="button"
+          data-factory-kill="true"
+          disabled={mode === 'off'}
+          onClick={killSwitch}
+          className="min-h-9 rounded-lg border border-rose-500/50 bg-rose-500/10 px-2.5 text-[10px] font-bold text-rose-300 disabled:opacity-40"
+        >
+          {ar ? 'إيقاف البوت فقط' : 'Stop bot only'}
+        </button>
+      </div>
+
+      <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+        <button
+          type="button"
+          data-factory-cancel-pending="true"
+          disabled={!pendingBotOrders.length}
+          onClick={() => setConfirmCancelPending(true)}
+          className="min-h-8 rounded-lg border border-amber-400/40 bg-amber-400/10 px-2 text-[9px] font-bold text-amber-200 disabled:opacity-40"
+        >
+          {ar ? `إلغاء المعلّقات (${pendingBotOrders.length})` : `Cancel pending (${pendingBotOrders.length})`}
+        </button>
+        {undoCancel.length > 0 && (
           <button
             type="button"
-            data-factory-kill="true"
-            onClick={killSwitch}
-            className="min-h-9 rounded-lg border border-rose-500/50 bg-rose-500/10 px-2.5 text-[10px] font-bold text-rose-300"
+            data-factory-undo-cancel="true"
+            onClick={undoCancelPending}
+            className="min-h-8 rounded-lg border border-emerald-400/40 bg-emerald-400/10 px-2 text-[9px] font-bold text-emerald-200"
           >
-            {ar ? 'إيقاف طارئ' : 'Kill switch'}
+            {ar ? `تراجع (${undoCancel.length})` : `Undo (${undoCancel.length})`}
           </button>
         )}
       </div>
+
+      {confirmCancelPending && (
+        <div className="mt-1.5 rounded-lg border border-amber-400/40 bg-amber-400/10 p-2 text-[9px] text-amber-100" data-cancel-confirm="true">
+          <p className="font-bold">
+            {ar
+              ? `إلغاء ${pendingBotOrders.length} أمر معلّق للبوت (لا يمسّ أوامرك اليدوية)؟`
+              : `Cancel ${pendingBotOrders.length} pending bot order(s) (manual orders untouched)?`}
+          </p>
+          <div className="mt-1.5 flex gap-1.5">
+            <button
+              type="button"
+              data-cancel-confirm-yes="true"
+              onClick={cancelPendingBotOrders}
+              className="min-h-8 flex-1 rounded-lg border border-rose-500/50 bg-rose-500/15 px-2 text-[9px] font-bold text-rose-200"
+            >
+              {ar ? 'نعم، ألغِ المعلّقات' : 'Yes, cancel pending'}
+            </button>
+            <button
+              type="button"
+              data-cancel-confirm-no="true"
+              onClick={() => setConfirmCancelPending(false)}
+              className="min-h-8 rounded-lg border border-line px-2 text-[9px] text-slate-300"
+            >
+              {ar ? 'رجوع' : 'Back'}
+            </button>
+          </div>
+        </div>
+      )}
 
       <p className="mt-1 text-[8px] text-slate-500" translate="no">
         {ar ? 'نشطة من المصنع' : 'Active factory'} {activeFactoryCount}/{MAX_ACTIVE_FACTORY_ORDERS}
@@ -1044,9 +1183,19 @@ export default function FactoryPanel({
           <span
             data-batch-qual="true"
             translate="no"
-            className={`shrink-0 rounded border px-1.5 py-0.5 text-[8px] font-bold ${batchQual.verdict === 'PASS' ? 'border-emerald-500/50 text-emerald-300' : batchQual.verdict === 'REJECT' ? 'border-rose-500/50 text-rose-300' : 'border-amber-500/50 text-amber-300'}`}
+            className={`shrink-0 rounded border px-1.5 py-0.5 text-[8px] font-bold ${
+              batchQual.trades === 0
+                ? 'border-line text-slate-400'
+                : batchQual.verdict === 'PASS'
+                  ? 'border-emerald-500/50 text-emerald-300'
+                  : batchQual.verdict === 'REJECT'
+                    ? 'border-rose-500/50 text-rose-300'
+                    : 'border-amber-500/50 text-amber-300'
+            }`}
           >
-            {batchSummary.doneCount}/{MIN_AUTO_ROUNDS} {ar ? 'جولة' : 'rounds'} · {batchQual.verdict}
+            {batchQual.trades === 0
+              ? `${batchSummary.doneCount}/${MIN_AUTO_ROUNDS} ${ar ? 'جمع العينات' : 'collecting'}`
+              : `${batchSummary.doneCount}/${MIN_AUTO_ROUNDS} ${ar ? 'جولة' : 'rounds'} · ${batchQual.verdict}`}
           </span>
         </div>
         <p className="mt-1 text-[8px] leading-4 text-slate-400">
@@ -1110,7 +1259,7 @@ export default function FactoryPanel({
             {mode === 'auto' && (
               <p className="text-[8px] text-slate-500" data-batch-auto-state="true">
                 {batchQual.verdict === 'PASS'
-                  ? (ar ? 'التلقائي مفعّل: دفعات PASS ستُنفَّذ آليًا.' : 'Auto live: PASS batches are placed automatically.')
+                  ? (ar ? 'التلقائي الورقي مفعّل: دفعات PASS ستُنفَّذ آليًا (ورقي فقط).' : 'Auto paper: PASS batches are placed automatically (paper only).')
                   : (ar ? `التلقائي مقفول حتى PASS — سجل الجولات ${batchSummary.doneCount}/${MIN_AUTO_ROUNDS}.` : `Auto locked until PASS — round log ${batchSummary.doneCount}/${MIN_AUTO_ROUNDS}.`)}
               </p>
             )}
@@ -1281,7 +1430,11 @@ export default function FactoryPanel({
                     <button
                       type="button"
                       data-companion-apply={order.id}
-                      onClick={() => demo.modifyOrder(order.id, { sl: suggestion.sl, tp1: suggestion.tp1 })}
+                      onClick={() => {
+                        if (demo.modifyOrder(order.id, { sl: suggestion.sl, tp1: suggestion.tp1 })) {
+                          markJournalOverridden(order.id, { sl: suggestion.sl, tp1: suggestion.tp1 });
+                        }
+                      }}
                       className="rounded border border-sky-400/50 bg-sky-400/10 px-1.5 py-0.5 text-[8px] font-bold text-sky-200"
                     >
                       {ar ? 'تطبيق المقترح' : 'Apply suggestion'}

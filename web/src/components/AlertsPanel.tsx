@@ -70,11 +70,16 @@ export default function AlertsPanel({
               onClick={() => onOpenEntry(entry)}
               className="flex w-full items-center justify-between gap-2 rounded-lg border border-line bg-ink/50 px-2.5 py-2 text-right hover:border-gold/60"
             >
-              <span className="min-w-0">
+              <span className="min-w-0 flex-1">
                 <span className="block truncate text-[11px] font-bold text-slate-100" translate="no">
                   {entry.code} · {entry.frame}
                   {entry.kind === 'ai' ? ` · ${entry.percent}%` : ` · ${ar ? 'نافذة أسبكت' : 'aspect window'}`}
                 </span>
+                {entry.text && (
+                  <span className="mt-0.5 block text-[9px] leading-4 text-slate-300" data-alert-text="true">
+                    {entry.text}
+                  </span>
+                )}
                 <span className="block text-[9px] text-slate-500">{fmtTime(entry.time)}</span>
               </span>
               {!entry.read && <span className="h-2 w-2 shrink-0 rounded-full bg-gold" aria-hidden="true" />}

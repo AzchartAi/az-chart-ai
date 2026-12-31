@@ -62,6 +62,9 @@ export interface JournalOrderLike {
   entry?: number;
   sl?: number;
   lot?: number;
+  /** Mirror of DemoOrder sizing snapshot when sizeMode === 'mult'. */
+  sizeMode?: 'lot' | 'mult';
+  sizeValue?: number;
   closedAt?: number;
   closeReason?: 'TP' | 'SL' | 'Manual';
 }
@@ -116,16 +119,42 @@ export function recordDecision(entry: Omit<JournalEntry, 'id' | 'at'>): JournalE
 export function linkJournalOrder(
   refId: string | undefined,
   orderId: string,
-  meta: { lots?: number; riskUsd?: number; overridden?: boolean } = {},
+  meta: {
+    lots?: number; riskUsd?: number; overridden?: boolean;
+    entry?: number; sl?: number; tp1?: number;
+  } = {},
 ): boolean {
   if (!refId || !orderId) return false;
   const entries = loadJournal();
   const hit = entries.find((e) => e.dedupeKey === refId || e.refId === refId || e.id === refId);
   if (!hit) return false;
   hit.orderId = orderId;
+  hit.refId = hit.refId || refId;
   if (meta.lots != null) hit.lots = meta.lots;
   if (meta.riskUsd != null) hit.riskUsd = meta.riskUsd;
   if (meta.overridden) hit.overridden = true;
+  if (meta.entry != null) hit.entry = meta.entry;
+  if (meta.sl != null) hit.sl = meta.sl;
+  if (meta.tp1 != null) hit.tp1 = meta.tp1;
+  saveJournal(entries);
+  emitChange();
+  return true;
+}
+
+/** Mark a linked signal as manually overridden (e.g. levels edited after approval). */
+export function markJournalOverridden(
+  orderId: string,
+  patch: { entry?: number; sl?: number; tp1?: number; lots?: number } = {},
+): boolean {
+  if (!orderId) return false;
+  const entries = loadJournal();
+  const hit = entries.find((e) => e.orderId === orderId || e.id === orderId);
+  if (!hit) return false;
+  hit.overridden = true;
+  if (patch.entry != null) hit.entry = patch.entry;
+  if (patch.sl != null) hit.sl = patch.sl;
+  if (patch.tp1 != null) hit.tp1 = patch.tp1;
+  if (patch.lots != null) hit.lots = patch.lots;
   saveJournal(entries);
   emitChange();
   return true;
@@ -163,8 +192,11 @@ export function settleJournalFromOrders(
     if (!o || o.status !== 'closed' || !Number.isFinite(o.pnl)) continue;
     const pnl = Number(o.pnl) || 0;
     let riskUsd = e.riskUsd;
-    if (!(riskUsd && riskUsd > 0) && o.entry && o.sl && o.lot) {
-      riskUsd = Math.abs(o.entry - o.sl) * o.lot * multiplier(o.symbol);
+    const effLots = o.sizeMode === 'mult'
+      ? Math.max(0, (Number(o.sizeValue) || 1) * 0.01)
+      : (Number(o.lot) || 0);
+    if (!(riskUsd && riskUsd > 0) && o.entry && o.sl && effLots > 0) {
+      riskUsd = Math.abs(o.entry - o.sl) * effLots * multiplier(o.symbol);
     }
     const rMultiple = riskUsd && riskUsd > 0 ? Math.round((pnl / riskUsd) * 100) / 100 : undefined;
     e.riskUsd = riskUsd;
@@ -176,6 +208,28 @@ export function settleJournalFromOrders(
       closeReason: o.closeReason,
     };
     changed += 1;
+  }
+  if (changed) {
+    saveJournal(entries);
+    emitChange();
+  }
+  return changed;
+}
+
+/**
+ * Reset the learned model: keep the decision log, but unlink orders and drop
+ * settled outcomes so future orders can be learned afresh. Returns rows reset.
+ */
+export function resetJournalOutcomes(): number {
+  const entries = loadJournal();
+  let changed = 0;
+  for (const e of entries) {
+    if (e.outcome || e.orderId) {
+      delete e.outcome;
+      delete e.orderId;
+      delete e.riskUsd;
+      changed += 1;
+    }
   }
   if (changed) {
     saveJournal(entries);

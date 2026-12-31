@@ -15,6 +15,21 @@ export type SchoolKey =
   | 'quant' | 'volume' | 'fusion' | 'funding' | 'other';
 
 /** Normalize the drifting school ids across schoolEngine / autoScan / funding. */
+export const LEARNING_APPLY_KEY = 'az-learning-apply-v1';
+
+/** User-controlled opt-in: apply bounded learned adjustments to scores. */
+export function loadLearningApply(): boolean {
+  try {
+    return typeof window !== 'undefined' && window.localStorage.getItem(LEARNING_APPLY_KEY) === '1';
+  } catch { return false; }
+}
+
+export function saveLearningApply(on: boolean): void {
+  try {
+    if (typeof window !== 'undefined') window.localStorage.setItem(LEARNING_APPLY_KEY, on ? '1' : '0');
+  } catch { /* optional */ }
+}
+
 export function schoolOf(strategyId: string | undefined): SchoolKey {
   const id = String(strategyId || '').toLowerCase();
   if (!id) return 'other';

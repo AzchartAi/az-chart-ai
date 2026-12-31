@@ -19,6 +19,7 @@ import FactoryPanel from '@/components/FactoryPanel';
 import BotFloatingCard from '@/components/BotFloatingCard';
 import AlertsPanel from '@/components/AlertsPanel';
 import { loadAlertLog, saveAlertLog, type AlertLogEntry } from '@/lib/alertLog';
+import { markJournalOverridden } from '@/lib/decisionJournal';
 import DemoManagePanel from '@/components/DemoManagePanel';
 import { demoOrderPnl, demoPriceForOrder, useDemoAccount } from '@/lib/useDemoAccount';
 import YAxisCountdown from '@/components/YAxisCountdown';
@@ -248,6 +249,23 @@ export default function Page() {
   // Toolbar customizer removed by owner decision; buttons always visible.
   const [watchlistOpen, setWatchlistOpen] = useState(false);
   const [aiOpen, setAiOpen] = useState(false);
+  // Mirror the bot's real running state so the quick button never claims the
+  // bot is active/off incorrectly; reflects Auto paper vs manual vs off.
+  const [factoryMode, setFactoryMode] = useState<'off' | 'manual' | 'auto'>(() => {
+    if (typeof window === 'undefined') return 'off';
+    try {
+      const raw = window.localStorage.getItem('az-factory-autopilot-v1');
+      return raw === 'manual' || raw === 'auto' ? raw : 'off';
+    } catch { return 'off'; }
+  });
+  useEffect(() => {
+    const onMode = (e: Event) => {
+      const d = (e as CustomEvent).detail;
+      if (d === 'off' || d === 'manual' || d === 'auto') setFactoryMode(d);
+    };
+    window.addEventListener('az:factory-mode', onMode);
+    return () => window.removeEventListener('az:factory-mode', onMode);
+  }, []);
   const [aiData, setAiData] = useState<AiChartUpdate>({ setups: [] as AiSetup[], status: '', generatedAt: 0 });
   const [market, setMarket] = useState<MarketContextResult | null>(null);
   const [chartBars, setChartBars] = useState<BarLite[]>([]);
@@ -1595,13 +1613,9 @@ export default function Page() {
   }, []);
 
   const openAlertsPanel = useCallback(() => {
+    // Opening the bell no longer marks everything read — unread stays unread
+    // until the user actually opens that specific alert.
     setAlertsPanelOpen(true);
-    setAlertsLog((prev) => {
-      if (!prev.some((e) => !e.read)) return prev;
-      const next = prev.map((e) => ({ ...e, read: true }));
-      saveAlertLog(next);
-      return next;
-    });
   }, []);
 
   const clearAlertsLog = useCallback(() => {
@@ -1612,6 +1626,12 @@ export default function Page() {
 
   const openAlertEntry = useCallback((entry: AlertLogEntry) => {
     setAlertsPanelOpen(false);
+    setAlertsLog((prev) => {
+      if (!prev.some((e) => e.id === entry.id && !e.read)) return prev;
+      const next = prev.map((e) => (e.id === entry.id ? { ...e, read: true } : e));
+      saveAlertLog(next);
+      return next;
+    });
     setSymbol(entry.symbol);
     setFrame(entry.frame);
     openAi();
@@ -1884,7 +1904,8 @@ export default function Page() {
                 {([
                   ['factory', '🏭', lang === 'en' ? 'AI Bot' : 'بوت AI', Boolean(aiOpen || modal === 'ai'), () => openFactory()],
                   ['ai', '🧠', lang === 'en' ? 'AI Analyzer' : 'محلل AI', Boolean(toolsActive.ai), () => openAi()],
-                  ['sniper', '🎯', lang === 'en' ? 'Sniper' : 'قنص', Boolean(orderFlow.sniper), () => toggleFlow('sniper')],
+                  // The misleading quick-row "Sniper" was removed: it toggled an
+                  // unused orderFlow flag (the chart's own 🎯 controls targets).
                   ['alerts', '🔔', lang === 'en' ? 'Alerts' : 'التنبيهات', Boolean(alertsEnabled), () => openAlertsPanel()],
                   ['indicators', '∿', lang === 'en' ? 'Indicators' : 'مؤشرات', Boolean(gannCfg.showMacd || gannCfg.showRsi || Object.values(indPrefs).some(Boolean)), () => setIndLibOpen(true)],
                   ['undo', '↩', lang === 'en' ? 'Undo' : 'تراجع', false, () => setDrawingUndoToken((v) => v + 1)],
@@ -1900,6 +1921,15 @@ export default function Page() {
                   >
                     <span translate="no" className="text-[12px] leading-none">{glyph}</span>
                     <span className="whitespace-nowrap">{label}</span>
+                    {id === 'factory' && factoryMode !== 'off' && (
+                      <span
+                        data-factory-mode-badge={factoryMode}
+                        title={factoryMode === 'auto'
+                          ? (lang === 'en' ? 'Auto paper (PASS) is running' : 'تلقائي ورق (PASS) يعمل')
+                          : (lang === 'en' ? 'Manual approval mode' : 'وضع الموافقة اليدوية')}
+                        className={`absolute -top-1 -end-1 h-2 w-2 rounded-full ${factoryMode === 'auto' ? 'animate-pulse bg-emerald-400' : 'bg-amber-400'}`}
+                      />
+                    )}
                     {id === 'alerts' && alertsUnread > 0 && (
                       <span data-alerts-unread="true" translate="no" className="absolute -top-1.5 -end-1.5 grid h-4 min-w-4 place-items-center rounded-full bg-rose-500 px-0.5 text-[8px] font-black text-white">
                         {alertsUnread > 9 ? '9+' : alertsUnread}
@@ -1935,7 +1965,11 @@ export default function Page() {
                     demoPositions={demoPositions}
                     onCloseDemoPosition={demo.closeOrder}
                     onSelectDemoPosition={setSelectedDemoId}
-                    onModifyDemoPosition={demo.modifyOrder}
+                    onModifyDemoPosition={(id, patch) => {
+                      const ok = demo.modifyOrder(id, patch);
+                      if (ok) markJournalOverridden(id, patch);
+                      return ok;
+                    }}
                     institutional={institutionalHits}
                     target={chartTarget}
                     focusHarmonic={khulioMode ? khulioFocus : undefined}
@@ -2621,7 +2655,12 @@ export default function Page() {
               <button
                 type="button"
                 data-demo-edit-confirm="true"
-                onClick={() => { if (demo.modifyOrder(selectedDemo.id, { sl: editSl, tp1: editTp, trailing: editTrailing })) setDemoEditOpen(false); }}
+                onClick={() => {
+                  if (demo.modifyOrder(selectedDemo.id, { sl: editSl, tp1: editTp, trailing: editTrailing })) {
+                    markJournalOverridden(selectedDemo.id, { sl: editSl, tp1: editTp });
+                    setDemoEditOpen(false);
+                  }
+                }}
                 className="min-h-11 rounded-xl bg-amber-400 px-3 text-[11px] font-black text-ink"
               >
                 ✓ {lang === 'en' ? 'Confirm' : 'تأكيد'}
