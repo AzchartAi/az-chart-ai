@@ -10,6 +10,7 @@ import RevenueSections from '@/components/RevenueSections';
 import { signInDemo, signOut, useAuth, type AuthMode } from '@/lib/auth';
 import type { DailyMap, MetaMap } from '@/lib/data';
 import { loadDaily, loadMeta } from '@/lib/data';
+import { fetchAll24hTickers } from '@/lib/binanceLive';
 import { DEFAULT_GPL, effectiveUnit } from '@/lib/gann';
 import { loadMarketContext, type MarketContextResult } from '@/lib/marketContext';
 
@@ -135,7 +136,7 @@ const WORDS: Record<Lang, Record<string, string>> = {
     'faq.1.q': 'هل المدارس تعمل معاً أم بشكل منفصل؟',
     'faq.1.a': 'لك أن تختار مدرسة واحدة لرؤية نظيفة تماماً، أو تفعيل AI Fusion لدمج المدارس السبع عبر خمس أطر زمنية.',
     'faq.2.q': 'هل النتائج حقيقية أم تجريبية؟',
-    'faq.2.a': 'الأرقام مبنية على البيانات التاريخية المحمّلة محلياً؛ هي أداة بحث وتعليم وليست نصيحة استثمارية.',
+    'faq.2.a': 'الرسوم تستخدم بيانات سوق عامة مباشرة وتاريخية لأغراض البحث والتعليم. أما الحساب التجريبي ورصيده وأوامره وأرباحه فهي محاكاة ورقية محفوظة على جهازك فقط — لا تُرسل أي صفقة إلى أي منصة تداول ولا توجد أموال حقيقية. المنصة أداة تحليل وليست نصيحة استثمارية.',
     'faq.3.q': 'هل تعمل على الجوال؟',
     'faq.3.a': 'نعم؛ واجهة اللمس مع قرص دوّار للرمز والإطار، وعدّاد إغلاق الشمعة، وقائمة مراقبة قابلة للسحب.',
     'faq.4.q': 'كيف أبدأ؟',
@@ -292,7 +293,7 @@ const WORDS: Record<Lang, Record<string, string>> = {
     'faq.1.q': 'Do the schools run together or separately?',
     'faq.1.a': 'Choose one school for a perfectly clean chart, or enable AI Fusion to blend all seven across five timeframes.',
     'faq.2.q': 'Are the results live or simulated?',
-    'faq.2.a': 'Statistics come from locally loaded historical fixtures. This is a research and education tool, not investment advice.',
+    'faq.2.a': 'Charts use live public market data plus historical data for research and education. The demo account — its balance, orders and P&L — is a paper simulation stored only on your device: no order is sent to any exchange and no real money is involved. This is an analysis tool, not investment advice.',
     'faq.3.q': 'Does it work on mobile?',
     'faq.3.a': 'Yes — touch controls, a rotary symbol/timeframe dial, a live close countdown and a draggable watchlist.',
     'faq.4.q': 'How do I start?',
@@ -742,19 +743,10 @@ export default function Page() {
     let cancelled = false;
     const loadTickers = async () => {
       if (document.visibilityState !== 'visible') return;
-      try {
-        const res = await fetch('https://api.binance.com/api/v3/ticker/24hr', { cache: 'no-store' });
-        if (!res.ok) return;
-        const rows = await res.json() as Array<{ symbol: string; lastPrice: string; priceChangePercent: string }>;
-        if (cancelled || !Array.isArray(rows)) return;
-        const map: Record<string, { price: number; change: number }> = {};
-        for (const row of rows) {
-          const price = Number(row.lastPrice);
-          const change = Number(row.priceChangePercent);
-          if (Number.isFinite(price) && Number.isFinite(change)) map[row.symbol] = { price, change };
-        }
-        if (Object.keys(map).length) setLiveTickers(map);
-      } catch { /* keep indicative fallback, labeled honestly */ }
+      // Unified source: Binance primary + public-data mirror fallback.
+      const map = await fetchAll24hTickers();
+      if (cancelled || !Object.keys(map).length) return;
+      setLiveTickers(map);
     };
     void loadTickers();
     const id = window.setInterval(loadTickers, 300000);

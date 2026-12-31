@@ -9,14 +9,14 @@ import type { FlowSettingsSection, FlowToolId, OrderFlowConfig } from '@/lib/ord
 import type { StrategyLayers } from './StrategyPills';
 import type { ToolbarVisibility } from './ToolbarCustomizer';
 import TemplatesPanel from './TemplatesPanel';
+import { TOPBAR_FRAMES as FRAMES } from '@/lib/timeframes';
+import { Skeleton, SkeletonPrice } from './Skeleton';
 
 type Translator = (key: string) => string;
 
 export type ToolId = 'gplLines' | 'smc' | 'gann' | 'solarTiming' | FlowToolId;
 export type AdvancedToolId = 'elliott' | 'harmonic' | 'liquidity' | 'manipulation' | 'aiComplete' | 'ai';
 export type AdvancedToggleId = Exclude<AdvancedToolId, 'ai'>;
-
-const FRAMES = ['1m', '5m', '15m', '30m', '1h', '2h', '4h', '6h', '12h', '1D', '3D', '1W'];
 const SYMBOL_KEYS = [
   'btc', 'eth', 'sol', 'bnb', 'xrp', 'ada', 'avax', 'link', 'dot', 'gold', 'silver', 'us500', 'nas100',
   'eurusd', 'gbpusd', 'usdjpy', 'aapl', 'nvda', 'tsla',
@@ -238,18 +238,22 @@ export default function TopBar({
           <span className="h-8 w-9 place-items-center rounded-lg bg-gradient-to-br from-gold to-amber-500 text-[10px] font-black tracking-tight text-ink" translate="no">AZ</span>
           <span>
             <h1 className="text-[11px] font-bold text-gold" translate="no">{t('app.title')}</h1>
-            <p className="text-[8px] text-slate-500">{priceText}</p>
+            {price > 0
+              ? <p className="text-[8px] text-slate-500">{priceText}</p>
+              : <Skeleton className="mt-0.5 h-2 w-12" label="loading price" />}
           </span>
         </a>
 
         <select aria-label="symbol" value={symbol} onChange={(e) => onSymbol(e.target.value)} className={selectClass} translate="no">
           {symbolKeys.map((key) => <option key={key} value={key}>{meta[key]?.code || key.toUpperCase()}</option>)}
         </select>
-        {price > 0 && (
+        {price > 0 ? (
           <div className="flex shrink-0 flex-col leading-none" translate="no" data-top-price={price} data-top-change={change24h}>
             <span className="text-[10px] font-semibold text-slate-100">{priceText}</span>
             {change24h !== 0 && <span title="24h" className={`header-change text-[9px] ${change24h >= 0 ? 'text-green-400' : 'text-red-400'}`}>{changeText}</span>}
           </div>
+        ) : (
+          <SkeletonPrice />
         )}
         {user && (
           <div

@@ -1,5 +1,7 @@
 'use client';
 
+import { MOBILE_FRAMES as FRAMES } from '@/lib/timeframes';
+
 type Translator = (key: string) => string;
 
 interface Props {
@@ -18,7 +20,6 @@ interface Props {
   t: Translator;
 }
 
-const FRAMES = ['1m', '5m', '15m', '30m', '1h', '4h', '1D', '1W'];
 const MODES = [{ id: 'ghannamo', icon: '🧠' }];
 const TEMPLATES = ['conj-fwd', 'square-fwd', 'square-rev', 'trine-fwd', 'trine-rev', 'r-lines', 'full-map'];
 

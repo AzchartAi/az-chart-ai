@@ -1,9 +1,10 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
-import { ALL_TIMEFRAMES, type MarketMeta } from '@/lib/data';
+import type { MarketMeta } from '@/lib/data';
+import { WHEEL_FRAMES } from '@/lib/timeframes';
 
-const FRAMES = [...ALL_TIMEFRAMES];
+const FRAMES = [...WHEEL_FRAMES];
 const STEP = 360 / FRAMES.length;
 const RADIUS = 48;
 

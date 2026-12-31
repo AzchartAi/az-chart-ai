@@ -1,4 +1,8 @@
 import type { Bar } from './gann';
+// Timeframe ids + Binance interval map now live in the single source of truth;
+// re-exported here so existing `@/lib/data` imports keep working.
+import { TIMEFRAME_INTERVAL } from './timeframes';
+export { ALL_TIMEFRAMES, TIMEFRAME_INTERVAL } from './timeframes';
 
 const BASE = process.env.NEXT_PUBLIC_BASE_PATH || '/app-next';
 
@@ -40,15 +44,6 @@ export function isBinanceLiveSymbol(value: string): boolean {
   const normalized = upper.replace(/[^A-Z0-9]/g, '').replace(/USDT$/, '').toLowerCase();
   return (BINANCE_LIVE_KEYS as readonly string[]).includes(normalized);
 }
-
-export const TIMEFRAME_INTERVAL: Record<string, string> = {
-  '1m': '1m', '5m': '5m', '15m': '15m', '30m': '30m', '1h': '1h', '2h': '2h', '4h': '4h',
-  '6h': '6h', '12h': '12h', '1D': '1d', '3D': '3d', '1W': '1w', '1M': '1M',
-};
-
-export const ALL_TIMEFRAMES = [
-  '1m', '5m', '15m', '30m', '1h', '2h', '4h', '6h', '12h', '1D', '3D', '1W', '1M',
-] as const;
 
 async function json<T>(url: string): Promise<T> {
   const res = await fetch(url, { cache: 'force-cache' });

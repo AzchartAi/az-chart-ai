@@ -44,6 +44,7 @@ import { CONTROL_GLYPHS, CONTROL_LABELS, CONTROL_SETTINGS, type ControlId, type 
 import type { DailyMap, MarketMeta, MetaMap } from '@/lib/data';
 import { futureSchoolSetupToAiSetup, loadHistoryArchive, type HistoryArchive } from '@/lib/historyArchive';
 import { canUseRest, isBinanceLiveSymbol, loadDaily, loadMeta, loadPlanets } from '@/lib/data';
+import { fetch24hTicker } from '@/lib/binanceLive';
 import { DEFAULT_ELLIOTT, migrateElliottConfig } from '@/lib/elliott';
 import { DEFAULT_GPL, effectiveUnit, migrateGplConfig, pairKey, PLANETS, TEMPLATES, type Ephemeris, type GplConfig, type PlanetName } from '@/lib/gann';
 import { DEFAULT_GANN, migrateGannConfig, type GannConfig, type ManualPivot, type Sq9Mark } from '@/lib/gannTools';
@@ -438,14 +439,11 @@ export default function Page() {
     if (!(isBinanceLiveSymbol(symbol) || symbol === 'gold')) return;
     let cancelled = false;
     const code = symbol === 'gold' ? 'PAXGUSDT' : `${symbol.toUpperCase()}USDT`;
-    fetch(`https://api.binance.com/api/v3/ticker/24hr?symbol=${code}`, { cache: 'no-store' })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (cancelled || !data) return;
-        const value = Number(data.priceChangePercent);
-        if (Number.isFinite(value)) setTickerChange(value);
-      })
-      .catch(() => { /* leave null: change badge stays hidden */ });
+    // Unified ticker source with the public-data mirror fallback.
+    void fetch24hTicker(code).then((ticker) => {
+      if (cancelled || !ticker) return;
+      setTickerChange(ticker.change);
+    });
     return () => { cancelled = true; };
   }, [symbol]);
   const change24h = tickerChange ?? 0;

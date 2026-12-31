@@ -1,15 +1,11 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-
-const FRAME_SECONDS: Record<string, number> = {
-  '1m': 60, '5m': 300, '15m': 900, '30m': 1800,
-  '1h': 3600, '1H': 3600, '2h': 7200, '4h': 14400, '4H': 14400,
-  '6h': 21600, '12h': 43200, '1D': 86400, '3D': 259200, '1W': 604800, '1M': 2592000,
-};
+import { frameSeconds } from '@/lib/timeframes';
+import { SkeletonCountdown } from './Skeleton';
 
 function remaining(frame: string, now: number): number {
-  const duration = FRAME_SECONDS[frame] ?? FRAME_SECONDS[String(frame).toLowerCase()] ?? 3600;
+  const duration = frameSeconds(frame);
   const current = Math.floor(now / 1000);
   return duration - (current % duration);
 }
@@ -33,7 +29,7 @@ export default function YAxisCountdown({ frame }: { frame: string }) {
   }, [frame]);
   return (
     <div className="y-axis-countdown" data-countdown-live="true" data-countdown-frame={frame} translate="no">
-      <b>{left === null ? '--:--' : format(left)}</b>
+      <b>{left === null ? <SkeletonCountdown /> : format(left)}</b>
     </div>
   );
 }

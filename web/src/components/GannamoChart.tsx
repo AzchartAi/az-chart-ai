@@ -7,6 +7,7 @@ import { activeCycle, activeGplModes, anchorPrice, buildAspectLines, COLORS, cyc
 import type { DailyMap, MetaMap } from '@/lib/data';
 import { canUseRest, fetchOlderBars, loadBars } from '@/lib/data';
 import { arabicDisplayLabel, placeBadges, type BadgeItem } from '@/lib/badges';
+import { SkeletonChart } from './Skeleton';
 import { EMPTY as EMPTY_SMC, type SmcConfig, type SmcResult } from '@/lib/smc';
 import { computeDelta, computeVolumeProfile, detectSweeps, type OrderFlowConfig } from '@/lib/orderFlow';
 import { autoAnchorPivots, buildFanRays, buildFanSeries, computeMacd, normalizeManualPivot, resolvePivot, sq9Levels, type GannConfig, type ManualPivot, type Sq9Pivot } from '@/lib/gannTools';
@@ -6374,7 +6375,7 @@ export default function GannamoChart({
           <span>قنص</span>
         </button>
       </div>
-      {!bars.length && <div className="absolute inset-0 z-30 grid place-items-center text-xs text-slate-500">{t('chart.loading')}</div>}
+      {!bars.length && <SkeletonChart label={t('chart.loading')} />}
     </div>
   );
 }
