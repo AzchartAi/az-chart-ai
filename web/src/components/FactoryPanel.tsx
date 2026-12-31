@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { DemoAccountApi } from '@/lib/useDemoAccount';
 import { demoMultiplier } from '@/lib/useDemoAccount';
 import type { SchoolPlan } from '@/lib/schoolEngine';
@@ -38,6 +38,12 @@ import {
   saveNotifySettings,
   type NotifySettings,
 } from '@/lib/notify';
+import {
+  FACTORY_PRESETS,
+  loadFactoryPreset,
+  presetAllows,
+  saveFactoryPreset,
+} from '@/lib/factoryPresets';
 
 interface Props {
   demo: DemoAccountApi;
@@ -110,6 +116,7 @@ export default function FactoryPanel({
   const [notifyOpen, setNotifyOpen] = useState(false);
   const [notifySettings, setNotifySettings] = useState<NotifySettings>(DEFAULT_NOTIFY_SETTINGS);
   const [notifyTest, setNotifyTest] = useState<{ busy: boolean; result: string }>({ busy: false, result: '' });
+  const [presetId, setPresetId] = useState<string>(() => loadFactoryPreset());
   const notifySettingsRef = useRef(notifySettings);
   notifySettingsRef.current = notifySettings;
   /** Fire-and-forget alert through every configured channel. */
@@ -125,6 +132,11 @@ export default function FactoryPanel({
       saveNotifySettings(next);
       return next;
     });
+  }, []);
+
+  const choosePreset = useCallback((id: string) => {
+    setPresetId(id);
+    saveFactoryPreset(id);
   }, []);
 
   const sendNotifyTest = useCallback(async () => {
@@ -187,9 +199,9 @@ export default function FactoryPanel({
     return () => window.removeEventListener('az:decision-journal', syncJournal);
   }, []);
 
-  // Record one journal row per proposal id the first time it is scored.
+  // Record one journal row per visible proposal id the first time it is scored.
   useEffect(() => {
-    for (const p of proposals) {
+    for (const p of scopedProposals) {
       if (journalRecordedRef.current.has(p.id)) continue;
       const scored = scoreMap.get(p.id);
       if (!scored) continue; // wait until bars/scoring are available
@@ -202,9 +214,10 @@ export default function FactoryPanel({
         reasons: scored.reasons, contributing: scored.contributing,
       });
     }
-    // scoreMap is rebuilt each render; proposals is the stable trigger.
+    // Deps use the raw inputs (both declared above this effect); the callback
+    // reads the memoized scopedProposals/scoreMap bindings after render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [proposals]);
+  }, [proposals, presetId]);
 
   const reasonText = useCallback((code: string): string => {
     const map: Record<string, [string, string]> = {
@@ -235,6 +248,14 @@ export default function FactoryPanel({
   const activeBatchCount = demo.account.orders.filter(
     (o) => o.source?.startsWith('batch:') && o.status !== 'closed',
   ).length;
+
+  // School preset scope: the chosen family allow-list narrows proposals for
+  // the list, scoring, journal, auto-placement and the batch alike.
+  const scopedProposals = useMemo(
+    () => proposals.filter((p) => presetAllows(presetId, p.strategyId)),
+    [proposals, presetId],
+  );
+  const hiddenByPreset = proposals.length - scopedProposals.length;
 
   // Loudness window = the chart's selected frame; fall back to the symbol's
   // own series frame when that exact frame is absent.
@@ -274,11 +295,11 @@ export default function FactoryPanel({
     if (!gate.ok) return null;
     return scoreTrade(signal);
   };
-  // One score per proposal id, recomputed each render (cheap indicator math).
+  // One score per visible (preset-scoped) proposal id; cheap indicator math.
   const scoreMap = new Map<string, ScoringResult | null>();
-  for (const p of proposals) scoreMap.set(p.id, scoreProposal(p));
+  for (const p of scopedProposals) scoreMap.set(p.id, scoreProposal(p));
 
-  const batchCandidates: BatchCandidate[] = proposals
+  const batchCandidates: BatchCandidate[] = scopedProposals
     .filter((p) => p.verdict === 'PASS' || p.verdict === 'PAPER')
     // Adaptive gate: <60 ignored entirely; 60-79 review-only (manual tap);
     // 80+ auto-eligible. When bars are missing the score is null and the
@@ -306,7 +327,7 @@ export default function FactoryPanel({
     : 0;
   // Qualified proposals the adaptive gate (<60) kept out of the batch, so the
   // empty state can explain WHY instead of looking broken.
-  const scoreBlockedCount = proposals.filter((p) => {
+  const scoreBlockedCount = scopedProposals.filter((p) => {
     if (p.verdict !== 'PASS' && p.verdict !== 'PAPER') return false;
     const s = scoreMap.get(p.id);
     return !!s && s.score < 60;
@@ -630,7 +651,7 @@ export default function FactoryPanel({
   // missing the score is null and the legacy PASS gate applies.
   useEffect(() => {
     if (mode !== 'auto') return;
-    for (const p of proposals) {
+    for (const p of scopedProposals) {
       if (p.verdict !== 'PASS') continue;
       if (placedRef.current.has(p.id)) continue;
       const sc = scoreMap.get(p.id);
@@ -656,7 +677,7 @@ export default function FactoryPanel({
       placedRef.current.add(batchKey);
       placeBatch(true);
     }
-  }, [mode, proposals, placeProposal, scoreMap, batchPlan, batchMeanScore, batchCandidates.length, batchQual, activeBatchCount, cooldown, placeBatch, releaseCooldown]);
+  }, [mode, scopedProposals, placeProposal, scoreMap, batchPlan, batchMeanScore, batchCandidates.length, batchQual, activeBatchCount, cooldown, placeBatch, releaseCooldown]);
 
   const killSwitch = () => {
     setMode('off');
@@ -728,13 +749,59 @@ export default function FactoryPanel({
       </p>
       {notice && <p className="mt-1 rounded border border-amber-500/40 bg-amber-500/10 px-2 py-1 text-[9px] text-amber-200" data-factory-notice="true">{notice}</p>}
 
+      {/* School presets: one-tap family allow-list applied to scan results,
+          scoring, the list and the batch. Default = all (no behavior change). */}
+      <div className="mt-1.5" data-factory-presets="true">
+        <div className="flex flex-wrap gap-1">
+          {FACTORY_PRESETS.map((preset) => {
+            const active = presetId === preset.id;
+            return (
+              <button
+                key={preset.id}
+                type="button"
+                data-factory-preset={preset.id}
+                aria-pressed={active}
+                onClick={() => choosePreset(preset.id)}
+                className={`min-h-7 rounded-full border px-2.5 text-[9px] font-bold transition-colors ${active
+                  ? 'border-gold/70 bg-gold/20 text-gold'
+                  : 'border-line bg-ink/40 text-slate-400 hover:text-slate-200'}`}
+              >
+                {ar ? preset.ar : preset.en}
+              </button>
+            );
+          })}
+        </div>
+        {hiddenByPreset > 0 && (
+          <p className="mt-1 text-[8px] text-slate-500" data-preset-hidden="true">
+            {ar
+              ? `البريست الحالي أخفى ${hiddenByPreset} مقترحًا من مدارس أخرى.`
+              : `Current preset hides ${hiddenByPreset} proposal(s) from other schools.`}
+          </p>
+        )}
+      </div>
+
       <div className="mt-2 space-y-1.5" data-factory-proposals="true">
         {proposals.length === 0 && (
           <p className="text-[10px] text-slate-500">
             {ar ? 'لا مقترحات بعد — اضغط «مسح المصنع الآن».' : 'No proposals yet — press “Scan factory now”.'}
           </p>
         )}
-        {proposals.map((p) => {
+        {proposals.length > 0 && scopedProposals.length === 0 && (
+          <p className="rounded border border-violet-500/30 bg-violet-500/10 px-2 py-1.5 text-[9px] text-violet-200" data-preset-empty="true">
+            {ar
+              ? 'لا مقترحات من المدارس المحددة في هذا البريست — جرّب «الكل» أو بريست آخر.'
+              : 'No proposals from the schools in this preset — try “All schools” or another preset.'}
+            <button
+              type="button"
+              onClick={() => choosePreset('all')}
+              className="ms-2 font-bold underline"
+              data-preset-reset="true"
+            >
+              {ar ? 'إظهار الكل' : 'Show all'}
+            </button>
+          </p>
+        )}
+        {scopedProposals.map((p) => {
           const already = demo.account.orders.some(
             (o) => o.strategyId === p.strategyId && o.symbol === p.symbol && o.status !== 'closed',
           );
