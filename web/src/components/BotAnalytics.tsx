@@ -10,6 +10,7 @@ import {
   schoolOf, summarizeLearning, type BucketStat, type SchoolKey,
 } from '@/lib/learning';
 import { demoMultiplier } from '@/lib/useDemoAccount';
+import RiskLabPanel from './RiskLabPanel';
 
 interface Props {
   orders: JournalOrderLike[];
@@ -356,6 +357,9 @@ export default function BotAnalytics({ orders, lang }: Props) {
               {resetMsg && <span className="text-[8px] text-emerald-300" data-learning-reset-msg="true">{resetMsg}</span>}
             </div>
           </div>
+
+          {/* Kelly / vol-target / Monte Carlo / walk-forward risk lab. */}
+          <RiskLabPanel entries={entries} lang={lang} />
 
           {/* Recent outcomes */}
           {entries.filter((e) => e.outcome).slice(0, 5).map((e) => (

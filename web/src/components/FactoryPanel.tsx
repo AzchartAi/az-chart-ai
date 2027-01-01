@@ -40,6 +40,7 @@ import {
 import { detectRegime } from '@/lib/marketRegime';
 import { recordDecision, loadJournal, linkJournalOrder, markJournalOverridden, type JournalEntry } from '@/lib/decisionJournal';
 import { learnedAdjustment, loadLearningApply, schoolOf } from '@/lib/learning';
+import { analyzeRiskSizing, loadRiskApply, RISK_APPLY_KEY } from '@/lib/riskLab';
 import BotAnalytics from './BotAnalytics';
 import {
   DEFAULT_NOTIFY_SETTINGS,
@@ -134,6 +135,7 @@ export default function FactoryPanel({
   const [notifyTest, setNotifyTest] = useState<{ busy: boolean; result: string }>({ busy: false, result: '' });
   const [presetId, setPresetId] = useState<string>(() => loadFactoryPreset());
   const [learningApply, setLearningApply] = useState<boolean>(() => loadLearningApply());
+  const [riskApply, setRiskApply] = useState<boolean>(() => loadRiskApply());
   // Live Binance feed for the 9 crypto symbols (all scan frames). Static
   // fixtures are NEVER used for factory scoring/scanning — if live data fails,
   // the factory says so and refuses to score or auto-place.
@@ -259,25 +261,30 @@ export default function FactoryPanel({
       setPresetId((prev) => (prev === next ? prev : next));
     };
     const syncLearning = () => setLearningApply(loadLearningApply());
+    const syncRisk = () => setRiskApply(loadRiskApply());
     const onStorage = (e: StorageEvent) => {
       if (e.key === null || e.key === 'az-notify-settings-v1') syncNotify();
       if (e.key === null || e.key === 'az-factory-preset-v1') syncPreset();
       if (e.key === null || e.key === 'az-learning-apply-v1') syncLearning();
+      if (e.key === null || e.key === RISK_APPLY_KEY) syncRisk();
     };
     syncJournal();
     syncNotify();
     syncPreset();
     syncLearning();
+    syncRisk();
     window.addEventListener('az:decision-journal', syncJournal);
     window.addEventListener('az:notify-settings', syncNotify);
     window.addEventListener('az:factory-preset', syncPreset);
     window.addEventListener('az:learning-settings', syncLearning);
+    window.addEventListener('az:risk-settings', syncRisk);
     window.addEventListener('storage', onStorage);
     return () => {
       window.removeEventListener('az:decision-journal', syncJournal);
       window.removeEventListener('az:notify-settings', syncNotify);
       window.removeEventListener('az:factory-preset', syncPreset);
       window.removeEventListener('az:learning-settings', syncLearning);
+      window.removeEventListener('az:risk-settings', syncRisk);
       window.removeEventListener('storage', onStorage);
     };
   }, []);
@@ -375,6 +382,18 @@ export default function FactoryPanel({
     return { move: last / prev - 1, frame: series.frame };
   }, [liveMarket]);
 
+  // Kelly/vol-target sizing is advisory until the user opts in. It can only
+  // SHRINK batch risk; the planner still clamps to the hard 1.25% budget.
+  const riskSizing = useMemo(() => analyzeRiskSizing(journal.map((e) => ({
+    r: Number.isFinite(e.outcome?.rMultiple)
+      ? Number(e.outcome?.rMultiple)
+      : (e.riskUsd && e.outcome ? e.outcome.pnl / e.riskUsd : NaN),
+    at: e.outcome?.closedAt || e.at,
+  }))), [journal]);
+  const effectiveRiskFrac = riskApply && riskSizing.enough && riskSizing.edgePositive
+    ? riskSizing.recommendedFrac
+    : undefined;
+
   // --- hybrid scoring bridge (must precede batch planning) ------------------
   // Memoized so unrelated state changes (notices, toggles, analytics) do not
   // re-run the 12-dimension scoring and batch planner on every render.
@@ -463,6 +482,7 @@ export default function FactoryPanel({
       activeBatchOrders: activeBatchCount,
       cooldownActive: cooldown,
       corrOf,
+      riskFrac: effectiveRiskFrac,
     });
     // Mean adaptive score of the trades this batch would place.
     const batchMeanScore = batchPlan.trades.length
@@ -476,7 +496,7 @@ export default function FactoryPanel({
       return !!s && s.score < 60;
     }).length;
     return { scoreMap, batchPlan, batchMeanScore, scoreBlockedCount };
-  }, [scopedProposals, liveMarket, currentFrame, demo.account.balance, activeBatchCount, cooldown, moveOf, learningApply, journal]);
+  }, [scopedProposals, liveMarket, currentFrame, demo.account.balance, activeBatchCount, cooldown, moveOf, learningApply, journal, effectiveRiskFrac]);
 
   const batchSummary = useMemo(
     () => summarizeBatchRounds(batchRounds, demo.account.orders),
@@ -1344,6 +1364,10 @@ export default function FactoryPanel({
           {ar
             ? 'ترتيب حسب «الأصوات» |Δ|×الرافعة على فريم الشاشة · مرشحو PASS/PAPER المؤهلون فقط · 5% هامش لكل صفقة · الرافعة مشتقة من الوقف فالوقف أبدًا لا يتجاوز −25% من الهامش · أقصى 3 لكل اتجاه، وتنخفض إلى 2 للرموز شديدة الارتباط (ρ≥0.85) · أسوأ جولة نظرية −7.5% قبل تعديل الارتباط.'
             : 'Ranked by loudness |Δ|×leverage on the chart frame · gate-qualified PASS/PAPER only · 5% margin each · leverage derived from the stop so a stop never costs over 25% of margin · max 3 per direction, reduced to 2 for highly correlated names (ρ≥0.85) · worst theoretical round −7.5% before correlation adjustment.'}
+        </p>
+        <p className="mt-1 text-[8px] font-bold text-sky-300/90" data-batch-risk="true" translate="no">
+          {ar ? 'مخاطرة الصفقة الواحدة' : 'Risk per trade'}: {(batchPlan.riskFrac * 100).toFixed(2)}%
+          {riskApply && effectiveRiskFrac ? ` · Kelly/Vol ${(effectiveRiskFrac * 100).toFixed(2)}%` : ' · 1.25% cap'}
         </p>
         {batchPlan.ranked.length > 0 && (
           <div className="mt-1.5 flex flex-wrap gap-1" data-batch-ranked="true">

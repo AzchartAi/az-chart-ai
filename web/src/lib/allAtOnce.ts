@@ -27,6 +27,8 @@ import type { FactoryVerdict } from './costs.ts';
 export const BATCH_MARGIN_FRAC = 0.05;
 /** Hard per-trade loss cap in margin terms (writeup rule, kept). */
 export const MARGIN_LOSS_CAP = 0.25;
+/** Hard balance risk per trade: 5% margin × 25% stop cap = 1.25%. */
+export const BATCH_RISK_FRAC = BATCH_MARGIN_FRAC * MARGIN_LOSS_CAP;
 export const MIN_LEVERAGE = 1;
 /** Exchange-realistic ceiling (writeup said "up to 40x"). */
 export const MAX_LEVERAGE = 40;
@@ -92,6 +94,8 @@ export interface BatchPlan {
   trades: BatchTrade[];
   ranked: BatchRankRow[];
   skipped: BatchSkipReason | null;
+  /** Effective balance risk fraction after Kelly/vol sizing and hard clamp. */
+  riskFrac: number;
 }
 
 export interface BatchOptions {
@@ -104,6 +108,9 @@ export interface BatchOptions {
   /** Pairwise return correlation (0..1). When provided, highly correlated
    *  same-direction clusters are capped at MAX_HIGH_CORR_SAME_DIRECTION. */
   corrOf?: (symbolA: string, symbolB: string) => number;
+  /** Optional Kelly/vol-target risk fraction per trade. Always clamped to the
+   *  hard BATCH_RISK_FRAC; smaller values shrink margin/lots, never enlarge. */
+  riskFrac?: number;
 }
 
 /** L = |Δ| × leverage (the writeup "loudness" formula, kept as ranking only). */
@@ -126,10 +133,16 @@ export function batchLeverage(entry: number, sl: number): number {
   return Math.min(MAX_LEVERAGE, Math.max(MIN_LEVERAGE, lev));
 }
 
-/** Demo lots for a 5%-margin × leverage notional on this entry/multiplier. */
-export function batchLots(balance: number, entry: number, leverage: number, multiplier: number): number {
-  if (!(balance > 0) || !(entry > 0) || !(leverage > 0) || !(multiplier > 0)) return 0;
-  const notional = balance * BATCH_MARGIN_FRAC * leverage;
+/** Demo lots for a margin × leverage notional on this entry/multiplier. */
+export function batchLots(
+  balance: number,
+  entry: number,
+  leverage: number,
+  multiplier: number,
+  marginFrac: number = BATCH_MARGIN_FRAC,
+): number {
+  if (!(balance > 0) || !(entry > 0) || !(leverage > 0) || !(multiplier > 0) || !(marginFrac > 0)) return 0;
+  const notional = balance * marginFrac * leverage;
   const lots = notional / (entry * multiplier);
   return Math.max(0.01, Math.min(100, Math.round(lots * 1e4) / 1e4));
 }
@@ -168,8 +181,14 @@ export function planBatch(candidates: BatchCandidate[], opts: BatchOptions): Bat
   ranked.sort((a, b) => b.loudness - a.loudness);
   scored.sort((a, b) => b.loudness - a.loudness);
 
-  if (opts.cooldownActive) return { trades: [], ranked: ranked.slice(0, 9), skipped: 'ROUND_LOSS_COOLDOWN' };
-  if ((opts.activeBatchOrders ?? 0) > 0) return { trades: [], ranked: ranked.slice(0, 9), skipped: 'WAIT_BATCH_SETTLE' };
+  const requestedRisk = Number(opts.riskFrac);
+  const riskFrac = Number.isFinite(requestedRisk) && requestedRisk > 0
+    ? Math.min(BATCH_RISK_FRAC, requestedRisk)
+    : BATCH_RISK_FRAC;
+  const marginFrac = riskFrac / MARGIN_LOSS_CAP;
+
+  if (opts.cooldownActive) return { trades: [], ranked: ranked.slice(0, 9), skipped: 'ROUND_LOSS_COOLDOWN', riskFrac };
+  if ((opts.activeBatchOrders ?? 0) > 0) return { trades: [], ranked: ranked.slice(0, 9), skipped: 'WAIT_BATCH_SETTLE', riskFrac };
 
   const pool = scored.slice(0, SELECT_FROM);
   const seenSymbol = new Set<string>();
@@ -196,8 +215,8 @@ export function planBatch(candidates: BatchCandidate[], opts: BatchOptions): Bat
     trades.push({
       ...s.c,
       leverage: s.lev,
-      margin: opts.balance * BATCH_MARGIN_FRAC,
-      lots: batchLots(opts.balance, s.c.entry, s.lev, opts.multiplier(s.c.symbol)),
+      margin: opts.balance * marginFrac,
+      lots: batchLots(opts.balance, s.c.entry, s.lev, opts.multiplier(s.c.symbol), marginFrac),
       loudness: s.loudness,
       movePct: s.move * 100,
       avgCorr: Math.round(avgCorr * 1000) / 1000,
@@ -207,6 +226,7 @@ export function planBatch(candidates: BatchCandidate[], opts: BatchOptions): Bat
     trades,
     ranked: ranked.slice(0, 9),
     skipped: trades.length ? null : 'NO_CANDIDATES',
+    riskFrac,
   };
 }
 
