@@ -22,6 +22,7 @@ import { ALERT_LOG_KEY, loadAlertLog, saveAlertLog, type AlertLogEntry } from '@
 import { markJournalOverridden } from '@/lib/decisionJournal';
 import DemoManagePanel from '@/components/DemoManagePanel';
 import { demoOrderPnl, demoPriceForOrder, useDemoAccount } from '@/lib/useDemoAccount';
+import { startCloudSync } from '@/lib/cloudSync';
 import YAxisCountdown from '@/components/YAxisCountdown';
 import GannamoChart, { type AiChartUpdate } from '@/components/GannamoChart';
 import GannSettingsDrawer, { type GannSection } from '@/components/GannSettingsDrawer';
@@ -360,6 +361,9 @@ export default function Page() {
       .then((result) => { setMarket(result); document.documentElement.setAttribute('data-market-scanned', String(result.scanned)); })
       .catch((error) => { setMarket(null); document.documentElement.setAttribute('data-market-scanned', `error:${String(error)}`); });
   }, []);
+
+  // Optional Vercel KV bridge: no-op unless /api/sync + KV are configured.
+  useEffect(() => startCloudSync(), []);
 
   useEffect(() => {
     const storedCfg = migrateGplConfig(readStored<GplConfig>('ghannamo-cfg-v1', DEFAULT_GPL));
