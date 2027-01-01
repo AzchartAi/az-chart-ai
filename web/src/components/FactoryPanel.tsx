@@ -42,6 +42,7 @@ import { recordDecision, loadJournal, linkJournalOrder, markJournalOverridden, t
 import { learnedAdjustment, loadLearningApply, schoolOf } from '@/lib/learning';
 import { analyzeRiskSizing, loadRiskApply, RISK_APPLY_KEY } from '@/lib/riskLab';
 import { deriveCockpitState, type CockpitLiveState } from '@/lib/botCockpit';
+import { cloudSyncStatus } from '@/lib/cloudSync';
 import BotAnalytics from './BotAnalytics';
 import {
   DEFAULT_NOTIFY_SETTINGS,
@@ -148,6 +149,7 @@ export default function FactoryPanel({
   const [editDraft, setEditDraft] = useState<{ entry: string; sl: string; tp1: string; lots: string }>({ entry: '', sl: '', tp1: '', lots: '' });
   const [confirmCancelPending, setConfirmCancelPending] = useState(false);
   const [undoCancel, setUndoCancel] = useState<DemoOrder[]>([]);
+  const [cloud, setCloud] = useState(() => cloudSyncStatus());
   const notifySettingsRef = useRef(notifySettings);
   notifySettingsRef.current = notifySettings;
   /** Fire-and-forget alert through every configured channel. */
@@ -218,6 +220,16 @@ export default function FactoryPanel({
       window.removeEventListener('az:factory-mode', onMode);
       window.removeEventListener('storage', onStorage);
     };
+  }, []);
+
+  useEffect(() => {
+    const onCloud = (e: Event) => {
+      const detail = (e as CustomEvent<{ online?: boolean; configured?: boolean }>).detail;
+      if (detail) setCloud({ online: Boolean(detail.online), configured: Boolean(detail.configured), deviceId: cloudSyncStatus().deviceId });
+      else setCloud(cloudSyncStatus());
+    };
+    window.addEventListener('az:cloud-status', onCloud);
+    return () => window.removeEventListener('az:cloud-status', onCloud);
   }, []);
 
   // All-At-Once batch state (bot-only layer, local device storage). The panel
@@ -1055,6 +1067,21 @@ export default function FactoryPanel({
         >
           <span aria-hidden="true" className="me-1">●</span>
           {ar ? cockpit.labelAr : cockpit.labelEn}
+        </span>
+        <span
+          data-cloud-sync={cloud.configured ? (cloud.online ? 'on' : 'error') : 'local'}
+          title={cloud.configured
+            ? (cloud.online ? (ar ? 'مزامنة KV نشطة' : 'فشل الاتصال بـ KV') : (ar ? 'وضع محلي — KV غير مربوط' : 'Local mode — KV not connected'))
+            : (ar ? 'وضع محلي — اربط Vercel KV لمزامنة 24/7' : 'Local mode — connect Vercel KV for 24/7 sync')}
+          className={`shrink-0 rounded-full border px-1.5 py-0.5 text-[8px] font-black ${
+            cloud.configured && cloud.online
+              ? 'border-sky-400/50 bg-sky-400/10 text-sky-200'
+              : cloud.configured
+                ? 'border-rose-400/50 bg-rose-400/10 text-rose-200'
+                : 'border-line bg-ink/40 text-slate-500'
+          }`}
+        >
+          {cloud.configured && cloud.online ? '☁️ KV' : cloud.configured ? '☁️ ⚠' : '💻 محلي'}
         </span>
         <span className="min-w-0 flex-1 truncate text-[8px] text-slate-500" title={ar ? cockpit.detailAr : cockpit.detailEn}>
           {ar ? cockpit.detailAr : cockpit.detailEn}

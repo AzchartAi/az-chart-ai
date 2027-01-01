@@ -1,4 +1,4 @@
 :HL["/app-next/_next/static/chunks/17wcb5ynyvdbz.css","style"]
 2:[["children",{"s":"__PAGE__","h":160}]]
 1:[["children",{"s":"account","h":96,"c":"$Q2"}]]
-0:{"b":"USNZT4ixb1Gm4e9ukztoQ","t":{"t":{"s":"","h":80,"c":"$Q1"}}}
+0:{"b":"CqFM4FrjZGlGBoNm5nzU-","t":{"t":{"s":"","h":80,"c":"$Q1"}}}

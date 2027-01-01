@@ -124,6 +124,7 @@ interface SyncState {
   lastSignature: string;
   started: boolean;
   online: boolean;
+  configured: boolean;
 }
 
 const state: SyncState = {
@@ -132,7 +133,16 @@ const state: SyncState = {
   lastSignature: '',
   started: false,
   online: false,
+  configured: false,
 };
+
+function emitStatus(): void {
+  try {
+    window.dispatchEvent(new CustomEvent('az:cloud-status', {
+      detail: { online: state.online, configured: state.configured, deviceId: state.deviceId },
+    }));
+  } catch { /* noop */ }
+}
 
 async function post(body: unknown): Promise<Response | null> {
   try {
@@ -150,8 +160,16 @@ async function pullOnce(): Promise<void> {
   const res = await post({ action: 'pull', deviceId: state.deviceId });
   if (!res || !res.ok) return;
   const data = await res.json().catch(() => null);
+  if (data && data.kvConfigured === false) {
+    state.configured = false;
+    state.online = false;
+    emitStatus();
+    return;
+  }
   if (!data?.ok) return;
+  state.configured = true;
   state.online = true;
+  emitStatus();
   const remote = data.doc as CloudDoc | null;
   if (!remote) return;
   state.baseUpdatedAt = Number(remote.updatedAt || 0);
@@ -185,8 +203,16 @@ async function pushOnce(): Promise<void> {
     return;
   }
   const data = await res.json().catch(() => null);
+  if (data && data.kvConfigured === false) {
+    state.configured = false;
+    state.online = false;
+    emitStatus();
+    return;
+  }
   if (!data?.ok) return;
+  state.configured = true;
   state.online = true;
+  emitStatus();
   state.lastSignature = signature;
   state.baseUpdatedAt = Number(data.doc?.updatedAt || doc.updatedAt || 0);
 }
@@ -196,6 +222,7 @@ export function startCloudSync(): () => void {
   if (state.started || typeof window === 'undefined') return () => {};
   state.started = true;
   state.deviceId = deviceId();
+  emitStatus();
   try {
     const meta = JSON.parse(window.localStorage.getItem(META_KEY) || '{}') as { lastRemoteUpdatedAt?: number };
     state.baseUpdatedAt = Number(meta.lastRemoteUpdatedAt || 0);
@@ -216,6 +243,6 @@ export function startCloudSync(): () => void {
   return () => { stopped = true; window.clearInterval(timer); state.started = false; };
 }
 
-export function cloudSyncStatus(): { online: boolean; deviceId: string } {
-  return { online: state.online, deviceId: state.deviceId };
+export function cloudSyncStatus(): { online: boolean; configured: boolean; deviceId: string } {
+  return { online: state.online, configured: state.configured, deviceId: state.deviceId };
 }
