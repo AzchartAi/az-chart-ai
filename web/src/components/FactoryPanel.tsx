@@ -41,6 +41,7 @@ import { detectRegime } from '@/lib/marketRegime';
 import { recordDecision, loadJournal, linkJournalOrder, markJournalOverridden, type JournalEntry } from '@/lib/decisionJournal';
 import { learnedAdjustment, loadLearningApply, schoolOf } from '@/lib/learning';
 import { analyzeRiskSizing, loadRiskApply, RISK_APPLY_KEY } from '@/lib/riskLab';
+import { deriveCockpitState, type CockpitLiveState } from '@/lib/botCockpit';
 import BotAnalytics from './BotAnalytics';
 import {
   DEFAULT_NOTIFY_SETTINGS,
@@ -503,6 +504,27 @@ export default function FactoryPanel({
     [batchRounds, demo.account.orders],
   );
   const batchQual = useMemo(() => batchQualification(batchSummary.meanRPerRound), [batchSummary]);
+
+  const liveState: CockpitLiveState = liveLoading
+    ? 'loading'
+    : !liveFeed?.ok
+      ? 'error'
+      : liveFeed.freshSymbols.length >= FACTORY_LIVE_SYMBOLS.length
+        ? 'ok'
+        : 'partial';
+  const cockpit = useMemo(() => deriveCockpitState({
+    mode,
+    liveState,
+    scanning,
+    cooldown,
+    activeBatchOrders: activeBatchCount,
+    activeFactoryOrders: activeFactoryCount,
+    proposalCount: scopedProposals.length,
+    qualification: batchQual.verdict,
+  }), [
+    mode, liveState, scanning, cooldown, activeBatchCount, activeFactoryCount,
+    scopedProposals.length, batchQual.verdict,
+  ]);
 
   // Broadcast a batch-state change exactly once per user/system action. We do
   // NOT broadcast on every state change (that created an ~840 events/s storm);
@@ -1006,14 +1028,6 @@ export default function FactoryPanel({
 
   const px = (v: number) => v.toLocaleString('en-US', { maximumFractionDigits: 2 });
 
-  const liveState = liveLoading
-    ? 'loading'
-    : !liveFeed?.ok
-      ? 'error'
-      : liveFeed.freshSymbols.length >= FACTORY_LIVE_SYMBOLS.length
-        ? 'ok'
-        : 'partial';
-
   return (
     <section className="mt-2 rounded-xl border border-gold/30 bg-card/60 p-2.5" data-factory-panel="true">
       <div className="flex items-center justify-between gap-2">
@@ -1024,6 +1038,29 @@ export default function FactoryPanel({
           {lastScan ? new Date(lastScan).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '—'}
         </span>
       </div>
+
+      {/* One honest cockpit state: what the bot is doing and whether it may act. */}
+      <div className="mt-1 flex items-center gap-1.5" data-cockpit="true">
+        <span
+          data-cockpit-state={cockpit.state}
+          data-cockpit-tone={cockpit.tone}
+          title={ar ? cockpit.detailAr : cockpit.detailEn}
+          className={`shrink-0 rounded-full border px-2 py-0.5 text-[8px] font-black ${
+            cockpit.tone === 'success' ? 'border-emerald-400/50 bg-emerald-400/10 text-emerald-200'
+              : cockpit.tone === 'warning' ? 'border-amber-400/50 bg-amber-400/10 text-amber-200'
+                : cockpit.tone === 'error' ? 'border-rose-400/50 bg-rose-400/10 text-rose-200'
+                  : cockpit.tone === 'info' ? 'border-sky-400/50 bg-sky-400/10 text-sky-200'
+                    : 'border-line bg-ink/40 text-slate-300'
+          }`}
+        >
+          <span aria-hidden="true" className="me-1">●</span>
+          {ar ? cockpit.labelAr : cockpit.labelEn}
+        </span>
+        <span className="min-w-0 flex-1 truncate text-[8px] text-slate-500" title={ar ? cockpit.detailAr : cockpit.detailEn}>
+          {ar ? cockpit.detailAr : cockpit.detailEn}
+        </span>
+      </div>
+
       <p className="mt-1 text-[9px] leading-4 text-slate-400">
         {ar
           ? 'مسح مركز فقط: مؤهلة PASS · ورق بموافقة · مسح يدوي فقط. التنفيذ تجريبي، والمصنع يعمل والمتصفح مفتوح.'

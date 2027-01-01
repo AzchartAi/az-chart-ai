@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type PointerEvent as ReactPointerEvent, type SetStateAction } from 'react';
 import { createPortal } from 'react-dom';
 import ar from '@/i18n/ar.json';
 import en from '@/i18n/en.json';
@@ -424,6 +424,48 @@ export default function Page() {
     };
     window.addEventListener('storage', onStorage);
     return () => window.removeEventListener('storage', onStorage);
+  }, []);
+
+  // Cross-tab sync for the main chart/indicator settings. Storage events fire
+  // only in other tabs; functional JSON guards prevent echo re-render loops.
+  useEffect(() => {
+    const onSettingsStorage = (event: StorageEvent) => {
+      if (!event.key) return;
+      const replaceIfChanged = <T,>(setter: Dispatch<SetStateAction<T>>, next: T) => {
+        setter((prev) => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
+      };
+      try {
+        if (event.key === 'ghannamo-cfg-v1') {
+          replaceIfChanged(setCfg, readStored<GplConfig>('ghannamo-cfg-v1', DEFAULT_GPL));
+        } else if (event.key === 'ghannamo-smc-v1') {
+          replaceIfChanged(setSmcCfg, readStored<SmcConfig>('ghannamo-smc-v1', DEFAULT_SMC));
+        } else if (event.key === 'ghannamo-gann-v2') {
+          replaceIfChanged(setGannCfg, readStored<GannConfig>('ghannamo-gann-v2', DEFAULT_GANN));
+        } else if (event.key === 'ghannamo-advanced-v1') {
+          replaceIfChanged(setAdvanced, readStored<AdvancedConfig>('ghannamo-advanced-v1', DEFAULT_ADVANCED));
+        } else if (event.key === 'az-institutional-v1') {
+          replaceIfChanged(
+            setInstitutional,
+            migrateInstitutionalConfig(readStored<InstitutionalConfig>('az-institutional-v1', DEFAULT_INSTITUTIONAL)),
+          );
+        } else if (event.key === 'ghannamo-toolbar-v1') {
+          replaceIfChanged(setToolbar, readStored<ToolbarVisibility>('ghannamo-toolbar-v1', DEFAULT_VISIBILITY));
+        } else if (event.key === 'ghannamo-lang-v1') {
+          const next = event.newValue === 'en' ? 'en' : 'ar';
+          setLang((prev) => (prev === next ? prev : next));
+        } else if (event.key === 'az-indicators-v1') {
+          const parsed = JSON.parse(event.newValue || '{}') as Partial<IndicatorPrefs>;
+          replaceIfChanged(setIndPrefs, { ...DEFAULT_IND_PREFS, ...parsed });
+        } else if (event.key === 'az-ind-favs-v1') {
+          const parsed = JSON.parse(event.newValue || '[]') as unknown;
+          replaceIfChanged(setIndFavs, Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : []);
+        }
+      } catch {
+        /* A malformed cross-tab payload must never crash the terminal. */
+      }
+    };
+    window.addEventListener('storage', onSettingsStorage);
+    return () => window.removeEventListener('storage', onSettingsStorage);
   }, []);
 
   useEffect(() => {
