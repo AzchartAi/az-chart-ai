@@ -20,7 +20,7 @@ The terminal remains local-first. To let pending/opened paper orders settle whil
 
 1. In Vercel, open **Storage → Create Database → KV (Upstash)** and connect it to this project. Vercel sets `KV_REST_API_URL` and `KV_REST_API_TOKEN` for Serverless Functions.
 2. Add a random `CRON_SECRET` environment variable. Vercel Cron sends it to `/api/cron/factory`; the function rejects mismatched Bearer tokens.
-3. Deploy. `vercel.json` schedules `/api/cron/factory` every 15 minutes. On Hobby plans Vercel may require a less frequent schedule — change the `crons[].schedule` value if deployment rejects `*/15 * * * *`.
+3. Deploy. `vercel.json` schedules `/api/cron/factory` once daily at 03:17 UTC because Hobby plans reject more frequent cron expressions. On Pro/Enterprise, change `crons[].schedule` to `*/15 * * * *` for near-real-time settlement.
 4. Open the terminal once. The browser generates a random device id, mirrors the paper account/journal/batch state to `/api/sync`, and applies cron settlements back through the existing UI events.
 
 The cron only processes devices whose browser heartbeat is older than two minutes, so an open tab remains the active engine. It fetches public Binance prices, runs the same pure `paperEngine` settlement, settles the journal, and can send the existing Telegram summary. It does not store exchange API keys and does not place real orders.
