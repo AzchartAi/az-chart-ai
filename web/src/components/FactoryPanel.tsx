@@ -585,7 +585,7 @@ export default function FactoryPanel({
       batchMarginReserved += t.margin;
       const orderId = api.placePending(t.symbol, {
         entry: t.entry, sl: t.sl, tp1: t.tp1, direction: t.direction, lots: t.lots,
-        margin: t.margin, leverage: t.leverage,
+        margin: t.margin, leverage: t.leverage, trailing: true,
         source: `batch:${t.verdict.toLowerCase()}`, strategyId: t.strategyId,
       });
       if (orderId) {
@@ -898,7 +898,7 @@ export default function FactoryPanel({
     const sl = override?.sl ?? p.sl;
     const tp1 = override?.tp1 ?? p.tp1;
     const orderId = api.placePending(p.symbol, {
-      entry, sl, tp1, direction: p.direction, lots: override?.lots,
+      entry, sl, tp1, direction: p.direction, lots: override?.lots, trailing: true,
       source: `factory:${p.verdict.toLowerCase()}`, strategyId: p.strategyId,
     });
     if (orderId) {
@@ -1277,6 +1277,9 @@ export default function FactoryPanel({
               </div>
               <div className="mt-0.5 flex flex-wrap gap-x-2 text-slate-400" translate="no">
                 <span>@ {px(p.entry)}</span><span>SL {px(p.sl)}</span><span>TP1 {px(p.tp1)}</span><span>{p.rr.toFixed(2)}R</span>
+                <span className="text-sky-300/90" title={ar ? 'ينتقل الوقف لنقطة التعادل عند +1R ثم يتحرك بمسافة الوقف' : 'Stop moves to breakeven at +1R then trails by stop distance'}>
+                  ↳ {ar ? 'trail +1R' : 'trail +1R'}
+                </span>
                 {p.netExpectancy != null && <span>Net {p.netExpectancy}R</span>}
                 {p.tStat != null && <span>t {p.tStat}</span>}
                 {sc && <span className="text-slate-500">ADX {sc.regimeAdx} · ATR {(sc.regimeAtr * 100).toFixed(2)}%</span>}
@@ -1449,6 +1452,7 @@ export default function FactoryPanel({
                   <span>{t.lots} lots</span>
                   <span>${t.margin.toFixed(0)} {ar ? 'هامش' : 'margin'}</span>
                   <span>{t.rr.toFixed(2)}R</span>
+                  <span className="text-sky-300/90">↳ trail +1R</span>
                   {t.avgCorr >= 0.85 && (
                     <span className="rounded border border-amber-400/40 bg-amber-400/10 px-1 text-amber-200" data-batch-corr={t.symbol}>
                       ρ {t.avgCorr.toFixed(2)}

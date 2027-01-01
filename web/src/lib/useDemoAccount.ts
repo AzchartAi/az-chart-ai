@@ -35,6 +35,8 @@ export interface DemoSignalInput {
   margin?: number;
   leverage?: number;
   expiresAt?: number;
+  /** Enable the breakeven + trailing exit state machine after fill. */
+  trailing?: boolean;
 }
 
 export interface DemoAccountState {
@@ -347,6 +349,7 @@ export function useDemoAccount(
       status: 'pending', openedAt: Date.now(),
       expiresAt: Number(signal.expiresAt) > Date.now() ? Number(signal.expiresAt) : Date.now() + PAPER_PENDING_TTL_MS,
       leverage,
+      ...(signal.trailing ? { trailing: true, trailDist: risk } : {}),
       ...(Number(signal.margin) > 0 ? { margin: Number(signal.margin) } : {}),
       ...(signal.source ? { source: signal.source } : {}),
       ...(signal.strategyId ? { strategyId: signal.strategyId } : {}),
