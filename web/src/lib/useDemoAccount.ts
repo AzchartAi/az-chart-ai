@@ -1,6 +1,24 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  DEFAULT_PAPER_LEVERAGE,
+  PAPER_PENDING_TTL_MS,
+  applyMarketImpact,
+  canReserveMargin,
+  closePaperOrder,
+  demoEffectiveLots,
+  demoMultiplier,
+  demoOrderPnl,
+  orderMargin,
+  stepPaperOrder,
+  usedMargin,
+  type PaperMarket,
+  type PaperOrder,
+} from './paperEngine';
+
+export { demoEffectiveLots, demoMultiplier, demoOrderPnl };
+export type DemoOrder = PaperOrder;
 
 export interface DemoSignalInput {
   entry: number;
@@ -13,36 +31,18 @@ export interface DemoSignalInput {
   /** Optional explicit lot size (the All-At-Once batch sizes each 5%-margin
    *  position itself; other callers fall back to the account sizing). */
   lots?: number;
-}
-
-export interface DemoOrder {
-  id: string;
-  symbol: string;
-  side: 'buy' | 'sell';
-  lot: number;
-  entry: number;
-  sl: number;
-  tp1: number;
-  /** Sizing mode snapshot at open time: fixed lot (Exness) or multiplier xN (OKX). */
-  sizeMode?: 'lot' | 'mult';
-  sizeValue?: number;
-  status: 'open' | 'pending' | 'closed';
-  openedAt: number;
-  closePrice?: number;
-  pnl?: number;
-  closedAt?: number;
-  closeReason?: 'TP' | 'SL' | 'Manual';
-  trailing?: boolean;
-  trailDist?: number;
-  /** Provenance set at placement (manual orders leave this undefined). */
-  source?: string;
-  strategyId?: string;
+  /** Batch exact margin slot (5% of balance) + derived leverage. */
+  margin?: number;
+  leverage?: number;
+  expiresAt?: number;
 }
 
 export interface DemoAccountState {
   balance: number;
   orders: DemoOrder[];
 }
+
+export type PaperMarketMap = Record<string, PaperMarket>;
 
 const KEY = 'az-demo-v1';
 
@@ -60,26 +60,6 @@ function claimOrderKey(key: string, ttlMs = 4000): boolean {
   if (exp && exp > now) return false;
   inflightOrderKeys.set(key, now + ttlMs);
   return true;
-}
-
-export function demoMultiplier(symbol: string): number {
-  const s = symbol.toLowerCase();
-  if (s.includes('gold') || s.includes('xau')) return 100;
-  if (s.includes('btc')) return 1;
-  if (s.includes('eth')) return 10;
-  if (s.includes('sol')) return 100;
-  return 1000;
-}
-
-/** Effective lots snapshot: mult mode => sizeValue x 0.01 lots; legacy = order.lot. */
-export function demoEffectiveLots(order: Pick<DemoOrder, 'lot' | 'sizeMode' | 'sizeValue'>): number {
-  if (order.sizeMode === 'mult') return Math.max(0, (Number(order.sizeValue) || 1) * 0.01);
-  return Number(order.lot) || 0;
-}
-
-export function demoOrderPnl(order: DemoOrder, price: number): number {
-  const move = order.side === 'buy' ? price - order.entry : order.entry - price;
-  return move * demoEffectiveLots(order) * demoMultiplier(order.symbol);
 }
 
 /** Trustworthy live price for an order, or 0 when its symbol price is unknown. */
@@ -113,26 +93,36 @@ function sanitizeOrders(orders: DemoOrder[]): DemoOrder[] {
     const tp1 = Number(o.tp1);
     if (!(entry > 0) || !Number.isFinite(entry)) return o;
     const valid = o.side === 'buy' ? (sl < entry && tp1 > entry) : (sl > entry && tp1 < entry);
-    if (valid && sl > 0 && tp1 > 0) return { ...o, entry, sl, tp1, lot: Number(o.lot) || o.lot };
+    // Legacy pending rows had no expiry; start their 48h clock on load.
+    const expiry = o.status === 'pending'
+      ? { expiresAt: Number(o.expiresAt) > 0 ? Number(o.expiresAt) : Date.now() + PAPER_PENDING_TTL_MS }
+      : {};
+    if (valid && sl > 0 && tp1 > 0) return { ...o, ...expiry, entry, sl, tp1, lot: Number(o.lot) || o.lot };
     // Corrupted/stale stored levels (wrong side of entry): rebuild sane 1.2% risk levels.
     const risk = entry * 0.012;
     return {
-      ...o, entry,
+      ...o, ...expiry, entry,
       sl: o.side === 'buy' ? entry - risk : entry + risk,
       tp1: o.side === 'buy' ? entry + risk * 2 : entry - risk * 2,
     };
   });
 }
 
+function parseAccountRaw(raw: string | null): DemoAccountState | null {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as Partial<DemoAccountState>;
+    if (typeof parsed.balance !== 'number' || !Array.isArray(parsed.orders)) return null;
+    return { balance: parsed.balance, orders: sanitizeOrders(parsed.orders as DemoOrder[]) };
+  } catch {
+    return null;
+  }
+}
+
 function loadAccount(): DemoAccountState {
   try {
-    const raw = window.localStorage.getItem(KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw) as Partial<DemoAccountState>;
-      if (typeof parsed.balance === 'number' && Array.isArray(parsed.orders)) {
-        return { balance: parsed.balance, orders: sanitizeOrders(parsed.orders as DemoOrder[]) };
-      }
-    }
+    const parsed = parseAccountRaw(window.localStorage.getItem(KEY));
+    if (parsed) return parsed;
   } catch { /* fresh demo account */ }
   return { balance: 10000, orders: [] };
 }
@@ -145,19 +135,20 @@ export interface DemoSizing { mode: 'lot' | 'mult'; lot: number; mult: number }
 const SIZING_KEY = 'az-demo-sizing-v1';
 const DEFAULT_SIZING: DemoSizing = { mode: 'lot', lot: 0.02, mult: 5 };
 
+function sanitizeSizing(parsed: Partial<DemoSizing>): DemoSizing {
+  const lot = Number(parsed.lot);
+  const mult = Number(parsed.mult);
+  return {
+    mode: parsed.mode === 'mult' ? 'mult' : 'lot',
+    lot: Number.isFinite(lot) && lot > 0 ? Math.min(10, Math.max(0.01, lot)) : DEFAULT_SIZING.lot,
+    mult: Number.isFinite(mult) && mult > 0 ? Math.min(100, Math.max(1, Math.round(mult))) : DEFAULT_SIZING.mult,
+  };
+}
+
 function loadSizing(): DemoSizing {
   try {
     const raw = window.localStorage.getItem(SIZING_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw) as Partial<DemoSizing>;
-      const lot = Number(parsed.lot);
-      const mult = Number(parsed.mult);
-      return {
-        mode: parsed.mode === 'mult' ? 'mult' : 'lot',
-        lot: Number.isFinite(lot) && lot > 0 ? Math.min(10, Math.max(0.01, lot)) : DEFAULT_SIZING.lot,
-        mult: Number.isFinite(mult) && mult > 0 ? Math.min(100, Math.max(1, Math.round(mult))) : DEFAULT_SIZING.mult,
-      };
-    }
+    if (raw) return sanitizeSizing(JSON.parse(raw) as Partial<DemoSizing>);
   } catch { /* defaults */ }
   return { ...DEFAULT_SIZING };
 }
@@ -168,6 +159,8 @@ export function useDemoAccount(
   symbol = '',
   /** Live prices keyed by demo symbol key (e.g. "btc") for non-chart symbols. */
   pricesBySymbol?: Record<string, number>,
+  /** Optional candle context (high/low/open) keyed by demo symbol key. */
+  marketBySymbol?: PaperMarketMap,
 ) {
   const [account, setAccount] = useState<DemoAccountState>({ balance: 10000, orders: [] });
   const [loaded, setLoaded] = useState(false);
@@ -189,16 +182,64 @@ export function useDemoAccount(
   const appliedCloseIds = useRef<Set<string>>(new Set());
   const accountRef = useRef(account);
   accountRef.current = account;
+  const acctSigRef = useRef('');
+  const sizingSigRef = useRef('');
 
-  useEffect(() => { setAccount(loadAccount()); setLoaded(true); }, []);
-  useEffect(() => { setSizing(loadSizing()); setSizingLoaded(true); }, []);
+  // Load once, then keep this tab live with other tabs via `storage`.
+  useEffect(() => {
+    const initial = loadAccount();
+    acctSigRef.current = JSON.stringify(initial);
+    setAccount(initial);
+    setLoaded(true);
+    const initialSizing = loadSizing();
+    sizingSigRef.current = JSON.stringify(initialSizing);
+    setSizing(initialSizing);
+    setSizingLoaded(true);
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === null || e.key === KEY) {
+        const raw = e.key === null ? window.localStorage.getItem(KEY) : e.newValue;
+        const next = parseAccountRaw(raw);
+        if (next) {
+          const sig = JSON.stringify(next);
+          if (sig !== acctSigRef.current) {
+            acctSigRef.current = sig;
+            setAccount(next);
+          }
+        }
+      }
+      if (e.key === null || e.key === SIZING_KEY) {
+        const next = loadSizing();
+        const sig = JSON.stringify(next);
+        if (sig !== sizingSigRef.current) {
+          sizingSigRef.current = sig;
+          setSizing(next);
+        }
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
+
   useEffect(() => {
     if (!sizingLoaded) return;
-    try { window.localStorage.setItem(SIZING_KEY, JSON.stringify(sizing)); } catch { /* optional */ }
+    try {
+      const raw = JSON.stringify(sizing);
+      if (raw !== sizingSigRef.current) {
+        sizingSigRef.current = raw;
+        window.localStorage.setItem(SIZING_KEY, raw);
+      }
+    } catch { /* optional */ }
   }, [sizing, sizingLoaded]);
+
   useEffect(() => {
     if (!loaded) return;
-    try { window.localStorage.setItem(KEY, JSON.stringify(account)); } catch { /* optional */ }
+    try {
+      const raw = JSON.stringify(account);
+      if (raw !== acctSigRef.current) {
+        acctSigRef.current = raw;
+        window.localStorage.setItem(KEY, raw);
+      }
+    } catch { /* optional */ }
   }, [account, loaded]);
 
   const flash = useCallback((text: string) => {
@@ -206,83 +247,69 @@ export function useDemoAccount(
     window.setTimeout(() => setNotice(''), 2600);
   }, []);
 
-  // Activate pending orders at their limit; auto-close open orders at TP/SL.
-  // Guarded by priceReady: on first load `livePrice` may still be the static
-  // fixture/stale meta price (e.g. BTC 61093) while real chart price is ~47k —
-  // evaluating SL/TP against that bogus price closed fresh trades on refresh.
+  // Evaluate pending fills / trailing / TP / SL with realistic costs, expiry
+  // and candle high/low when available. Guarded by priceReady: on first load
+  // `livePrice` may still be a stale fixture price.
   useEffect(() => {
-    if (!priceReady || !livePrice || livePrice <= 0) return;
+    if (!priceReady) return;
     setAccount((prev) => {
       let changed = false;
       let realized = 0;
       const orders = prev.orders.map((order) => {
-        // Each order is evaluated ONLY at its own symbol's live price: the
-        // chart price for the displayed symbol, or pricesBySymbol for others.
-        // An order with no trustworthy price is left untouched.
-        const orderPrice = order.symbol === symbol
-          ? livePrice
-          : Number(pricesBySymbol?.[order.symbol]);
-        if (!(orderPrice > 0) || !Number.isFinite(orderPrice)) return order;
-        if (order.status === 'pending') {
-          const fill = order.side === 'buy' ? orderPrice <= order.entry : orderPrice >= order.entry;
-          if (fill) { changed = true; return { ...order, status: 'open' as const }; }
-          return order;
+        let market: PaperMarket | null = null;
+        const ctx = marketBySymbol?.[order.symbol];
+        if (ctx && Number(ctx.mark) > 0) {
+          market = ctx;
+        } else if (order.symbol === symbol && livePrice > 0) {
+          market = { mark: livePrice };
+        } else {
+          const p = Number(pricesBySymbol?.[order.symbol]);
+          if (Number.isFinite(p) && p > 0) market = { mark: p };
         }
-        if (order.status === 'open') {
-          if (order.trailing && order.trailDist) {
-            if (order.side === 'buy' && orderPrice - order.entry > order.trailDist) {
-              const trailed = orderPrice - order.trailDist;
-              if (trailed > order.sl) { changed = true; order = { ...order, sl: trailed }; }
-            } else if (order.side === 'sell' && order.entry - orderPrice > order.trailDist) {
-              const trailed = orderPrice + order.trailDist;
-              if (trailed < order.sl) { changed = true; order = { ...order, sl: trailed }; }
-            }
-          }
-          const hitTp = order.side === 'buy' ? orderPrice >= order.tp1 : orderPrice <= order.tp1;
-          const hitSl = order.side === 'buy' ? orderPrice <= order.sl : orderPrice >= order.sl;
-          if (hitTp || hitSl) {
-            changed = true;
-            const closePrice = hitTp ? order.tp1 : order.sl;
-            const pnl = demoOrderPnl(order, closePrice);
-            if (!appliedCloseIds.current.has(order.id)) {
-              appliedCloseIds.current.add(order.id);
-              realized += pnl;
-            }
-            return {
-              ...order, status: 'closed' as const, closePrice, pnl,
-              closedAt: Date.now(), closeReason: hitTp ? 'TP' as const : 'SL' as const,
-            };
+        if (!market) return order;
+        const step = stepPaperOrder(order, { ...market, now: Date.now() });
+        if (!step.changed) return order;
+        changed = true;
+        if (step.event === 'TP' || step.event === 'SL') {
+          if (!appliedCloseIds.current.has(order.id)) {
+            appliedCloseIds.current.add(order.id);
+            realized += step.realized;
           }
         }
-        return order;
+        return step.order;
       });
       if (!changed) return prev;
       return { balance: prev.balance + realized, orders };
     });
-  }, [livePrice, priceReady, symbol, pricesBySymbol, account.orders.length]);
+  }, [livePrice, priceReady, symbol, pricesBySymbol, marketBySymbol, account.orders.length]);
 
-  const placeMarket = useCallback((side: 'buy' | 'sell', symbol: string) => {
+  const placeMarket = useCallback((side: 'buy' | 'sell', targetSymbol: string) => {
     if (!priceReady) { flash('بانتظار تحميل السعر الحي أولاً…'); return; }
     if (!livePrice || livePrice <= 0) return;
-    const halfSpread = livePrice * 0.0001;
-    const fillPrice = side === 'buy' ? livePrice + halfSpread : Math.max(0, livePrice - halfSpread);
+    const fillPrice = applyMarketImpact(livePrice, side, 'entry');
     const risk = fillPrice * 0.012;
     const effLots = sizing.mode === 'mult' ? sizing.mult * 0.01 : sizing.lot;
-    const order: DemoOrder = {
+    const draft: DemoOrder = {
       id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-      symbol, side, lot: effLots, sizeMode: sizing.mode, sizeValue: sizing.mode === 'mult' ? sizing.mult : sizing.lot, entry: fillPrice,
+      symbol: targetSymbol, side, lot: effLots, sizeMode: sizing.mode, sizeValue: sizing.mode === 'mult' ? sizing.mult : sizing.lot, entry: fillPrice,
       sl: side === 'buy' ? fillPrice - risk : fillPrice + risk,
       tp1: side === 'buy' ? fillPrice + risk * 2 : fillPrice - risk * 2,
-      status: 'open', openedAt: Date.now(),
+      status: 'open', openedAt: Date.now(), leverage: DEFAULT_PAPER_LEVERAGE,
     };
+    const margin = orderMargin(draft);
+    if (!canReserveMargin(accountRef.current.balance, accountRef.current.orders, margin)) {
+      flash('مرفوض: الهامش الحر غير كافٍ لفتح الصفقة');
+      return;
+    }
+    const order: DemoOrder = { ...draft, margin };
     setAccount((prev) => ({ ...prev, orders: [order, ...prev.orders] }));
     flash(side === 'buy' ? 'تم فتح شراء تجريبي ✓' : 'تم فتح بيع تجريبي ✓');
   }, [livePrice, sizing, flash, priceReady]);
 
   /** Returns the new order id, or '' when the risk gate refused the signal. */
-  const placePending = useCallback((symbol: string, signal: DemoSignalInput): string => {
+  const placePending = useCallback((targetSymbol: string, signal: DemoSignalInput): string => {
     // Hard risk gate (owner rule): sane sides + TP1 at least 1.5R + stop
-    // distance never more than 25% of the notional margin (lev=1 demo sizing).
+    // distance never more than 25% of notional. Learning never weakens it.
     const risk = Math.abs(signal.entry - signal.sl);
     const reward = Math.abs(signal.tp1 - signal.entry);
     const validSides = signal.direction === 'long'
@@ -300,38 +327,44 @@ export function useDemoAccount(
     // Duplicate guard: the same strategy must never stack a second active
     // order on the same symbol (mounts twice: mobile dock + AI drawer).
     const dup = accountRef.current.orders.some(
-      (o) => o.strategyId === signal.strategyId && o.symbol === symbol && o.status !== 'closed',
+      (o) => o.strategyId === signal.strategyId && o.symbol === targetSymbol && o.status !== 'closed',
     );
     if (dup && signal.strategyId) {
       flash('مرفوض: يوجد أمر نشط بالفعل لنفس الاستراتيجية على هذا الرمز');
       return '';
     }
-    // Atomic same-tick guard across the two panel mounts / double effects.
-    const dedupeKey = signal.strategyId
-      ? `s:${signal.strategyId}|${symbol}|${signal.direction}`
-      : `l:${symbol}|${signal.direction}|${Math.round(signal.entry * 100)}|${Math.round(signal.sl * 100)}`;
-    if (!claimOrderKey(dedupeKey)) {
-      return '';
-    }
     const customLots = Number(signal.lots);
     const overrideLots = Number.isFinite(customLots) && customLots > 0 ? Math.min(1000, customLots) : null;
     const lot = overrideLots != null ? overrideLots : (sizing.mode === 'mult' ? sizing.mult * 0.01 : sizing.lot);
-    const halfSpread = signal.entry * 0.0001;
-    const fillEntry = signal.direction === 'long' ? signal.entry + halfSpread : Math.max(0, signal.entry - halfSpread);
-    const order: DemoOrder = {
+    const leverage = Number(signal.leverage) > 0 ? Number(signal.leverage) : DEFAULT_PAPER_LEVERAGE;
+    const draft: DemoOrder = {
       id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-      symbol, side: signal.direction === 'long' ? 'buy' : 'sell',
+      symbol: targetSymbol, side: signal.direction === 'long' ? 'buy' : 'sell',
       lot,
       sizeMode: overrideLots != null ? 'lot' : sizing.mode,
       sizeValue: overrideLots != null ? overrideLots : (sizing.mode === 'mult' ? sizing.mult : sizing.lot),
-      entry: fillEntry, sl: signal.sl, tp1: signal.tp1,
+      entry: signal.entry, sl: signal.sl, tp1: signal.tp1,
       status: 'pending', openedAt: Date.now(),
+      expiresAt: Number(signal.expiresAt) > Date.now() ? Number(signal.expiresAt) : Date.now() + PAPER_PENDING_TTL_MS,
+      leverage,
+      ...(Number(signal.margin) > 0 ? { margin: Number(signal.margin) } : {}),
       ...(signal.source ? { source: signal.source } : {}),
       ...(signal.strategyId ? { strategyId: signal.strategyId } : {}),
     };
-    setAccount((prev) => ({ ...prev, orders: [order, ...prev.orders] }));
+    const margin = orderMargin(draft);
+    if (!canReserveMargin(accountRef.current.balance, accountRef.current.orders, margin)) {
+      flash('مرفوض: الهامش الحر غير كافٍ لتعليق الأمر');
+      return '';
+    }
+    if (!draft.margin) draft.margin = margin;
+    // Atomic same-tick guard across the two panel mounts / double effects.
+    const dedupeKey = signal.strategyId
+      ? `s:${signal.strategyId}|${targetSymbol}|${signal.direction}`
+      : `l:${targetSymbol}|${signal.direction}|${Math.round(signal.entry * 100)}|${Math.round(signal.sl * 100)}`;
+    if (!claimOrderKey(dedupeKey)) return '';
+    setAccount((prev) => ({ ...prev, orders: [draft, ...prev.orders] }));
     flash('تم تعليق أمر تجريبي عند الدخول ✓');
-    return order.id;
+    return draft.id;
   }, [sizing, flash]);
 
   const modifyOrder = useCallback((id: string, patch: { sl?: number; tp1?: number; trailing?: boolean }): boolean => {
@@ -351,10 +384,17 @@ export function useDemoAccount(
       flash('مرفوض: العائد/المخاطرة أقل من 1:1.5 — قرّب الوقف أو بعّد الهدف');
       return false;
     }
+    const nextTrailing = patch.trailing ?? current.trailing;
+    const wasTrailing = Boolean(current.trailing);
     setAccount((prev) => ({
       ...prev,
       orders: prev.orders.map((o) => (o.id === id
-        ? { ...o, sl, tp1, trailing: patch.trailing ?? o.trailing, trailDist: patch.trailing ? Math.abs(o.entry - sl) : o.trailDist }
+        ? {
+          ...o, sl, tp1, trailing: nextTrailing,
+          trailDist: nextTrailing ? Math.abs(o.entry - sl) : o.trailDist,
+          // Re-arm when trailing is switched on or an already-armed stop moves.
+          trailArmed: nextTrailing && wasTrailing && o.trailArmed && patch.sl == null ? o.trailArmed : false,
+        }
         : o)),
     }));
     flash('تم تعديل الصفقة ✓');
@@ -362,28 +402,30 @@ export function useDemoAccount(
   }, [flash]);
 
   const closeOrder = useCallback((id: string) => {
-    if (!priceReady || !livePrice) return;
+    if (!priceReady) return;
     const current = accountRef.current.orders.find((o) => o.id === id);
     if (!current) return;
-    const closePrice = current.symbol === symbol
+    if (current.status !== 'open') {
+      flash('لا يمكن إغلاق أمر غير منفّذ');
+      return;
+    }
+    const ownPrice = current.symbol === symbol
       ? livePrice
-      : Number(pricesBySymbol?.[current.symbol]);
-    if (!(closePrice > 0) || !Number.isFinite(closePrice)) {
+      : (Number(marketBySymbol?.[current.symbol]?.mark) || Number(pricesBySymbol?.[current.symbol]));
+    if (!(ownPrice > 0) || !Number.isFinite(ownPrice)) {
       flash('بدّل الشارت إلى رمز الصفقة أولًا لإغلاقها بسعرها الصحيح');
       return;
     }
     setAccount((prev) => {
       const target = prev.orders.find((o) => o.id === id);
       if (!target || target.status !== 'open') return prev;
-      const pnl = demoOrderPnl(target, closePrice);
+      const closed = closePaperOrder(target, ownPrice);
       if (!appliedCloseIds.current.has(id)) appliedCloseIds.current.add(id);
-      const orders = prev.orders.map((o) => (o.id === id
-        ? { ...o, status: 'closed' as const, closePrice, pnl, closedAt: Date.now(), closeReason: 'Manual' as const }
-        : o));
-      flash(`تم إغلاق الصفقة · ${demoMoney(pnl)}`);
-      return { balance: prev.balance + pnl, orders };
+      const orders = prev.orders.map((o) => (o.id === id ? closed : o));
+      flash(`تم إغلاق الصفقة · ${demoMoney(closed.pnl || 0)} (شامل الرسوم)`);
+      return { balance: prev.balance + (closed.pnl || 0), orders };
     });
-  }, [livePrice, flash, priceReady, symbol, pricesBySymbol]);
+  }, [livePrice, symbol, flash, priceReady, pricesBySymbol, marketBySymbol]);
 
   const cancelOrder = useCallback((id: string) => {
     setAccount((prev) => ({ ...prev, orders: prev.orders.filter((o) => o.id !== id) }));
@@ -426,21 +468,28 @@ export function useDemoAccount(
   const pendingOrders = useMemo(() => account.orders.filter((o) => o.status === 'pending'), [account.orders]);
   const closedOrders = useMemo(() => account.orders.filter((o) => o.status === 'closed'), [account.orders]);
   const floating = useMemo(
-    () => (priceReady && livePrice > 0 ? openOrders.reduce((sum, o) => {
-      const p = o.symbol === symbol ? livePrice : Number(pricesBySymbol?.[o.symbol]);
+    () => (priceReady ? openOrders.reduce((sum, o) => {
+      const fromMap = Number(marketBySymbol?.[o.symbol]?.mark);
+      const p = o.symbol === symbol && livePrice > 0
+        ? livePrice
+        : (Number.isFinite(fromMap) && fromMap > 0 ? fromMap : Number(pricesBySymbol?.[o.symbol]));
       return Number.isFinite(p) && p > 0 ? sum + demoOrderPnl(o, p) : sum;
     }, 0) : 0),
-    [openOrders, livePrice, priceReady, symbol, pricesBySymbol],
+    [openOrders, livePrice, priceReady, symbol, pricesBySymbol, marketBySymbol],
   );
   const equity = account.balance + floating;
+  const reservedMargin = useMemo(() => usedMargin(account.orders), [account.orders]);
+  const freeMargin = Math.max(0, account.balance - reservedMargin);
   const perf = useMemo(() => {
-    const net = closedOrders.reduce((sum, o) => sum + (o.pnl || 0), 0);
-    const wins = closedOrders.filter((o) => (o.pnl || 0) > 0).length;
-    return { net, wins, total: closedOrders.length, winRate: closedOrders.length ? Math.round((wins / closedOrders.length) * 100) : 0 };
+    const traded = closedOrders.filter((o) => o.closeReason !== 'Expired');
+    const net = traded.reduce((sum, o) => sum + (o.pnl || 0), 0);
+    const wins = traded.filter((o) => (o.pnl || 0) > 0).length;
+    return { net, wins, total: traded.length, winRate: traded.length ? Math.round((wins / traded.length) * 100) : 0 };
   }, [closedOrders]);
 
   return {
     account, openOrders, pendingOrders, closedOrders, floating, equity, perf, priceReady,
+    usedMargin: reservedMargin, freeMargin,
     lot, setLot, mult, setMult, sizeMode, setSizeMode, sizing, notice, flash,
     placeMarket, placePending, closeOrder, cancelOrder, cancelOrders, restoreOrders, deposit, modifyOrder,
   };

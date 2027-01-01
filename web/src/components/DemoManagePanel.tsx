@@ -20,7 +20,7 @@ export default function DemoManagePanel({ demo, symbol, livePrice, lang, signal,
   const [amount, setAmount] = useState('10000');
   const [pendingPrice, setPendingPrice] = useState('');
   const [pendingSide, setPendingSide] = useState<'buy' | 'sell'>('buy');
-  const { account, openOrders, pendingOrders, closedOrders, floating, equity, perf, lot, setLot, mult, setMult, sizeMode, setSizeMode, notice } = demo;
+  const { account, openOrders, pendingOrders, closedOrders, floating, equity, perf, usedMargin, freeMargin, lot, setLot, mult, setMult, sizeMode, setSizeMode, notice } = demo;
   // Tap any order row to expand its full record (times, prices, result) like a
   // desktop trading terminal (owner).
   const [detailId, setDetailId] = useState<string | null>(null);
@@ -59,12 +59,19 @@ export default function DemoManagePanel({ demo, symbol, livePrice, lang, signal,
         {cell(ar ? 'الرمز' : 'Symbol', `${order.symbol.toUpperCase()} · ${order.side.toUpperCase()}`)}
         {order.source && cell(ar ? 'المصدر' : 'Source', <span translate="no">{order.source}{order.strategyId ? ` · ${order.strategyId}` : ''}</span>)}
         {cell(ar ? 'الحجم' : 'Size', order.sizeMode === 'mult' ? `×${order.sizeValue}` : `${order.lot} lot`)}
+        {order.margin ? cell(ar ? 'الهامش المحجوز' : 'Margin', `$${order.margin.toFixed(2)}${order.leverage ? ` · ${order.leverage.toFixed(1)}x` : ''}`) : null}
         {cell(ar ? 'الدخول' : 'Entry', px(order.entry))}
         {cell(ar ? 'وقف الخسارة' : 'SL', px(order.sl))}
         {cell(ar ? 'الهدف' : 'TP', px(order.tp1))}
+        {order.trailing && cell(
+          ar ? 'الوقف المتحرك' : 'Trailing',
+          order.trailArmed ? (ar ? 'مفعّل + حماية رأس المال' : 'armed + breakeven') : (ar ? 'بانتظار +1R' : 'waiting for +1R'),
+        )}
         {cell(ar ? 'دخلت' : 'Opened', fmtWhen(order.openedAt))}
+        {order.status === 'pending' && order.expiresAt && cell(ar ? 'تنتهي' : 'Expires', fmtWhen(order.expiresAt))}
         {order.status === 'closed' && cell(ar ? 'خرجت' : 'Closed', fmtWhen(order.closedAt))}
         {order.status === 'closed' && cell(ar ? 'سعر الخروج' : 'Exit', px(order.closePrice))}
+        {order.status === 'closed' && order.fees ? cell(ar ? 'رسوم/انزلاق' : 'Fees/slippage', `−$${order.fees.toFixed(2)}`) : null}
         {cell(ar ? 'المدة' : 'Duration', holdTime(order.openedAt, order.closedAt))}
         {order.status === 'closed'
           ? cell(ar ? 'النتيجة' : 'Result', <span className="flex items-center gap-1"><span className="text-gold">{order.closeReason || 'Manual'}</span>{money(order.pnl || 0)}</span>)
@@ -106,12 +113,20 @@ export default function DemoManagePanel({ demo, symbol, livePrice, lang, signal,
 
       {!collapsed && (<>
 
-      <div className="mt-1.5 flex flex-wrap items-center gap-x-3 text-[10px]">
+      <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px]">
         <span className="text-slate-400">{ar ? 'الرصيد المتاح' : 'Equity'} <b className="text-[13px] text-slate-100" translate="no">{demoMoney(equity)}</b></span>
         <span className={floating >= 0 ? 'text-emerald-300' : 'text-rose-300'} translate="no">
           {ar ? 'عائم' : 'Floating'} {demoMoney(floating)}
         </span>
+        <span className="text-slate-500" translate="no" data-demo-margin="true">
+          {ar ? 'هامش محجوز' : 'Margin'} ${usedMargin.toFixed(2)} · {ar ? 'متاح' : 'free'} ${freeMargin.toFixed(2)}
+        </span>
       </div>
+      <p className="mt-1 text-[8px] leading-4 text-slate-500">
+        {ar
+          ? 'تنفيذ ورقي واقعي: رسوم 5bps/جانب + انزلاق/سبريد على الخروج السوقي، احترام أعلى/أدنى شمعة، انزلاق الفجوات، انتهاء الأوامر المعلقة بعد 48 ساعة، وحجز هامش لكل صفقة.'
+          : 'Realistic paper fills: 5bps/side fees + spread/slippage on market exits, candle high/low, gap fills, 48h pending expiry, and margin reserved per trade.'}
+      </p>
 
       <div className="mt-2 flex gap-1.5" data-demo-actions="true">
         <input

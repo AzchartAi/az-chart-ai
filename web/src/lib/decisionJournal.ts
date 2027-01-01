@@ -66,7 +66,7 @@ export interface JournalOrderLike {
   sizeMode?: 'lot' | 'mult';
   sizeValue?: number;
   closedAt?: number;
-  closeReason?: 'TP' | 'SL' | 'Manual';
+  closeReason?: 'TP' | 'SL' | 'Manual' | 'Expired' | string;
 }
 
 const KEY = 'az-decision-journal-v1';
@@ -190,6 +190,8 @@ export function settleJournalFromOrders(
     if (e.outcome || !e.orderId) continue;
     const o = byId.get(e.orderId);
     if (!o || o.status !== 'closed' || !Number.isFinite(o.pnl)) continue;
+    // Expired unfilled limits never became trades; do not learn from them.
+    if (o.closeReason === 'Expired') continue;
     const pnl = Number(o.pnl) || 0;
     let riskUsd = e.riskUsd;
     const effLots = o.sizeMode === 'mult'

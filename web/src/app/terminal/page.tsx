@@ -18,7 +18,7 @@ import TradePlanPanel from '@/components/TradePlanPanel';
 import FactoryPanel from '@/components/FactoryPanel';
 import BotFloatingCard from '@/components/BotFloatingCard';
 import AlertsPanel from '@/components/AlertsPanel';
-import { loadAlertLog, saveAlertLog, type AlertLogEntry } from '@/lib/alertLog';
+import { ALERT_LOG_KEY, loadAlertLog, saveAlertLog, type AlertLogEntry } from '@/lib/alertLog';
 import { markJournalOverridden } from '@/lib/decisionJournal';
 import DemoManagePanel from '@/components/DemoManagePanel';
 import { demoOrderPnl, demoPriceForOrder, useDemoAccount } from '@/lib/useDemoAccount';
@@ -405,6 +405,27 @@ export default function Page() {
     setIslamicMode(window.localStorage.getItem('az-islamic-v1') === '1');
   }, []);
 
+  // Cross-tab sync for the lightweight terminal state that previously only
+  // updated in the tab that changed it. `storage` fires in OTHER tabs only, so
+  // there is no same-tab loop; JSON guards avoid needless re-renders.
+  useEffect(() => {
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === ALERT_LOG_KEY) {
+        const next = loadAlertLog();
+        setAlertsLog((prev) => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
+      } else if (event.key === 'az-alerts-v1') {
+        setAlertsEnabled(event.newValue === '1');
+      } else if (event.key === 'az-islamic-v1') {
+        setIslamicMode(event.newValue === '1');
+      } else if (event.key === 'az-factory-autopilot-v1') {
+        const raw = event.newValue;
+        if (raw === 'off' || raw === 'manual' || raw === 'auto') setFactoryMode(raw);
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
+
   useEffect(() => {
     window.localStorage.setItem('ghannamo-cfg-v1', JSON.stringify(cfg));
     window.localStorage.setItem('ghannamo-smc-v1', JSON.stringify(smcCfg));
@@ -481,7 +502,24 @@ export default function Page() {
     }
     return out;
   }, [meta, tickers]);
-  const demo = useDemoAccount(livePrice, lastPrice > 0, symbol, demoPricesByKey);
+  // Candle high/low context for the current chart symbol so pending fills and
+  // TP/SL can respect the intrabar range instead of only the last print.
+  const demoMarketBySymbol = useMemo(() => {
+    const out: Record<string, { mark: number; high?: number; low?: number }> = {};
+    for (const [key, m] of Object.entries(meta)) {
+      const p = demoPricesByKey[key] ?? (key === symbol && lastPrice > 0 ? lastPrice : undefined);
+      if (p != null && Number.isFinite(p) && p > 0) out[key] = { mark: p };
+    }
+    if (symbol && lastPrice > 0) {
+      const last = chartBars[chartBars.length - 1];
+      out[symbol] = {
+        mark: lastPrice,
+        ...(last ? { high: last.h, low: last.l } : {}),
+      };
+    }
+    return out;
+  }, [meta, demoPricesByKey, symbol, lastPrice, chartBars]);
+  const demo = useDemoAccount(livePrice, lastPrice > 0, symbol, demoPricesByKey, demoMarketBySymbol);
   const [demoManageOpen, setDemoManageOpen] = useState(false);
   const [drawingPanelOpen, setDrawingPanelOpen] = useState(false);
   const [drawingTool, setDrawingTool] = useState<DrawingToolId | null>(null);
@@ -609,7 +647,7 @@ export default function Page() {
       id: o.id, side: o.side, lot: o.lot, entry: o.entry, sl: o.sl, tp1: o.tp1,
       pnl: demo.priceReady && livePrice > 0 ? demoOrderPnl(o, livePrice) : 0,
       pnlAtSl: demoOrderPnl(o, o.sl),
-      pnlAtTp: demoOrderPnl(o, o.tp1),
+      pnlAtTp: demoOrderPnl(o, o.tp1, 'limit'),
       entryTs: Math.floor(o.openedAt / 1000),
     })),
     [demo.openOrders, demo.priceReady, symbol, livePrice],

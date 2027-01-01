@@ -37,6 +37,9 @@ export const MAX_BATCH_TRADES = 20;
 /** Correlation cap: the measured worst round of 20 same-window trades was
  *  −11.25% of balance. 3 per direction bounds it at −7.5%. */
 export const MAX_SAME_DIRECTION = 3;
+/** Above this average return correlation, same-direction exposure is capped at 2. */
+export const CORR_HIGH = 0.85;
+export const MAX_HIGH_CORR_SAME_DIRECTION = 2;
 /** After a completed round loses > 8% of balance, the NEXT batch is skipped once. */
 export const ROUND_LOSS_SKIP_FRAC = 0.08;
 /** Batch auto mode needs this many completed rounds graded PASS first. */
@@ -71,6 +74,8 @@ export interface BatchTrade extends BatchCandidate {
   lots: number;
   loudness: number;
   movePct: number;
+  /** Average absolute return correlation with same-direction trades already picked. */
+  avgCorr: number;
 }
 
 export interface BatchRankRow {
@@ -96,6 +101,9 @@ export interface BatchOptions {
   multiplier: (symbol: string) => number;
   activeBatchOrders?: number;
   cooldownActive?: boolean;
+  /** Pairwise return correlation (0..1). When provided, highly correlated
+   *  same-direction clusters are capped at MAX_HIGH_CORR_SAME_DIRECTION. */
+  corrOf?: (symbolA: string, symbolB: string) => number;
 }
 
 /** L = |Δ| × leverage (the writeup "loudness" formula, kept as ranking only). */
@@ -172,6 +180,17 @@ export function planBatch(candidates: BatchCandidate[], opts: BatchOptions): Bat
     if (trades.length >= MAX_BATCH_TRADES) break;
     if (seenSymbol.has(s.c.symbol)) continue;
     if (s.c.direction === 'long' ? longs >= MAX_SAME_DIRECTION : shorts >= MAX_SAME_DIRECTION) continue;
+    const sameDir = trades.filter((t) => t.direction === s.c.direction);
+    let avgCorr = 0;
+    if (opts.corrOf && sameDir.length) {
+      const vals = sameDir
+        .map((t) => Math.abs(Number(opts.corrOf!(s.c.symbol, t.symbol)) || 0))
+        .filter((v) => Number.isFinite(v));
+      avgCorr = vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : 0;
+      // Crypto majors move together: three same-direction trades at rho>=0.85
+      // are effectively one oversized position. Cap that cluster at 2.
+      if (sameDir.length >= MAX_HIGH_CORR_SAME_DIRECTION && avgCorr >= CORR_HIGH) continue;
+    }
     seenSymbol.add(s.c.symbol);
     if (s.c.direction === 'long') longs += 1; else shorts += 1;
     trades.push({
@@ -181,6 +200,7 @@ export function planBatch(candidates: BatchCandidate[], opts: BatchOptions): Bat
       lots: batchLots(opts.balance, s.c.entry, s.lev, opts.multiplier(s.c.symbol)),
       loudness: s.loudness,
       movePct: s.move * 100,
+      avgCorr: Math.round(avgCorr * 1000) / 1000,
     });
   }
   return {

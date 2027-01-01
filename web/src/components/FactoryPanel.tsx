@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { DemoAccountApi } from '@/lib/useDemoAccount';
 import { demoMultiplier, type DemoOrder } from '@/lib/useDemoAccount';
+import { correlationFromCloses } from '@/lib/paperEngine';
 import type { SchoolPlan } from '@/lib/schoolEngine';
 import type { MarketContextResult } from '@/lib/marketContext';
 import type { MetaMap } from '@/lib/data';
@@ -203,8 +204,17 @@ export default function FactoryPanel({
       const d = (e as CustomEvent).detail;
       if (d === 'off' || d === 'manual' || d === 'auto') setMode(d);
     };
+    const onStorage = (e: StorageEvent) => {
+      if (e.key !== MODE_KEY) return;
+      const raw = e.newValue;
+      if (raw === 'off' || raw === 'manual' || raw === 'auto') setMode(raw);
+    };
     window.addEventListener('az:factory-mode', onMode);
-    return () => window.removeEventListener('az:factory-mode', onMode);
+    window.addEventListener('storage', onStorage);
+    return () => {
+      window.removeEventListener('az:factory-mode', onMode);
+      window.removeEventListener('storage', onStorage);
+    };
   }, []);
 
   // All-At-Once batch state (bot-only layer, local device storage). The panel
@@ -431,12 +441,28 @@ export default function FactoryPanel({
         verdict: (p.verdict === 'PASS' ? 'PASS' : 'PAPER') as BatchCandidate['verdict'],
       }));
 
+    // Correlation-aware batch sizing: measure actual 1h return correlation of
+    // the live universe so a same-direction high-rho cluster caps at 2 trades.
+    const closesBySymbol = new Map<string, number[]>();
+    for (const key of FACTORY_LIVE_SYMBOLS) {
+      const series = findLiveSeries(liveMarket, key, '1h');
+      if (series?.bars?.length) closesBySymbol.set(key, series.bars.map((b) => Number(b.c)));
+    }
+    const corrOf = (a: string, b: string): number => {
+      if (a === b) return 1;
+      const ca = closesBySymbol.get(a);
+      const cb = closesBySymbol.get(b);
+      if (!ca || !cb) return 0;
+      return correlationFromCloses(ca, cb);
+    };
+
     const batchPlan = planBatch(batchCandidates, {
       moveOf,
       balance: demo.account.balance,
       multiplier: demoMultiplier,
       activeBatchOrders: activeBatchCount,
       cooldownActive: cooldown,
+      corrOf,
     });
     // Mean adaptive score of the trades this batch would place.
     const batchMeanScore = batchPlan.trades.length
@@ -504,17 +530,27 @@ export default function FactoryPanel({
     }
     const balanceAt = api.account.balance;
     const placed: BatchRound['orders'] = [];
+    // The account state does not flush between synchronous placePending calls,
+    // so reserve the batch's margin locally as well as inside the account hook.
+    let batchMarginReserved = 0;
+    const batchMarginAvailable = api.freeMargin;
     for (const t of trades) {
       const duplicate = api.account.orders.some(
         (o) => o.strategyId === t.strategyId && o.symbol === t.symbol && o.status !== 'closed',
       );
       if (duplicate) continue;
+      if (batchMarginReserved + t.margin > batchMarginAvailable) continue;
+      batchMarginReserved += t.margin;
       const orderId = api.placePending(t.symbol, {
         entry: t.entry, sl: t.sl, tp1: t.tp1, direction: t.direction, lots: t.lots,
+        margin: t.margin, leverage: t.leverage,
         source: `batch:${t.verdict.toLowerCase()}`, strategyId: t.strategyId,
       });
       if (orderId) {
-        linkJournalOrder(t.id, orderId, { lots: t.lots });
+        // Freeze the INITIAL structural risk in USD. Trailing/breakeven later
+        // moves order.sl, and recomputing risk from that would inflate R.
+        const riskUsd = Math.abs(t.entry - t.sl) * t.lots * demoMultiplier(t.symbol);
+        linkJournalOrder(t.id, orderId, { lots: t.lots, riskUsd });
         placed.push({ orderId, symbol: t.symbol, strategyId: t.strategyId, direction: t.direction, verdict: t.verdict });
       }
     }
@@ -825,8 +861,11 @@ export default function FactoryPanel({
     });
     if (orderId) {
       placedRef.current.add(p.id);
+      const linkLots = override?.lots
+        ?? (demo.sizeMode === 'mult' ? demo.mult * 0.01 : demo.lot);
+      const riskUsd = Math.abs(entry - sl) * linkLots * demoMultiplier(p.symbol);
       linkJournalOrder(p.id, orderId, {
-        lots: override?.lots, overridden: !!override, entry, sl, tp1,
+        lots: linkLots, riskUsd, overridden: !!override, entry, sl, tp1,
       });
       setEditId(null);
       const sc = scoreMap.get(p.id);
@@ -1303,8 +1342,8 @@ export default function FactoryPanel({
         </div>
         <p className="mt-1 text-[8px] leading-4 text-slate-400">
           {ar
-            ? 'ترتيب حسب «الأصوات» |Δ|×الرافعة على فريم الشاشة · مرشحو PASS/PAPER المؤهلون فقط · 5% هامش لكل صفقة · الرافعة مشتقة من الوقف فالوقف أبدًا لا يتجاوز −25% من الهامش · أقصى 3 لكل اتجاه · أسوأ جولة نظرية −7.5%.'
-            : 'Ranked by loudness |Δ|×leverage on the chart frame · gate-qualified PASS/PAPER only · 5% margin each · leverage derived from the stop so a stop never costs over 25% of margin · max 3 per direction · worst theoretical round −7.5%.'}
+            ? 'ترتيب حسب «الأصوات» |Δ|×الرافعة على فريم الشاشة · مرشحو PASS/PAPER المؤهلون فقط · 5% هامش لكل صفقة · الرافعة مشتقة من الوقف فالوقف أبدًا لا يتجاوز −25% من الهامش · أقصى 3 لكل اتجاه، وتنخفض إلى 2 للرموز شديدة الارتباط (ρ≥0.85) · أسوأ جولة نظرية −7.5% قبل تعديل الارتباط.'
+            : 'Ranked by loudness |Δ|×leverage on the chart frame · gate-qualified PASS/PAPER only · 5% margin each · leverage derived from the stop so a stop never costs over 25% of margin · max 3 per direction, reduced to 2 for highly correlated names (ρ≥0.85) · worst theoretical round −7.5% before correlation adjustment.'}
         </p>
         {batchPlan.ranked.length > 0 && (
           <div className="mt-1.5 flex flex-wrap gap-1" data-batch-ranked="true">
@@ -1347,7 +1386,13 @@ export default function FactoryPanel({
                   <span>TP1 {px(t.tp1)}</span>
                   <span>{t.leverage.toFixed(1)}x</span>
                   <span>{t.lots} lots</span>
+                  <span>${t.margin.toFixed(0)} {ar ? 'هامش' : 'margin'}</span>
                   <span>{t.rr.toFixed(2)}R</span>
+                  {t.avgCorr >= 0.85 && (
+                    <span className="rounded border border-amber-400/40 bg-amber-400/10 px-1 text-amber-200" data-batch-corr={t.symbol}>
+                      ρ {t.avgCorr.toFixed(2)}
+                    </span>
+                  )}
                 </div>
               </div>
             ))}
