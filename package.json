@@ -29,6 +29,7 @@
     "test:paper": "node --experimental-strip-types scripts/paper-test.mjs",
     "test:risk": "node --experimental-strip-types scripts/risk-lab-test.mjs",
     "test:cockpit": "node --experimental-strip-types scripts/cockpit-test.mjs",
+    "build:server": "cd web && npx tsc src/lib/paperEngine.ts src/lib/decisionJournal.ts --outDir ../api/_lib --module commonjs --target es2022 --moduleResolution node --skipLibCheck --declaration false --esModuleInterop",
     "verify": "npm test && npm run test:factory && npm run test:scoring && npm run test:timeframes && npm run test:preset && npm run test:learning && npm run test:journal && npm run test:live && npm run test:paper && npm run test:risk && npm run test:cockpit && npm run test:visual && npm run test:pixels && npm run test:settings && npm run test:router && npm run test:next && npm run test:infinite && npm run test:flow && node scripts/ai-test.mjs && node scripts/az-upgrade-test.mjs && npm run test:portal && npm run test:account",
     "shot:4d": "node scripts/screenshot-4d.mjs",
     "snapshot": "python3 scripts/snapshot.py",

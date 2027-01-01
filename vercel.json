@@ -8,5 +8,8 @@
     { "source": "/", "destination": "/app-next/", "permanent": false },
     { "source": "/khulio", "destination": "/app-next/khulio/", "permanent": false },
     { "source": "/khulio/", "destination": "/app-next/khulio/", "permanent": false }
+  ],
+  "crons": [
+    { "path": "/api/cron/factory", "schedule": "*/15 * * * *" }
   ]
 }

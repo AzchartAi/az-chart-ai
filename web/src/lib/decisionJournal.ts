@@ -174,16 +174,12 @@ export function settleJournal(orderId: string, pnl: number): boolean {
   return true;
 }
 
-/**
- * Settle every linked journal row whose demo order is now closed.
- * `multiplier` maps a symbol to its contract multiplier (demoMultiplier).
- * Returns the number of newly settled rows. Safe to call on every orders change.
- */
-export function settleJournalFromOrders(
+/** Pure settlement over an in-memory journal array (browser + server/cron). */
+export function settleJournalEntries(
+  entries: JournalEntry[],
   orders: JournalOrderLike[],
   multiplier: (symbol: string) => number = () => 1,
-): number {
-  const entries = loadJournal();
+): { entries: JournalEntry[]; changed: number } {
   const byId = new Map(orders.map((o) => [o.id, o]));
   let changed = 0;
   for (const e of entries) {
@@ -211,6 +207,20 @@ export function settleJournalFromOrders(
     };
     changed += 1;
   }
+  return { entries, changed };
+}
+
+/**
+ * Settle every linked journal row whose demo order is now closed.
+ * `multiplier` maps a symbol to its contract multiplier (demoMultiplier).
+ * Returns the number of newly settled rows. Safe to call on every orders change.
+ */
+export function settleJournalFromOrders(
+  orders: JournalOrderLike[],
+  multiplier: (symbol: string) => number = () => 1,
+): number {
+  const entries = loadJournal();
+  const { changed } = settleJournalEntries(entries, orders, multiplier);
   if (changed) {
     saveJournal(entries);
     emitChange();

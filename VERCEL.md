@@ -14,6 +14,19 @@ The repository builds as a deterministic static export. Vercel can deploy it wit
 
 When Supabase variables are absent the app runs in local-first demo mode: authentication, analytics, alerts, paper trades, and workspace settings persist in `localStorage` with the same UI and data contracts.
 
+## Optional 24/7 paper-bot sync + Cron
+
+The terminal remains local-first. To let pending/opened paper orders settle while the browser is closed:
+
+1. In Vercel, open **Storage → Create Database → KV (Upstash)** and connect it to this project. Vercel sets `KV_REST_API_URL` and `KV_REST_API_TOKEN` for Serverless Functions.
+2. Add a random `CRON_SECRET` environment variable. Vercel Cron sends it to `/api/cron/factory`; the function rejects mismatched Bearer tokens.
+3. Deploy. `vercel.json` schedules `/api/cron/factory` every 15 minutes. On Hobby plans Vercel may require a less frequent schedule — change the `crons[].schedule` value if deployment rejects `*/15 * * * *`.
+4. Open the terminal once. The browser generates a random device id, mirrors the paper account/journal/batch state to `/api/sync`, and applies cron settlements back through the existing UI events.
+
+The cron only processes devices whose browser heartbeat is older than two minutes, so an open tab remains the active engine. It fetches public Binance prices, runs the same pure `paperEngine` settlement, settles the journal, and can send the existing Telegram summary. It does not store exchange API keys and does not place real orders.
+
+Server pure modules are generated from the web sources with `npm run build:server`; generated CommonJS files live in `api/_lib` so Vercel does not need to compile cross-directory TypeScript.
+
 ## Local parity
 
 ```bash
@@ -23,3 +36,4 @@ python3 -m http.server 8080
 ```
 
 The served tree is `app-next/`; the Vercel build copies the same export to `.vercel_output/app-next/`.
+The API functions live in root `api/` and are deployed by Vercel alongside the static output.
