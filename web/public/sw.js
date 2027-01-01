@@ -1,5 +1,5 @@
 /* AZ Chart.ai service worker — offline shell for the app under /app-next/ */
-const CACHE = 'AZ-CHART-AI-v2';
+const CACHE = 'AZ-CHART-AI-v3';
 const scope = self.registration.scope;
 const TERMINAL_URL = `${scope}terminal/`;
 
